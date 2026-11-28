@@ -5,6 +5,7 @@ USAGE:
     agg sessions list
     agg sessions list --json --session <agent>:<session-id>...
     agg codex --compact
+    agg artifact create ...
     agg sync-harness <src_dir> <agent,agent,...>
     agg tok [--encoding <name>] <file>
     agg tok [--encoding <name>] --text <text>
@@ -13,10 +14,11 @@ USAGE:
 COMMANDS:
     sessions list     Show resumable AI agent sessions.
     codex --compact   Compact the local Codex log database.
+    artifact create   Create a standalone artifact from stdin without overwriting.
     sync-harness      Sync shared AI instructions, skills, and subagent definitions.
     tok               Count text tokens (default encoding: o200k_base).
 
 Run `agg sessions --help`, `agg sessions list --help`, `agg codex --help`,
-`agg sync-harness --help`, or `agg tok --help` for command details.
+`agg artifact create --help`, `agg sync-harness --help`, or `agg tok --help` for command details.
 
 Without a command, shows Claude, Codex, and Cursor resumable sessions in a picker, then resumes or deletes the selected session.

@@ -14,6 +14,7 @@ fn main() -> rootcause::Result<()> {
         Cmd::SessionsList => cmds::sessions::list::run(&home_dir()?)?,
         Cmd::SessionsListJson(args) => cmds::sessions::list::run_json(&args, &home_dir()?)?,
         Cmd::CodexCompact => cmds::codex::compact::run()?,
+        Cmd::Artifact(opts) => cmds::artifact::run(&opts)?,
         Cmd::SyncHarness(options) => cmds::sync_harness::run(
             &options,
             &home_dir()?,

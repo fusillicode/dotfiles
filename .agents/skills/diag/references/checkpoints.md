@@ -2,7 +2,7 @@
 
 ## Save a checkpoint on request
 
-When asked to save or hand off the diagnosis, create one compact Markdown file. Default to the parent of the starting working directory.
+When asked to save or hand off the diagnosis, create one compact Markdown file with `agg artifact create`. Default to the parent of the starting working directory.
 
 For an explicit update, verify that the exact file is a regular checkpoint for the same incident before writing to it. If that check fails, leave it intact and ask for a path for a new checkpoint.
 

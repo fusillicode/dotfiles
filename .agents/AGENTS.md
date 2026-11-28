@@ -3,9 +3,8 @@
 ## Scope and safety
 
 - Follow the current request; newer explicit instructions override older guidance. Preserve unrelated non-format changes.
-- Name new standalone deliverables `[<ticket-key>_]YYYYMMDD-HHMM_<kind>_<slug>.<ext>` using local creation time. Use the producing skill's unqualified name as `<kind>`, or the artifact type for direct requests (e.g. `plan`). Use the task's ticket key from the request or session context in both patterns.
-- Name new sibling worktree directories `<repo>-<ticket-key>`, or `<repo>-<slug>` without a key.
-- Use exclusive creation for new deliverables. Honor explicit paths and ask for another if occupied. On a default collision, append `-2`, `-3`, and so on to the file stem or directory name and retry. Treat dangling symlinks as occupied.
+- Create new standalone artifacts with `agg artifact create` (`--help` for usage). Use generated naming with the task's ticket key from context. Use `--path` only for an exact path requested by the user. Ask for another if occupied.
+- Name new sibling worktree directories `<repo>-<ticket-key>`, or `<repo>-<slug>` without a key. Use the task's ticket key from the request or session context. Honor explicit paths and ask for another if occupied. If either default name is occupied, retry with `_002`, `_003`, and so on. Apply the same suffix to the default directory and task branch names. Treat dangling symlinks as occupied.
 - Keep Cargo target and intermediate build directories separate per Git worktree. Before the first build, check overrides and symlinks for shared paths. Use kache for cache reuse.
 - Ask before changing a public API, wire format, schema, storage model, dependency, architecture boundary, security property, or money path outside the user-authorized scope. Authorization must cover the affected boundary; a general request to fix or improve code is insufficient.
 - Git commits, pushes, history rewrites, branch deletion, and destructive actions require explicit authority for the exact operation and target. Never use plain `git push --force`; use an exact-object-ID `--force-with-lease` only for an authorized history rewrite.
@@ -22,7 +21,7 @@ Read and apply each guide at its trigger. Linked files are not automatically loa
 
 | Trigger | Required guide |
 | --- | --- |
-| Before repo edits | [Repo work](shared/repo-work.md) |
+| Before repo edits or when the opening message requests a new sibling workspace or worktree, including `sibling` on its own first line | [Repo work](shared/repo-work.md) |
 | Before delegating | [Delegation](shared/delegation.md) |
 | Before Rust planning or edits | [Rust design](shared/rust-design.md); complete its inventory and post-edit review |
 | Before completing, committing, or pushing Rust changes | [Rust gate](shared/rust-gate.md) |

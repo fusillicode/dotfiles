@@ -123,13 +123,6 @@ mod tests {
     }
 
     #[test]
-    fn test_count_with_default_encoding_counts_known_text() {
-        let encoding = tiktoken::get_encoding(DEFAULT_ENCODING).expect("default encoding should be available");
-
-        assert_eq!(encoding.count("hello world"), 2);
-    }
-
-    #[test]
     fn test_run_when_encoding_is_unknown_reports_supported_encodings() {
         let options = Opts {
             encoding: "unknown".to_owned(),

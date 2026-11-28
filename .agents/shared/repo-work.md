@@ -1,12 +1,18 @@
 # Repo work
 
-Apply this guide before repo edits. Paths to personal guides are relative to the source directory defined in the personal `AGENTS.md`.
+Use the personal `AGENTS.md` source directory for guide paths. Apply this guide at its listed trigger or when a skill calls it.
 
 ## Establish scope
 
-1. Verify the repo, working directory, status, branch, and base.
-2. Read applicable repo `AGENTS.md` files and relevant contributor, task-runner, and toolchain guidance. Do not preload unrelated documents.
-3. Use the starting Git worktree. Check `list_threads` when available. If another agent is working there or the user requests isolation, create a sibling worktree. Resolve its base first and ask if materially ambiguous. Pass the exact path and base explicitly. Use `git worktree add` if the creation tool lacks either option. Verify the path and `HEAD` before editing.
+1. Verify the repo, working directory, status, branch, and base. Read guidance needed to select or create the worktree.
+2. Default to the session's starting Git worktree. Preserve existing checkout, index, or branch targets. Follow skill-specific isolation and base rules.
+
+   A session sibling requires a clear opening request for a new sibling workspace or worktree, such as “Implement PAY-42 in a sibling workspace,” or a first line of exactly `sibling`. If the task targets another checkout's local state, clarify the target before creating a sibling. Otherwise, create it once on a fresh task branch from mainline before task-specific repo reads, even for read-only tasks. Reuse it throughout the session.
+
+   For each sibling, specify its path and exact base commit, plus a fresh task branch for branch-based implementation. Ask if the base is materially ambiguous. If the creation tool lacks a required input, use `git worktree add` with `-b <task-branch>` for branch-based work. Verify path, `HEAD`, and branch before use.
+
+   Record the session sibling's absolute path and branch in the conversation. Use that path explicitly for task reads, edits, and checks. On resume, recover both from the conversation or worktree metadata and verify them. Ask if the sibling cannot be identified unambiguously.
+3. From the verified worktree, read applicable repo `AGENTS.md` files and relevant contributor, task-runner, and toolchain guidance. Do not preload unrelated documents.
 4. Prefer a small behavior test before implementation when a stable test seam exists.
 
 ## Write readable code

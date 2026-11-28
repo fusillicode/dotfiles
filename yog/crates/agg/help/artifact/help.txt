@@ -1,0 +1,14 @@
+agg artifact create - Create a new artifact from stdin and print its path.
+
+USAGE:
+    agg artifact create --dir <dir> --kind <kind> --slug <slug> --ext <ext> [--ticket <key>]
+    agg artifact create --path <file>
+
+Use the skill name for skill output and the artifact type for direct requests.
+Pass the task's ticket key when known.
+Generated names use local time. Collisions add _002 through _999. Occupied explicit paths fail.
+
+EXAMPLE (Bash):
+agg artifact create --dir . --kind plan --slug retry-flow --ext md --ticket PROJ-42 <<'EOF'
+# Retry flow plan
+EOF
