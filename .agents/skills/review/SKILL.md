@@ -21,7 +21,7 @@ Review is read-only. Preserve stable `R#` identifiers and concise output.
 10. For a non-trivial review, or when a finding suggests another risk, perform a separate miss-hunt for a different failure class.
 11. Before reporting, compare the current change request source SHA with the reviewed SHA. Stop if it changed; do not refresh unrelated metadata.
 
-`deep`, `super deep`, `thorough`, and `final` expand caller, state, boundary, and failure-path tracing. They do not add output bookkeeping.
+For `deep`, trace callers, state, boundaries, and failure paths further. Use the same output format.
 
 ## Output
 

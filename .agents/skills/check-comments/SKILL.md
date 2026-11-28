@@ -22,7 +22,7 @@ Check comments is read-only. Validate the concern, find its root cause, and reco
 6. Group duplicates and dependencies. Identify contradictory comments and separate correctness issues from preferences or product decisions. If evidence is insufficient, keep the item `unclear` and name the missing evidence or decision.
 7. Stop before implementation or publication. Provide proposed changes and a focused verification sequence only for valid or partially valid concerns. Do not execute them.
 
-`deep`, `super deep`, `thorough`, and `final` expand tracing and miss-hunts; they do not add output bookkeeping.
+For `deep`, expand tracing and look for missed issues. Use the same output format.
 
 ## Output
 
