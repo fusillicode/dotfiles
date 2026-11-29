@@ -24,37 +24,18 @@ Report every confirmed finding. Weigh the trigger in supported use, the conseque
 
 - `[Fix]` when the benefit justifies a concrete repair within scope.
 - `[Skip]` when keeping the behavior is preferable to repairing it.
-- `[Decide]` when a material risk requires a choice about behavior, guarantees, or scope.
+- `[Decide]` for a user choice about desired behavior, guarantees, or scope.
 
 ## Output
 
-Start with `Scope: <audited local diff or named change>`.
+Start with `Scope: <audited target>`. Use `A1 [Fix] path:line` headings. Add priority only to help order repairs. Use short `Label: text` fields. Include `Issue` and `Impact`, plus `Trigger` when needed.
 
-Use one block per finding. Keep each field to one short sentence. Avoid repeating facts. Include priority in the header only when it helps order repairs.
+If missing evidence prevents confirming a defect in supported use, report the concrete risk only under `Unresolved risks` with the evidence needed. Give confirmed defects an ID and note unknown exposure in `Impact`.
 
-```markdown
-A1 [Fix] relative/path.rs:123
+On re-audit, map prior findings to IDs before writing. Keep surviving IDs. Start new IDs above the highest known prior ID. If A2 survives and A4 was fixed, keep A2 and start at A5.
 
-Issue: <wrong behavior and evidence>
-Impact: <consequence in supported use>
-Preserve: <behavior or contract that must still hold after the fix>
-Fix: <small repair direction>
-Verify: <focused test or check and expected result>
-```
+- `[Fix]` adds `Preserve`, `Fix`, and `Verify` (check and expected result). Add `Why` when the trade-off needs explanation.
+- `[Skip]` adds `Why`.
+- `[Decide]` adds `Decision` asking which outcome the user wants and stating the key trade-off.
 
-Always include `Issue` and `Impact`. Add `Trigger` when the issue alone leaves the conditions for failure unclear.
-
-- `[Fix]` includes `Preserve`, `Fix`, and `Verify`. Add `Why` when the trade-off needs explanation.
-- `[Skip]` includes `Why` with the reason to keep the behavior.
-- `[Decide]` includes `Decision` with the exact question and the key trade-off between the options.
-
-Report concrete unresolved risks separately with the missing evidence.
-
-In the `Next:` footer, recommend `$fix all` or `$fix <id>` when there are `[Fix]` findings. Include any outstanding decisions and missing evidence, even when recommending a fix. Use `Next: done` only when no action remains.
-
-If no confirmed or concrete unresolved issue remains, output:
-
-```markdown
-All good.
-Next: done
-```
+End each report with one `Next:` footer. Include `$fix <id>` or `$fix all` for any `[Fix]`, plus open decisions and evidence gaps. With no follow-ups, use `Next: done`. With no findings or risks, output only scope, `All good.`, and `Next: done`.
