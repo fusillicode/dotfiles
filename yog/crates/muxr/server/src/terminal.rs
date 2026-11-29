@@ -259,10 +259,6 @@ impl TerminalState {
         }
     }
 
-    pub(crate) const fn latest_dmg(&self) -> Option<ScreenDmg> {
-        self.dmg
-    }
-
     pub fn resize(&mut self, size: &TerminalSize) {
         self.rio.resize(usize::from(size.cols()), usize::from(size.rows()));
     }
@@ -404,6 +400,10 @@ impl TerminalState {
         });
         dump.extend_from_slice(&alternate_dump);
         dump
+    }
+
+    pub(crate) const fn latest_dmg(&self) -> Option<ScreenDmg> {
+        self.dmg
     }
 
     /// Read the bottom live rows without moving the viewport or consuming render damage.

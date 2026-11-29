@@ -113,6 +113,38 @@ fn cancellation_literal(patterns: &ScreenObservationConfig) -> Option<&str> {
     (is_literal && !literal.is_empty() && !literal.starts_with(' ')).then_some(literal)
 }
 
+fn matches_cancellation<'a>(
+    patterns: &ScreenObservationConfig,
+    literal: Option<&str>,
+    line: &'a str,
+    continuations: impl Iterator<Item = &'a str>,
+) -> bool {
+    if let Some(literal) = literal {
+        return matches_wrapped_literal(patterns, literal, line, continuations);
+    }
+    if patterns.cancelled.is_none() {
+        return false;
+    }
+    let status = patterns.normalize_line(line);
+    if patterns.matches_cancelled(status) {
+        return true;
+    }
+    if status.is_empty() {
+        return false;
+    }
+    let mut continuations = continuations
+        .take_while(|line| !patterns.normalize_line(line).is_empty())
+        .peekable();
+    if continuations.peek().is_none() {
+        return false;
+    }
+    // Preserve padding so full-width hard rows can be joined within a word as well as between words. Limit the
+    // ambiguous search to the same 12-row window and reuse one buffer; completion strings remain unchanged.
+    let rows: Vec<_> = iter::once(line).chain(continuations).take(SCREEN_TAIL_ROWS).collect();
+    let mut candidate = status.to_owned();
+    matches_continuations(patterns, &mut candidate, &rows)
+}
+
 fn matches_wrapped_literal<'a>(
     patterns: &ScreenObservationConfig,
     literal: &str,
@@ -151,38 +183,6 @@ fn matches_wrapped_literal<'a>(
         padded = row.ends_with(char::is_whitespace);
     }
     remaining.is_empty()
-}
-
-fn matches_cancellation<'a>(
-    patterns: &ScreenObservationConfig,
-    literal: Option<&str>,
-    line: &'a str,
-    continuations: impl Iterator<Item = &'a str>,
-) -> bool {
-    if let Some(literal) = literal {
-        return matches_wrapped_literal(patterns, literal, line, continuations);
-    }
-    if patterns.cancelled.is_none() {
-        return false;
-    }
-    let status = patterns.normalize_line(line);
-    if patterns.matches_cancelled(status) {
-        return true;
-    }
-    if status.is_empty() {
-        return false;
-    }
-    let mut continuations = continuations
-        .take_while(|line| !patterns.normalize_line(line).is_empty())
-        .peekable();
-    if continuations.peek().is_none() {
-        return false;
-    }
-    // Preserve padding so full-width hard rows can be joined within a word as well as between words. Limit the
-    // ambiguous search to the same 12-row window and reuse one buffer; completion strings remain unchanged.
-    let rows: Vec<_> = iter::once(line).chain(continuations).take(SCREEN_TAIL_ROWS).collect();
-    let mut candidate = status.to_owned();
-    matches_continuations(patterns, &mut candidate, &rows)
 }
 
 fn matches_continuations(patterns: &ScreenObservationConfig, candidate: &mut String, rows: &[&str]) -> bool {

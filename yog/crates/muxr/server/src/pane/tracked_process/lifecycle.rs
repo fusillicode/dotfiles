@@ -130,24 +130,6 @@ impl PaneTrackedProcessLifecycle {
         self.mark_output_activity(now, now)
     }
 
-    fn mark_output_activity(&mut self, arrived_at: Instant, processed_at: Instant) -> TrackedProcessChanges {
-        if self.input_may_echo_at(arrived_at) {
-            // Typing and mouse gestures can cause the application to repaint.
-            return TrackedProcessChanges::default();
-        }
-        if self.busy_start() == BusyStart::Activity
-            && self.status != PaneTrackedProcessStatus::Busy
-            && self.pending_work_start == PendingTrackedWorkStart::None
-        {
-            // Submit-driven agents can repaint idle UI. Codex can resume streaming without a banner or a submit.
-            return TrackedProcessChanges::default();
-        }
-
-        self.pending_work_start = PendingTrackedWorkStart::None;
-        self.last_tracked_activity = processed_at;
-        TrackedProcessChanges::for_activity(self.mark_visible_activity())
-    }
-
     pub(super) fn mark_quiet_if_due(
         &mut self,
         now: Instant,
@@ -178,12 +160,6 @@ impl PaneTrackedProcessLifecycle {
         }
         self.status = PaneTrackedProcessStatus::Seen;
         TrackedProcessStateChange::Changed
-    }
-
-    fn input_may_echo_at(&self, arrived_at: Instant) -> bool {
-        self.recent_user_interaction
-            .and_then(|input| arrived_at.checked_duration_since(input))
-            .is_some_and(|elapsed| elapsed <= USER_INPUT_VISIBLE_ACTIVITY_SUPPRESSION)
     }
 
     pub(super) const fn last_sampled_dmg(&self) -> Option<u64> {
@@ -286,6 +262,30 @@ impl PaneTrackedProcessLifecycle {
                 self.extend_quiet_deadline(now)
             }
         }
+    }
+
+    fn mark_output_activity(&mut self, arrived_at: Instant, processed_at: Instant) -> TrackedProcessChanges {
+        if self.input_may_echo_at(arrived_at) {
+            // Typing and mouse gestures can cause the application to repaint.
+            return TrackedProcessChanges::default();
+        }
+        if self.busy_start() == BusyStart::Activity
+            && self.status != PaneTrackedProcessStatus::Busy
+            && self.pending_work_start == PendingTrackedWorkStart::None
+        {
+            // Submit-driven agents can repaint idle UI. Codex can resume streaming without a banner or a submit.
+            return TrackedProcessChanges::default();
+        }
+
+        self.pending_work_start = PendingTrackedWorkStart::None;
+        self.last_tracked_activity = processed_at;
+        TrackedProcessChanges::for_activity(self.mark_visible_activity())
+    }
+
+    fn input_may_echo_at(&self, arrived_at: Instant) -> bool {
+        self.recent_user_interaction
+            .and_then(|input| arrived_at.checked_duration_since(input))
+            .is_some_and(|elapsed| elapsed <= USER_INPUT_VISIBLE_ACTIVITY_SUPPRESSION)
     }
 
     const fn extend_quiet_deadline(&mut self, now: Instant) -> TrackedProcessChanges {

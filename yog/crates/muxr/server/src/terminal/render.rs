@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::iter;
 use std::ops::Range;
 
 use muxr_config::ScrollbackDumpStyle;
@@ -124,7 +125,7 @@ pub(super) fn live_tail_text<U: EventListener>(terminal: &Crosswords<U>, row_lim
             });
         }
         let padding = terminal.columns().saturating_sub(grid_row.inner.len());
-        tail.text.extend(std::iter::repeat_n(' ', padding));
+        tail.text.extend(iter::repeat_n(' ', padding));
         let end = tail.text.len();
         tail.lines.push(start..end);
         if row_wrap(grid_row) != RowWrap::EndsWithSoftWrap || row.saturating_add(1) == terminal.screen_lines() {

@@ -169,36 +169,6 @@ pub struct PaneTrackedProcesses {
     by_pane: HashMap<PaneId, PaneTrackedProcessLifecycle>,
 }
 
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum ScreenSampleSource {
-    ProcessDiscovery,
-    TerminalDmg,
-}
-
-/// Capture pending output and the input boundary under one PTY lock. Commit both only for input actually sent.
-pub(super) struct PreparedPaneInput {
-    at: Instant,
-    preceding_output: Option<TerminalTextTail>,
-}
-
-impl PreparedPaneInput {
-    fn record(
-        self,
-        lifecycle: &mut PaneTrackedProcessLifecycle,
-        interaction: TrackedProcessUserInteraction,
-        focus: TrackedProcessPaneFocus,
-    ) -> TrackedProcessChanges {
-        let mut changes = self
-            .preceding_output
-            .as_ref()
-            .map_or_else(TrackedProcessChanges::default, |text| {
-                lifecycle.record_screen_sample(text, ScreenSampleSource::TerminalDmg, self.at)
-            });
-        changes.merge(lifecycle.record_user_interaction(interaction, self.at, focus));
-        changes
-    }
-}
-
 impl PaneTrackedProcesses {
     pub fn observe_all_runtime_pane_cmds(
         &mut self,
@@ -388,27 +358,6 @@ impl PaneTrackedProcesses {
             .map_or_else(TrackedProcessChanges::default, TrackedProcessClientChange::changes))
     }
 
-    pub(super) fn record_client_user_interaction(
-        &mut self,
-        layout: &SessionLayout,
-        pane_id: PaneId,
-        interaction: TrackedProcessUserInteraction,
-        input: PreparedPaneInput,
-    ) -> rootcause::Result<Option<TrackedProcessClientChange>> {
-        let Some(lifecycle) = self.by_pane.get_mut(&pane_id) else {
-            return Ok(None);
-        };
-        let focus = if pane_id == layout.active_pane_id()? {
-            TrackedProcessPaneFocus::Focused
-        } else {
-            TrackedProcessPaneFocus::Unfocused
-        };
-        Ok(TrackedProcessClientChange::from_changes(
-            pane_id,
-            input.record(lifecycle, interaction, focus),
-        ))
-    }
-
     pub fn acknowledge_attention(&mut self, pane_id: PaneId) -> TrackedProcessChanges {
         if self
             .by_pane
@@ -432,33 +381,6 @@ impl PaneTrackedProcesses {
             changes.merge(self.sample_pane_screen(runtimes, *pane_id, ScreenSampleSource::TerminalDmg, now)?);
         }
         Ok(changes)
-    }
-
-    fn sample_pane_screen(
-        &mut self,
-        runtimes: &PaneRuntimes,
-        pane_id: PaneId,
-        source: ScreenSampleSource,
-        now: Instant,
-    ) -> rootcause::Result<TrackedProcessChanges> {
-        let handle = runtimes.handle(pane_id)?;
-        // Drain visible activity even before discovery, so a later metadata-only update cannot replay old output.
-        let protocol_only = source == ScreenSampleSource::TerminalDmg && !handle.take_visible_output();
-        let Some(lifecycle) = self.by_pane.get_mut(&pane_id) else {
-            return Ok(TrackedProcessChanges::default());
-        };
-        if protocol_only && lifecycle.busy_start() == BusyStart::ScreenOutput {
-            return Ok(TrackedProcessChanges::default());
-        }
-        if lifecycle.screen_observation().is_some() {
-            let text = handle.live_tail_text(screen::SCREEN_TAIL_ROWS);
-            return Ok(lifecycle.record_screen_sample(&text, source, now));
-        }
-
-        Ok(match source {
-            ScreenSampleSource::TerminalDmg => lifecycle.record_visible_activity(now),
-            ScreenSampleSource::ProcessDiscovery => TrackedProcessChanges::default(),
-        })
     }
 
     /// Check foreground identity and the live screen before a quiet transition.
@@ -487,6 +409,27 @@ impl PaneTrackedProcesses {
                 })
             },
         )
+    }
+
+    pub(super) fn record_client_user_interaction(
+        &mut self,
+        layout: &SessionLayout,
+        pane_id: PaneId,
+        interaction: TrackedProcessUserInteraction,
+        input: PreparedPaneInput,
+    ) -> rootcause::Result<Option<TrackedProcessClientChange>> {
+        let Some(lifecycle) = self.by_pane.get_mut(&pane_id) else {
+            return Ok(None);
+        };
+        let focus = if pane_id == layout.active_pane_id()? {
+            TrackedProcessPaneFocus::Focused
+        } else {
+            TrackedProcessPaneFocus::Unfocused
+        };
+        Ok(TrackedProcessClientChange::from_changes(
+            pane_id,
+            input.record(lifecycle, interaction, focus),
+        ))
     }
 
     pub(in crate::pane) fn prepare_for_input(
@@ -526,6 +469,33 @@ impl PaneTrackedProcesses {
         let lifecycle = self.by_pane.get_mut(&pane_id)?;
         let changes = input.record(lifecycle, interaction, TrackedProcessPaneFocus::Focused);
         TrackedProcessClientChange::from_changes(pane_id, changes)
+    }
+
+    fn sample_pane_screen(
+        &mut self,
+        runtimes: &PaneRuntimes,
+        pane_id: PaneId,
+        source: ScreenSampleSource,
+        now: Instant,
+    ) -> rootcause::Result<TrackedProcessChanges> {
+        let handle = runtimes.handle(pane_id)?;
+        // Drain visible activity even before discovery, so a later metadata-only update cannot replay old output.
+        let protocol_only = source == ScreenSampleSource::TerminalDmg && !handle.take_visible_output();
+        let Some(lifecycle) = self.by_pane.get_mut(&pane_id) else {
+            return Ok(TrackedProcessChanges::default());
+        };
+        if protocol_only && lifecycle.busy_start() == BusyStart::ScreenOutput {
+            return Ok(TrackedProcessChanges::default());
+        }
+        if lifecycle.screen_observation().is_some() {
+            let text = handle.live_tail_text(screen::SCREEN_TAIL_ROWS);
+            return Ok(lifecycle.record_screen_sample(&text, source, now));
+        }
+
+        Ok(match source {
+            ScreenSampleSource::TerminalDmg => lifecycle.record_visible_activity(now),
+            ScreenSampleSource::ProcessDiscovery => TrackedProcessChanges::default(),
+        })
     }
 
     fn mark_quiet_tracked_processes(
@@ -683,6 +653,36 @@ impl PaneTrackedProcesses {
             PaneTrackedProcessLifecycle::attention_need,
         )
     }
+}
+
+/// Capture pending output and the input boundary under one PTY lock. Commit both only for input actually sent.
+pub(super) struct PreparedPaneInput {
+    at: Instant,
+    preceding_output: Option<TerminalTextTail>,
+}
+
+impl PreparedPaneInput {
+    fn record(
+        self,
+        lifecycle: &mut PaneTrackedProcessLifecycle,
+        interaction: TrackedProcessUserInteraction,
+        focus: TrackedProcessPaneFocus,
+    ) -> TrackedProcessChanges {
+        let mut changes = self
+            .preceding_output
+            .as_ref()
+            .map_or_else(TrackedProcessChanges::default, |text| {
+                lifecycle.record_screen_sample(text, ScreenSampleSource::TerminalDmg, self.at)
+            });
+        changes.merge(lifecycle.record_user_interaction(interaction, self.at, focus));
+        changes
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum ScreenSampleSource {
+    ProcessDiscovery,
+    TerminalDmg,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

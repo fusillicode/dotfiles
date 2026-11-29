@@ -1,6 +1,7 @@
 use std::ffi::OsStr;
 use std::io;
 use std::io::Write;
+use std::iter;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -14,40 +15,6 @@ use ytil_sys::pico_args::Arguments;
 #[derive(Debug, Eq, PartialEq)]
 pub struct Opts {
     destination: Destination,
-}
-
-#[derive(Debug, Eq, PartialEq)]
-enum Destination {
-    ExplicitPath(PathBuf),
-    Generated(GeneratedDestination),
-}
-
-#[derive(Debug, Eq, PartialEq)]
-struct GeneratedDestination {
-    output_dir: PathBuf,
-    artifact_kind: FilenamePart,
-    slug: FilenamePart,
-    ext: FilenamePart,
-    ticket_key: Option<FilenamePart>,
-}
-
-#[derive(Debug, Eq, PartialEq)]
-struct FilenamePart(String);
-
-impl FilenamePart {
-    fn parse(value: &str) -> Result<Self, &'static str> {
-        let starts_with_alphanumeric = value.chars().next().is_some_and(char::is_alphanumeric);
-        let has_valid_chars = value
-            .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'));
-        if !starts_with_alphanumeric || !has_valid_chars {
-            return Err(
-                "expected a filename part starting with a letter or digit and using only letters, digits, -, _, or .",
-            );
-        }
-
-        Ok(Self(value.to_owned()))
-    }
 }
 
 impl TryFrom<Arguments> for Opts {
@@ -64,33 +31,31 @@ impl TryFrom<Arguments> for Opts {
     }
 }
 
-impl TryFrom<Arguments> for Destination {
-    type Error = Report;
+pub fn run(opts: &Opts) -> rootcause::Result<()> {
+    opts.destination.check_available()?;
+    let output_dir = opts.destination.output_dir();
+    // Accept a hidden partial file on Ctrl-C. Prompt cleanup would require interrupting
+    // a blocked stdin read. The final path is published only after a successful copy.
+    let mut temp_file = NamedTempFile::new_in(output_dir)
+        .context("cannot prepare artifact in destination directory")
+        .attach_with(|| format!("dir={}", output_dir.display()))?;
+    io::copy(&mut io::stdin().lock(), &mut temp_file).context("cannot write artifact from stdin")?;
 
-    fn try_from(mut args: Arguments) -> Result<Self, Self::Error> {
-        if let Some(explicit_path) = args.opt_value_from_os_str("--path", parse_nonempty_path)? {
-            if !args.finish().is_empty() {
-                return Err(report!("agg artifact create --path accepts no naming options"));
-            }
-            if explicit_path.file_name().is_none() {
-                return Err(report!("explicit artifact path must name a file")
-                    .attach(format!("path={}", explicit_path.display())));
-            }
-            return Ok(Self::ExplicitPath(explicit_path));
-        }
+    let artifact_path = opts.destination.persist(temp_file)?;
+    let mut stdout = io::stdout().lock();
+    stdout
+        .write_all(artifact_path.as_os_str().as_encoded_bytes())
+        .context("cannot report created artifact path")?;
+    stdout
+        .write_all(b"\n")
+        .context("cannot finish reporting created artifact path")?;
+    Ok(())
+}
 
-        let generated_dest = GeneratedDestination {
-            output_dir: args.value_from_os_str("--dir", parse_nonempty_path)?,
-            artifact_kind: args.value_from_fn("--kind", FilenamePart::parse)?,
-            slug: args.value_from_fn("--slug", FilenamePart::parse)?,
-            ext: args.value_from_fn("--ext", FilenamePart::parse)?,
-            ticket_key: args.opt_value_from_fn("--ticket", FilenamePart::parse)?,
-        };
-        if !args.finish().is_empty() {
-            return Err(report!("unexpected agg artifact create argument"));
-        }
-        Ok(Self::Generated(generated_dest))
-    }
+#[derive(Debug, Eq, PartialEq)]
+enum Destination {
+    ExplicitPath(PathBuf),
+    Generated(GeneratedDestination),
 }
 
 impl Destination {
@@ -142,6 +107,44 @@ impl Destination {
     }
 }
 
+impl TryFrom<Arguments> for Destination {
+    type Error = Report;
+
+    fn try_from(mut args: Arguments) -> Result<Self, Self::Error> {
+        if let Some(explicit_path) = args.opt_value_from_os_str("--path", parse_nonempty_path)? {
+            if !args.finish().is_empty() {
+                return Err(report!("agg artifact create --path accepts no naming options"));
+            }
+            if explicit_path.file_name().is_none() {
+                return Err(report!("explicit artifact path must name a file")
+                    .attach(format!("path={}", explicit_path.display())));
+            }
+            return Ok(Self::ExplicitPath(explicit_path));
+        }
+
+        let generated_dest = GeneratedDestination {
+            output_dir: args.value_from_os_str("--dir", parse_nonempty_path)?,
+            artifact_kind: args.value_from_fn("--kind", FilenamePart::parse)?,
+            slug: args.value_from_fn("--slug", FilenamePart::parse)?,
+            ext: args.value_from_fn("--ext", FilenamePart::parse)?,
+            ticket_key: args.opt_value_from_fn("--ticket", FilenamePart::parse)?,
+        };
+        if !args.finish().is_empty() {
+            return Err(report!("unexpected agg artifact create argument"));
+        }
+        Ok(Self::Generated(generated_dest))
+    }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+struct GeneratedDestination {
+    output_dir: PathBuf,
+    artifact_kind: FilenamePart,
+    slug: FilenamePart,
+    ext: FilenamePart,
+    ticket_key: Option<FilenamePart>,
+}
+
 impl GeneratedDestination {
     fn persist(&self, mut temp_file: NamedTempFile, timestamp: &str) -> rootcause::Result<PathBuf> {
         let ticket_prefix = self
@@ -153,7 +156,7 @@ impl GeneratedDestination {
 
         // Keep suffixes three digits wide so they sort numerically as text.
         let numbered_filenames = (2..=999).map(|number| format!("{filename_stem}_{number:03}.{}", self.ext.0));
-        for candidate_filename in std::iter::once(unsuffixed_filename).chain(numbered_filenames) {
+        for candidate_filename in iter::once(unsuffixed_filename).chain(numbered_filenames) {
             let candidate_path = self.output_dir.join(candidate_filename);
             match temp_file.persist_noclobber(&candidate_path) {
                 Ok(_persisted_file) => return Ok(candidate_path),
@@ -172,6 +175,25 @@ impl GeneratedDestination {
     }
 }
 
+#[derive(Debug, Eq, PartialEq)]
+struct FilenamePart(String);
+
+impl FilenamePart {
+    fn parse(value: &str) -> Result<Self, &'static str> {
+        let starts_with_alphanumeric = value.chars().next().is_some_and(char::is_alphanumeric);
+        let has_valid_chars = value
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'));
+        if !starts_with_alphanumeric || !has_valid_chars {
+            return Err(
+                "expected a filename part starting with a letter or digit and using only letters, digits, -, _, or .",
+            );
+        }
+
+        Ok(Self(value.to_owned()))
+    }
+}
+
 fn parse_nonempty_path(value: &OsStr) -> Result<PathBuf, &'static str> {
     if value.is_empty() {
         return Err("expected a nonempty path");
@@ -181,27 +203,6 @@ fn parse_nonempty_path(value: &OsStr) -> Result<PathBuf, &'static str> {
 
 fn occupied_path(path: &Path) -> Report {
     report!("artifact path is occupied").attach(format!("path={}", path.display()))
-}
-
-pub fn run(opts: &Opts) -> rootcause::Result<()> {
-    opts.destination.check_available()?;
-    let output_dir = opts.destination.output_dir();
-    // Accept a hidden partial file on Ctrl-C. Prompt cleanup would require interrupting
-    // a blocked stdin read. The final path is published only after a successful copy.
-    let mut temp_file = NamedTempFile::new_in(output_dir)
-        .context("cannot prepare artifact in destination directory")
-        .attach_with(|| format!("dir={}", output_dir.display()))?;
-    io::copy(&mut io::stdin().lock(), &mut temp_file).context("cannot write artifact from stdin")?;
-
-    let artifact_path = opts.destination.persist(temp_file)?;
-    let mut stdout = io::stdout().lock();
-    stdout
-        .write_all(artifact_path.as_os_str().as_encoded_bytes())
-        .context("cannot report created artifact path")?;
-    stdout
-        .write_all(b"\n")
-        .context("cannot finish reporting created artifact path")?;
-    Ok(())
 }
 
 #[cfg(test)]

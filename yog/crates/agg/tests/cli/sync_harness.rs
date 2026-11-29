@@ -1,7 +1,5 @@
 use std::fs;
 
-use super::agg_command;
-
 #[test]
 fn test_sync_harness_when_codex_is_selected_links_configuration_under_home() {
     let dir = tempfile::tempdir().expect("test directory");
@@ -14,7 +12,7 @@ fn test_sync_harness_when_codex_is_selected_links_configuration_under_home() {
     fs::write(source.join("AGENTS.md"), "# Instructions\n").expect("write source instructions");
     fs::write(skill.join("SKILL.md"), "# Review\n").expect("write source skill");
 
-    let output = agg_command()
+    let output = crate::agg_command()
         .env_clear()
         .env("HOME", &home)
         .current_dir(&root)

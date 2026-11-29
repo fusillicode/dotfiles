@@ -6,8 +6,11 @@ use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
-use super::agg_command;
-use super::run_with_input;
+fn artifact_command(dir: &Path) -> Command {
+    let mut command = crate::agg_command();
+    command.current_dir(dir).args(["artifact", "create"]);
+    command
+}
 
 #[rstest::rstest]
 #[case::with_ticket(Some("PROJ-42"), "PROJ-42_")]
@@ -23,7 +26,7 @@ fn test_artifact_when_destination_is_generated_names_and_writes_file(
         command.args(["--ticket", ticket]);
     }
 
-    let output = run_with_input(command, b"# Plan\n").expect("run artifact command");
+    let output = crate::run_with_input(command, b"# Plan\n").expect("run artifact command");
 
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8(output.stdout).expect("artifact path");
@@ -46,7 +49,7 @@ fn test_artifact_when_explicit_path_is_available_writes_exact_file(#[case] filen
     let mut command = artifact_command(dir.path());
     command.args(["--path", filename]);
 
-    let output = run_with_input(command, b"<p>Test</p>\n").expect("run artifact command");
+    let output = crate::run_with_input(command, b"<p>Test</p>\n").expect("run artifact command");
 
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout, format!("{filename}\n").as_bytes());
@@ -93,10 +96,4 @@ fn test_artifact_when_generated_component_contains_separator_rejects_path() {
     assert!(!output.status.success(), "{output:?}");
     assert_eq!(output.stdout, b"");
     assert_eq!(fs::read_dir(dir.path()).expect("read directory").count(), 0);
-}
-
-fn artifact_command(dir: &Path) -> Command {
-    let mut command = agg_command();
-    command.current_dir(dir).args(["artifact", "create"]);
-    command
 }
