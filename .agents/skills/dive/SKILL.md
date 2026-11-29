@@ -13,6 +13,8 @@ Challenge the premise, surface the strongest material objection, and separate ve
 2. Capture the working directory at interview start. Use `agg artifact create` for new artifacts. Save the artifact in the starting directory's parent by default. Resume only an explicitly identified artifact. If the path is unwritable, ask for a writable path outside the ledger and wait.
 3. Create the artifact before the first interview question. Share the artifact path on creation. If no interview is needed, write the completed brief directly. During the interview and review, the artifact is the only write target.
 
+After saving an answer, clarifying the pending question, or parking a topic, continue in the same turn through any needed prerequisite checks. Ask one material question, restating the pending question after clarification if it still applies and its prerequisites are met. If the brief is ready, a concrete blocker prevents further progress, or the user pauses the interview or parks all remaining material topics, end without a question and state why.
+
 ### Check prerequisites before asking
 
 Before asking a question, check the facts and prior decisions that determine whether it matters. Reuse verified evidence. Repeat a check only if its applicability, freshness, or coverage could change the decision. Ask only when those prerequisites are settled and the answer can change scope, behavior, risk, or the recommendation. Drop it if the evidence rules it out. If a prerequisite is unresolved, run the smallest useful read-only check. If it remains unresolved and the user can settle it, briefly name the gap and ask about the prerequisite instead. Otherwise, record the gap as a blocker in the brief.
@@ -31,7 +33,7 @@ While exploring, record open decisions, blockers, and useful read-only checks. C
 
 Under `## QA ledger`, append every interview question and answer as written, in conversation order, subject to the artifact's redaction rules. Use a fenced text block with local `DD-MM HH:MM` timestamps and SCREAMING_SNAKE_CASE tags. Use `AQ:` for agent question, `AA:` for agent answer, `UQ:` for user question, and `UA:` for user answer. Add four spaces before each continuation line, preserving its indentation. Save exchanges before asking the next question or finalizing. Omit an empty ledger.
 
-Answer questions about the brief or an option in chat and log the exchange. Update the brief when the user also requests edits or settles a decision. For a clarification, preserve the original question in the ledger and recheck its prerequisites.
+Answer questions about the brief or an option in chat and log the exchange. Update the brief when the user also requests edits or settles a decision. When clarifying a pending question, preserve the original question in the ledger.
 
 Apply settled answers without reasking. Apply prerequisite answers first, then recheck which decisions still apply. Verify a conditional answer's condition before treating it as a decision. Keep any unresolved condition in `Open points` if it affects readiness.
 
