@@ -2,11 +2,11 @@
 
 ## Save a checkpoint on request
 
-When asked to save or hand off the diagnosis, create one compact Markdown file with `agg artifact create`. Default to the parent of the starting working directory.
+When asked to save or hand off the diagnosis, create one compact Markdown file under the personal artifact rules.
 
 For an explicit update, verify that the exact file is a regular checkpoint for the same incident before writing to it. If that check fails, leave it intact and ask for a path for a new checkpoint.
 
-If either destination is unwritable, ask for a writable path. Return the saved path.
+If the sandbox blocks an update, request approval for that path. If the file remains unwritable, ask for an exact path for a new checkpoint. Return the saved path after a successful write.
 
 Use the [checkpoint shape](../assets/checkpoint-shape.md) for saves and updates. Replace placeholders and omit inapplicable fields and shape comments. Include `## Next check` for an open diagnosis. Omit the whole section for a closed diagnosis. Redact secrets, sensitive identifiers, and customer data. If a check requires a redacted value, record a safe reference and authorized recovery path. If none is available, record the missing identifier type as a blocker for an approved channel.
 

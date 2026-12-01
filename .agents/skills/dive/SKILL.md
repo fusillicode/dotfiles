@@ -10,7 +10,7 @@ Challenge the premise, surface the strongest material objection, and separate ve
 ## Interview
 
 1. Use plain chat. Ask one material question per turn and wait. Before sending it, save it as the sole `Next question` under `Open points` and append it to the ledger.
-2. Capture the working directory at interview start. Use `agg artifact create` for new artifacts. Save the artifact in the starting directory's parent by default. Resume only an explicitly identified artifact. If the path is unwritable, ask for a writable path outside the ledger and wait.
+2. Create new artifacts under the personal artifact rules. Resume only an explicitly identified artifact.
 3. Create the artifact before the first interview question. Share the artifact path on creation. If no interview is needed, write the completed brief directly. During the interview and review, the artifact is the only write target.
 
 After saving an answer, clarifying the pending question, or parking a topic, continue in the same turn through any needed prerequisite checks. Ask one material question, restating the pending question after clarification if it still applies and its prerequisites are met. If the brief is ready, a concrete blocker prevents further progress, or the user pauses the interview or parks all remaining material topics, end without a question and state why.
