@@ -1,6 +1,6 @@
 ---
 name: dive
-description: Pressure-test an idea, problem, or proposed task in a one-question-at-a-time interview. Produce a self-contained Markdown brief or implementation plan with a persistent Q/A ledger. Review the interview's artifact adversarially on request.
+description: Pressure-test an idea, problem, or proposed task in a one-question-at-a-time interview. Produce a self-contained Markdown brief or implementation plan with a persistent Q/A ledger. Use dive check for adversarial subagent review of the artifact.
 ---
 
 # Dive
@@ -57,6 +57,6 @@ Set `State: ready` when the brief stands on its own and no unresolved issue woul
 
 Give one readiness verdict for the whole artifact, using the same state in chat. If exploring, name what blocks readiness. When reporting multiple blockers, dependencies, or verification checks in chat, use numbered lists with one actionable point per item. Report the artifact path when the interview ends. Implementation requires a separate user request.
 
-## Requested adversarial review
+## Dive check
 
-Read [adversarial review instructions](references/adversarial-review.md) only when the user requests a review of this interview's artifact.
+For `dive check` or another explicit request to review the artifact, follow the [adversarial review instructions](references/adversarial-review.md).

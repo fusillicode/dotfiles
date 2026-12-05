@@ -1,6 +1,6 @@
 # Adversarial review
 
-Review only the interview's artifact, and only on the user's request. Use fresh-context subagents with independent, bounded scopes under the applicable delegation rules. Give them the artifact path and relevant evidence. Ask for concrete objections and supporting evidence. If the required reviewers are unavailable, report that the review could not run.
+Review the interview's artifact. Delegate adversarial review to at least one fresh-context, read-only subagent unless the user explicitly requests a lead-only review. Follow the applicable delegation rules. Give each reviewer a bounded scope, the artifact path, and relevant evidence. Request concrete objections with supporting evidence. If a required reviewer is unavailable, report the check as blocked.
 
 The lead verifies each finding. Resolve it directly when the fix follows from verified evidence or an accepted decision. Use routine defaults when the choice has no material effect on the outcome. If a finding reopens a ready artifact, persist `State: exploring` and append a timestamped `R:` entry with the reason before any repair, even if the repair is immediate.
 
