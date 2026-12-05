@@ -5,7 +5,7 @@ description: Deeply assess supplied review comments or all unresolved change req
 
 # Check Comments
 
-Check comments is read-only. Validate the concern, find its root cause, and recommend a sound solution. Never edit, commit, push, reply, resolve, or otherwise mutate local or remote state.
+Assessment is read-only. Validate the concern, find its root cause, and recommend a sound solution.
 
 ## Method
 
@@ -20,7 +20,9 @@ Check comments is read-only. Validate the concern, find its root cause, and reco
 4. Classify each comment as `valid`, `partially valid`, `invalid`, `already fixed`, or `unclear`. Separate the comment's claim from verified facts. Do not reject a concern only because current tests pass.
 5. For each valid or partially valid concern, identify the affected invariant or contract, root cause, edge cases, and materially different solutions. Recommend the solution that is correct, durable, and proportionate. Do not default to the smallest or easiest change. Explain relevant compatibility, API, wire, schema, storage, security, performance, operational, and migration tradeoffs.
 6. Group duplicates and dependencies. Identify contradictory comments and separate correctness issues from preferences or product decisions. If evidence is insufficient, keep the item `unclear` and name the missing evidence or decision.
-7. Stop before implementation or publication. Provide proposed changes and a focused verification sequence only for valid or partially valid concerns. Do not execute them.
+7. End the assessment with proposed changes and focused verification only for valid or partially valid concerns.
+
+After assessment, route requested replies to [reply-comments](../reply-comments/SKILL.md) with findings, verified thread and comment IDs, assessed comment text, and source and target SHAs.
 
 For `deep`, expand tracing and look for missed issues. Use the same output format.
 
