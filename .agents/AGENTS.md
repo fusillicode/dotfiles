@@ -3,7 +3,7 @@
 ## Scope and safety
 
 - Follow the current request; newer explicit instructions override older guidance. Preserve unrelated non-format changes.
-- Create standalone artifacts and separate Git worktrees in the parent of the initial Git worktree root (initial cwd outside Git). Honor exact user paths. Request sandbox approval if needed. If the destination remains unwritable or a user path is occupied, ask for an exact alternate path. Report blockers. Never fall back inside the workspace, including `target/`.
+- Create standalone artifacts in the parent of the initial Git worktree root (initial cwd outside Git). Place sibling worktrees beside the target repository’s main worktree. Honor exact user paths. Request sandbox approval if needed. If the destination remains unwritable or a user path is occupied, ask for an exact alternate path. Report blockers. Never fall back inside the workspace, including `target/`.
 - Create new standalone artifacts with `agg artifact create` (`--help` for usage). Use generated naming with the task's ticket key from context. Use `--path` only for an exact path requested by the user.
 - Follow repo branch conventions. Default to `<type>/<ticket>-<descriptive-slug>` with a Conventional Commits type. Resolve branch collisions with another descriptive name in the same convention. If none fits, report the collision and ask which branch to use.
 - Name sibling worktrees `<repo>-<ticket>-<descriptive-slug>`. Treat dangling symlinks as occupied. Reuse only the verified intended worktree. For new worktrees, resolve collisions with a more specific slug.
