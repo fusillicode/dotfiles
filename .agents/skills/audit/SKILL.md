@@ -1,6 +1,6 @@
 ---
 name: audit
-description: Read-only audit of current local changes with stable A# findings. Use for `$audit`, a top-level `audit` request, or a request to recheck audit fixes.
+description: Read-only audit of local changes with stable A# findings. Use for `$audit` or requests to audit changes or verify prior audit findings.
 ---
 
 # Audit
@@ -9,9 +9,9 @@ Audit is read-only. Do not apply findings.
 
 ## Scope
 
-Use the full requested scope for `audit` or `audit deep`. Record the reviewed baseline in session, including in-scope untracked or generated state.
+Review the full current change within the requested scope. `Again` carries forward the previous scope and depth for the same target. Honor explicit scope and depth changes. If the prior audit is unavailable, review the current requested scope and report the gap. Record the reviewed baseline in session, including in-scope untracked or generated state.
 
-For `audit recheck` or a request to recheck audit fixes, match the prior audit to the current target. Inspect the delta and revalidate the fixed findings, affected callers and tests, and parallel paths that enforce the same rule. Reuse evidence for unchanged inputs. Name the delta and affected paths in `Scope`. If the baseline is unavailable or changes expand the audit scope, run a full audit and explain why in `Scope`.
+After fixes, revalidate prior findings within scope and look for missed issues and regressions across the current change, including affected callers, tests, and parallel paths. Reuse evidence only while its inputs and environment remain unchanged.
 
 ## Method
 
@@ -22,7 +22,7 @@ For `audit recheck` or a request to recheck audit fixes, match the prior audit t
 5. Confirm or disprove each candidate with a location, realistic scenario, and code evidence. Run focused read-only checks when useful.
 6. For a non-trivial diff, or when a finding suggests another risk, make a short second pass for a different applicable failure class.
 
-For `deep`, trace each applicable lens further and use the same reporting criteria.
+Use standard depth unless `deep` is requested or carried forward. For `deep`, trace each applicable lens further and use the same reporting criteria.
 
 ## Recommendations
 

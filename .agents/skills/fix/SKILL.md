@@ -1,6 +1,6 @@
 ---
 name: fix
-description: Repair findings from the immediately preceding or supplied audit. Use for `$fix`.
+description: Repair findings from the immediately preceding or supplied audit. Use for `$fix` or requests to fix those findings.
 ---
 
 # Fix Audit Findings
@@ -25,7 +25,7 @@ Handle one finding at a time. Complete focused proof before the next finding.
 
 Use [Repo work](../../shared/repo-work.md) for proof execution and result reuse.
 
-After all selected findings, cover changed code and affected dependents with valid focused results; run only missing or invalidated checks. Then format per AGENTS.md and inspect the final diff. Claim a pass only when its exact focused command succeeds. Formatter-only changes do not require rerunning focused checks. Record the final checked diff, affected paths, and proof in session for `audit recheck`.
+After all selected findings, cover changed code and affected dependents with valid focused results; run only missing or invalidated checks. Then format per AGENTS.md and inspect the final diff. Claim a pass only when its exact focused command succeeds. Formatter-only changes do not require rerunning focused checks. Record the final checked diff, affected paths, and proof in session for the next audit.
 
 ## Output
 
