@@ -1,5 +1,6 @@
 //! Shared installer contracts and installation orchestration.
 
+use std::io::Write;
 use std::process::Command;
 use std::time::Instant;
 
@@ -32,8 +33,8 @@ pub trait Installer: Sync + Send {
     /// Execute install + optional health check with timing output.
     ///
     /// # Errors
-    /// - Install or health check phase fails.
-    fn run(&self) -> rootcause::Result<()> {
+    /// - Install, health check, or report writing fails.
+    fn run(&self, stdout: &mut dyn Write, stderr: &mut dyn Write) -> rootcause::Result<()> {
         let start = Instant::now();
         let result = self.install();
         let install_duration = start.elapsed();
@@ -58,7 +59,7 @@ pub trait Installer: Sync + Send {
             },
         };
 
-        report.print(self.bin_name())
+        report.write(self.bin_name(), stdout, stderr)
     }
 
     /// Returns arguments for the health check (e.g. `--version`).
@@ -132,7 +133,7 @@ mod tests {
             health_check: || panic!("health check must not run after failed installation"),
         };
 
-        let result = installer.run();
+        let result = installer.run(&mut Vec::new(), &mut Vec::new());
 
         let error = result.unwrap_err();
         assert!(error.to_string().contains("build failed"));
@@ -175,7 +176,7 @@ mod tests {
 
         let start = Instant::now();
 
-        let result = installer.run();
+        let result = installer.run(&mut Vec::new(), &mut Vec::new());
 
         server.join().unwrap();
         match (
@@ -228,7 +229,7 @@ mod tests {
             health_check: || panic!("health check must not run after checksum failure"),
         };
 
-        let result = installer.run();
+        let result = installer.run(&mut Vec::new(), &mut Vec::new());
 
         server.join().unwrap();
         let error = result.unwrap_err();
@@ -262,7 +263,7 @@ mod tests {
             health_check: || panic!("health check must not run after placement failure"),
         };
 
-        let result = installer.run();
+        let result = installer.run(&mut Vec::new(), &mut Vec::new());
 
         server.join().unwrap();
         let error = result.unwrap_err();
@@ -298,7 +299,7 @@ mod tests {
             health_check: || panic!("health check must not run after finalization fails"),
         };
 
-        let result = installer.run();
+        let result = installer.run(&mut Vec::new(), &mut Vec::new());
 
         server.join().unwrap();
         let error = result.unwrap_err();
@@ -333,7 +334,7 @@ mod tests {
             health_check: || panic!("health check must not run after an HTTP failure"),
         };
 
-        let result = installer.run();
+        let result = installer.run(&mut Vec::new(), &mut Vec::new());
 
         server.join().unwrap();
         let error = result.unwrap_err();

@@ -1,17 +1,18 @@
 use std::env;
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 
 use owo_colors::OwoColorize;
 use rootcause::prelude::ResultExt;
 
-pub fn run() -> rootcause::Result<()> {
+pub fn run(stdout: &mut impl Write) -> rootcause::Result<()> {
     let zshrc = env::var("HOME")
         .context("error missing HOME environment variable")
         .map(|home| Path::new(&home).join(".zshrc"))?;
 
     install_zsh_wrapper_at(&zshrc)?;
-    println!("{} gbm in {}", "Patched".green().bold(), zshrc.display());
+    writeln!(stdout, "{} gbm in {}", "Patched".green().bold(), zshrc.display())?;
 
     Ok(())
 }

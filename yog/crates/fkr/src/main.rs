@@ -2,7 +2,11 @@
 //!
 //! # Errors
 //! - Interactive selection UI fails.
+//! - Writing the generated value to stdout fails.
 //! - Writing the generated value to the clipboard fails.
+
+use std::io;
+use std::io::Write;
 
 use fkr::FkrOption;
 use ytil_sys::cli;
@@ -14,7 +18,7 @@ use ytil_sys::file;
 fn main() -> rootcause::Result<()> {
     let args = cli::get();
     if args.has_help() {
-        println!(include_str!("../help.txt"));
+        writeln!(io::stdout(), "{}", include_str!("../help.txt"))?;
         return Ok(());
     }
 
@@ -23,7 +27,7 @@ fn main() -> rootcause::Result<()> {
         return Ok(());
     };
 
-    println!("{generated_value}");
+    writeln!(io::stdout(), "{generated_value}")?;
 
     if args.first().is_some_and(|arg| arg == "cp") {
         file::cp_to_system_clipboard(&mut generated_value.as_bytes())?;

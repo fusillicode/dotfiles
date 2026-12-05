@@ -3,6 +3,8 @@
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::ffi::OsString;
+use std::io;
+use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
@@ -26,19 +28,19 @@ const DEFAULT_JOBS: usize = 7;
 ///
 /// # Errors
 /// - Repo maintenance fails.
-pub fn run(mut cli_args: Arguments) -> rootcause::Result<()> {
+pub fn run(mut cli_args: Arguments, stdout: &mut impl Write, stderr: &mut impl Write) -> rootcause::Result<()> {
     if cli_args.contains("--help") {
-        print!("{}", crate::cmds::Help::RepoFix.text());
+        write!(stdout, "{}", crate::cmds::Help::RepoFix.text())?;
         return Ok(());
     }
     let options = match RepoFixOpts::try_from(cli_args.finish()) {
         Ok(options) => options,
         Err(error) => {
-            eprintln!("{}", crate::cmds::Help::RepoFix.text());
+            writeln!(stderr, "{}", crate::cmds::Help::RepoFix.text())?;
             return Err(error);
         }
     };
-    fix(&options)
+    fix(&options, stdout, stderr)
 }
 
 /// Positive concurrency limit for repository cleanup workers.
@@ -149,13 +151,14 @@ struct RepoDiscovery {
 /// # Errors
 /// - The directory or a required macOS/Cargo command is unavailable.
 /// - Confirmation input cannot be read, discovery is incomplete, or any repo operation fails.
-fn fix(opts: &RepoFixOpts) -> rootcause::Result<()> {
+fn fix(opts: &RepoFixOpts, stdout: &mut impl Write, stderr: &mut impl Write) -> rootcause::Result<()> {
     let directory = validate_directory(&opts.directory)?;
     require_command("cargo")?;
     require_command("tmutil")?;
     require_command("xattr")?;
 
-    println!(
+    writeln!(
+        stdout,
         "{} below: {}",
         if opts.clean {
             "Preparing workspace build directories, quarantine cleanup, and cargo clean"
@@ -165,14 +168,14 @@ fn fix(opts: &RepoFixOpts) -> rootcause::Result<()> {
         .blue()
         .bold(),
         directory.display()
-    );
-    print!("{} ", "Continue? [y/N]".yellow().bold());
+    )?;
+    write!(stdout, "{} ", "Continue? [y/N]".yellow().bold())?;
 
-    std::io::Write::flush(&mut std::io::stdout())?;
+    stdout.flush()?;
     let mut confirmation = String::new();
-    std::io::stdin().read_line(&mut confirmation)?;
+    io::stdin().read_line(&mut confirmation)?;
     if !matches!(confirmation.trim(), "y" | "Y") {
-        println!("{}", "Cancelled before making changes".yellow().bold());
+        writeln!(stdout, "{}", "Cancelled before making changes".yellow().bold())?;
         return Ok(());
     }
 
@@ -183,27 +186,39 @@ fn fix(opts: &RepoFixOpts) -> rootcause::Result<()> {
     failures.extend(repo_discovery.failures);
 
     for manifest in repo_discovery.skipped_manifests {
-        eprintln!(
+        writeln!(
+            stderr,
             "{} skipping Cargo manifest outside a Git repo: {}",
             "Warning".yellow().bold(),
             manifest.display()
-        );
+        )?;
     }
-    println!(
+    writeln!(
+        stdout,
         "{} {} Cargo manifest(s) in {} workspace(s) across {} Git repo(s)",
         "Found".blue().bold(),
         repo_discovery.manifest_count,
         repo_discovery.workspaces.len(),
         repo_discovery.repos.len()
-    );
+    )?;
 
     if opts.clean {
         for workspace in &repo_discovery.workspaces {
-            println!("{} {}", "Running cargo clean".blue().bold(), workspace.root.display());
+            writeln!(
+                stdout,
+                "{} {}",
+                "Running cargo clean".blue().bold(),
+                workspace.root.display()
+            )?;
         }
         for cleanup in clean_workspaces(&repo_discovery.workspaces, opts.jobs) {
             match cleanup {
-                Ok(workspace) => println!("{} {}", "Cargo clean complete".green().bold(), workspace.root.display()),
+                Ok(workspace) => writeln!(
+                    stdout,
+                    "{} {}",
+                    "Cargo clean complete".green().bold(),
+                    workspace.root.display()
+                )?,
                 Err(failure) => failures.push(failure),
             }
         }
@@ -211,13 +226,23 @@ fn fix(opts: &RepoFixOpts) -> rootcause::Result<()> {
 
     for workspace in &repo_discovery.workspaces {
         match configure_workspace_target(workspace) {
-            Ok(target) => println!("{} {}", "Configured workspace target".green().bold(), target.display()),
+            Ok(target) => writeln!(
+                stdout,
+                "{} {}",
+                "Configured workspace target".green().bold(),
+                target.display()
+            )?,
             Err(error) => failures.push(Failure::repo(workspace.repo.clone(), error.to_string())),
         }
     }
 
     for repo in &repo_discovery.repos {
-        println!("{} {}", "Removing quarantine metadata in".blue().bold(), repo.display());
+        writeln!(
+            stdout,
+            "{} {}",
+            "Removing quarantine metadata in".blue().bold(),
+            repo.display()
+        )?;
     }
 
     for cleanup in quarantine::clean(&repo_discovery.repos, opts.jobs) {
@@ -227,7 +252,7 @@ fn fix(opts: &RepoFixOpts) -> rootcause::Result<()> {
         }));
     }
 
-    summarize_repos(repo_discovery.repos.len(), &failures)
+    summarize_repos(repo_discovery.repos.len(), &failures, stdout, stderr)
 }
 
 fn validate_directory(directory: &Path) -> rootcause::Result<PathBuf> {
@@ -527,23 +552,28 @@ fn configure_workspace_target(workspace: &Workspace) -> rootcause::Result<PathBu
     Ok(target)
 }
 
-fn summarize_repos(processed: usize, failures: &[Failure]) -> rootcause::Result<()> {
+fn summarize_repos(
+    processed: usize,
+    failures: &[Failure],
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> rootcause::Result<()> {
     for failure in failures {
         match failure {
             Failure::Repo { repo, message } => {
-                eprintln!("{} {message}: {}", "Error".red().bold(), repo.display());
+                writeln!(stderr, "{} {message}: {}", "Error".red().bold(), repo.display())?;
             }
             Failure::Quarantine { repo, failure } => {
-                eprintln!("{} {failure}: {}", "Error".red().bold(), repo.display());
+                writeln!(stderr, "{} {failure}: {}", "Error".red().bold(), repo.display())?;
             }
-            Failure::Traversal { message } => eprintln!("{} {message}", "Error".red().bold()),
+            Failure::Traversal { message } => writeln!(stderr, "{} {message}", "Error".red().bold())?,
         }
     }
     if failures
         .iter()
         .any(|failure| matches!(failure, Failure::Traversal { .. }))
     {
-        eprintln!("{} repo traversal was incomplete", "Error".red().bold());
+        writeln!(stderr, "{} repo traversal was incomplete", "Error".red().bold())?;
     }
 
     let failed_repositories = failures
@@ -556,15 +586,16 @@ fn summarize_repos(processed: usize, failures: &[Failure]) -> rootcause::Result<
         .len();
 
     if processed == 0 {
-        println!("{}", "No Rust repos found".yellow().bold());
+        writeln!(stdout, "{}", "No Rust repos found".yellow().bold())?;
     } else if failures.is_empty() {
-        println!("{} {processed} Rust repo(s)", "Cleaned".green().bold());
+        writeln!(stdout, "{} {processed} Rust repo(s)", "Cleaned".green().bold())?;
     } else {
-        eprintln!(
+        writeln!(
+            stderr,
             "{} {} of {processed} Rust repo(s) failed",
             "Error".red().bold(),
             failed_repositories
-        );
+        )?;
     }
 
     if failures.is_empty() {

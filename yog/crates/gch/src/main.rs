@@ -6,6 +6,8 @@
 use std::fmt::Display;
 use std::fmt::Formatter;
 use std::fs;
+use std::io;
+use std::io::Write;
 use std::ops::Deref;
 use std::path::Path;
 
@@ -78,16 +80,17 @@ impl Display for Op {
 /// - Opening repository via [`ytil_git::repo::discover`] or adding paths to index via [`ytil_git::add_to_index`] fails.
 #[ytil_sys::main]
 fn main() -> rootcause::Result<()> {
+    let mut stdout = io::stdout();
     let args = cli::get();
     if args.has_help() {
-        println!(include_str!("../help.txt"));
+        writeln!(stdout, "{}", include_str!("../help.txt"))?;
         return Ok(());
     }
     let args: Vec<_> = args.iter().map(String::as_str).collect();
 
     let git_status_entries = ytil_git::get_status()?;
     if git_status_entries.is_empty() {
-        println!("Working tree clean");
+        writeln!(stdout, "Working tree clean")?;
         return Ok(());
     }
 
@@ -96,19 +99,19 @@ fn main() -> rootcause::Result<()> {
     let Some(selected_entries) =
         ytil_tui::minimal_multi_select(renderable_entries, ToString::to_string, ToString::to_string)?
     else {
-        println!("\n\nNo entries selected");
+        writeln!(stdout, "\n\nNo entries selected")?;
         return Ok(());
     };
 
     let Some(selected_op) = ytil_tui::minimal_select::<Op>(Op::iter().collect())? else {
-        println!("\n\nNothing operation selected");
+        writeln!(stdout, "\n\nNothing operation selected")?;
         return Ok(());
     };
 
     let selected_entries = selected_entries.iter().map(Deref::deref).collect::<Vec<_>>();
     match selected_op {
-        Op::Discard => restore_entries(&selected_entries, args.first().copied())?,
-        Op::Add => add_entries(&selected_entries)?,
+        Op::Discard => restore_entries(&selected_entries, args.first().copied(), &mut stdout)?,
+        Op::Add => add_entries(&selected_entries, &mut stdout)?,
     }
 
     Ok(())
@@ -118,7 +121,11 @@ fn main() -> rootcause::Result<()> {
 ///
 /// # Errors
 /// - File removal, unstaging, or restore command fails.
-fn restore_entries(entries: &[&GitStatusEntry], branch: Option<&str>) -> rootcause::Result<()> {
+fn restore_entries(
+    entries: &[&GitStatusEntry],
+    branch: Option<&str>,
+    stdout: &mut impl Write,
+) -> rootcause::Result<()> {
     // Avoid creating &&GitStatusEntry by copying the slice of &GitStatusEntry directly.
     let (new_entries, changed_entries): (Vec<&GitStatusEntry>, Vec<&GitStatusEntry>) =
         entries.iter().copied().partition(|entry| entry.is_new());
@@ -131,7 +138,7 @@ fn restore_entries(entries: &[&GitStatusEntry], branch: Option<&str>) -> rootcau
         } else if absolute_path.is_dir() {
             fs::remove_dir_all(&absolute_path)?;
         }
-        println!("{} {}", "Discarded".red().bold(), new_entry.path.display());
+        writeln!(stdout, "{} {}", "Discarded".red().bold(), new_entry.path.display())?;
         if new_entry.is_new_in_index() {
             new_entries_in_index.push(absolute_path.display().to_string());
         }
@@ -162,11 +169,12 @@ fn restore_entries(entries: &[&GitStatusEntry], branch: Option<&str>) -> rootcau
 
     for changed_entry in changed_entries {
         let from_branch = branch.map(|b| format!(" from {b}")).unwrap_or_default();
-        println!(
+        writeln!(
+            stdout,
             "{} {}{from_branch}",
             "Restored".yellow().bold(),
             changed_entry.path.display()
-        );
+        )?;
     }
     Ok(())
 }
@@ -176,11 +184,11 @@ fn restore_entries(entries: &[&GitStatusEntry], branch: Option<&str>) -> rootcau
 /// # Errors
 /// - Opening the repository via [`ytil_git::repo::discover`] fails.
 /// - Adding any path to the index via [`ytil_git::add_to_index`] fails.
-fn add_entries(entries: &[&GitStatusEntry]) -> rootcause::Result<()> {
+fn add_entries(entries: &[&GitStatusEntry], stdout: &mut impl Write) -> rootcause::Result<()> {
     let mut repo = repo::discover(Path::new("."))?;
     ytil_git::add_to_index(&mut repo, entries.iter().map(|entry| entry.path.as_path()))?;
     for entry in entries {
-        println!("{} {}", "Added".green().bold(), entry.path.display());
+        writeln!(stdout, "{} {}", "Added".green().bold(), entry.path.display())?;
     }
     Ok(())
 }

@@ -1,5 +1,7 @@
 //! Pull request creation command.
 
+use std::io::Write;
+
 use owo_colors::OwoColorize;
 use rootcause::prelude::ResultExt;
 use rootcause::report;
@@ -7,14 +9,18 @@ use ytil_gh::pr;
 use ytil_tui::git_branch;
 
 /// Prompt for a branch and create a pull request for it.
-pub fn run() -> rootcause::Result<()> {
+pub fn run(stdout: &mut impl Write) -> rootcause::Result<()> {
     let Some(branch) = git_branch::select()? else {
         return Ok(());
     };
 
     let title = pr_title_from_branch_name(branch.name_no_origin())?;
     let pr_url = pr::create(&title)?;
-    println!("{} title={title:?} pr_url={pr_url:?}", "PR created".green().bold());
+    writeln!(
+        stdout,
+        "{} title={title:?} pr_url={pr_url:?}",
+        "PR created".green().bold()
+    )?;
 
     Ok(())
 }

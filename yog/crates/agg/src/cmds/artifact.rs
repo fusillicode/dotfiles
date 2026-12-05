@@ -31,7 +31,7 @@ impl TryFrom<Arguments> for Opts {
     }
 }
 
-pub fn run(opts: &Opts) -> rootcause::Result<()> {
+pub fn run(opts: &Opts, stdout: &mut impl Write) -> rootcause::Result<()> {
     opts.destination.check_available()?;
     let output_dir = opts.destination.output_dir();
     // Accept a hidden partial file on Ctrl-C. Prompt cleanup would require interrupting
@@ -42,7 +42,6 @@ pub fn run(opts: &Opts) -> rootcause::Result<()> {
     io::copy(&mut io::stdin().lock(), &mut temp_file).context("cannot write artifact from stdin")?;
 
     let artifact_path = opts.destination.persist(temp_file)?;
-    let mut stdout = io::stdout().lock();
     stdout
         .write_all(artifact_path.as_os_str().as_encoded_bytes())
         .context("cannot report created artifact path")?;

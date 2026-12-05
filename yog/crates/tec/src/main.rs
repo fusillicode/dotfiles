@@ -3,6 +3,8 @@
 //! # Errors
 //! - Workspace root discovery or lint execution fails.
 
+use std::io;
+use std::io::Write;
 use std::ops::Deref;
 use std::path::Path;
 use std::process;
@@ -205,7 +207,6 @@ type Lint = fn(&Path) -> LintFnResult;
 /// Function pointer type for building lints based on file changes.
 type LintBuilder = fn(&LintScope) -> Lint;
 
-#[derive(Clone)]
 enum LintScope {
     Changed(Vec<String>),
     Full,
@@ -214,9 +215,11 @@ enum LintScope {
 /// Run workspace lint suite concurrently (check or fix modes).
 #[ytil_sys::main]
 fn main() -> rootcause::Result<()> {
+    let stdout = io::stdout();
+    let stderr = io::stderr();
     let args = cli::get();
     if args.has_help() {
-        println!(include_str!("../help.txt"));
+        writeln!(&stdout, "{}", include_str!("../help.txt"))?;
         return Ok(());
     }
     let fix_mode = args.iter().any(|s| matches!(s.as_str(), "--fix" | "fix"));
@@ -240,49 +243,55 @@ fn main() -> rootcause::Result<()> {
         ("lints check", LINTS_CHECK)
     };
 
-    println!(
+    writeln!(
+        &stdout,
         "\nRunning {} {} in {}\n",
         start_msg.cyan().bold(),
         format!("{:#?}", lints.iter().map(|(lint, _)| lint).collect::<Vec<_>>())
             .white()
             .bold(),
         workspace_root.display().to_string().white().bold(),
-    );
+    )?;
 
-    // Spawn all lints in parallel.
-    let lints_handles: Vec<_> = lints
-        .iter()
-        .map(|(lint_name, lint_builder)| {
-            (
-                lint_name,
-                thread::spawn({
-                    let workspace_root = workspace_root.clone();
-                    let ctx = ctx.clone();
-                    move || run_and_report(lint_name, &workspace_root, lint_builder(&ctx))
-                }),
-            )
-        })
-        .collect();
+    let failed = thread::scope(|scope| {
+        let handles: Vec<_> = lints
+            .iter()
+            .map(|(lint_name, lint_builder)| {
+                let path = workspace_root.as_path();
+                let ctx = &ctx;
+                let mut stdout = &stdout;
+                let mut stderr = &stderr;
+                scope.spawn(move || run_and_report(lint_name, path, lint_builder(ctx), &mut stdout, &mut stderr))
+            })
+            .collect();
 
-    let mut errors_count: i32 = 0;
-    for (_lint_name, handle) in lints_handles {
-        match handle.join().as_deref() {
-            Ok(Ok(_)) => (),
-            Ok(Err(_)) => errors_count = errors_count.saturating_add(1),
-            Err(join_err) => {
-                errors_count = errors_count.saturating_add(1);
-                eprintln!(
-                    "{} error={}",
-                    "Error joining thread".red().bold(),
-                    format!("{join_err:#?}").red()
-                );
+        let mut failed = false;
+        let mut write_error = None;
+        for handle in handles {
+            match handle.join() {
+                Ok(Ok(outcome)) => failed |= outcome.is_err(),
+                Ok(Err(error)) => {
+                    write_error.get_or_insert(error);
+                }
+                Err(join_err) => {
+                    failed = true;
+                    if let Err(error) = writeln!(
+                        &stderr,
+                        "{} error={}",
+                        "Error joining thread".red().bold(),
+                        format!("{join_err:#?}").red()
+                    ) {
+                        write_error.get_or_insert(error);
+                    }
+                }
             }
         }
-    }
+        write_error.map_or(Ok(failed), Err)
+    })?;
 
-    println!(); // Cosmetic spacing.
+    writeln!(&stdout)?; // Cosmetic spacing.
 
-    if errors_count > 0 {
+    if failed {
         process::exit(1);
     }
 
@@ -357,30 +366,48 @@ fn build_conditional_lint(ctx: &LintScope, extensions: &[&str], lint: Lint) -> L
 }
 
 /// Run a single lint, measure its duration, and report immediately.
-fn run_and_report(lint_name: &str, path: &Path, run: Lint) -> LintFnResult {
+fn run_and_report(
+    lint_name: &str,
+    path: &Path,
+    run: Lint,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> io::Result<LintFnResult> {
     let start = Instant::now();
     let lint_res = run(path);
-    report(lint_name, &lint_res, start.elapsed());
-    lint_res
+    report(lint_name, &lint_res, start.elapsed(), stdout, stderr)?;
+    Ok(lint_res)
 }
 
 /// Format and print the result of a completed lint execution.
-fn report(lint_name: &str, lint_res: &Result<LintFnSuccess, LintFnError>, elapsed: Duration) {
+fn report(
+    lint_name: &str,
+    lint_res: &Result<LintFnSuccess, LintFnError>,
+    elapsed: Duration,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> io::Result<()> {
     match lint_res {
         Ok(LintFnSuccess::CmdOutput(output)) => {
-            println!(
+            writeln!(
+                stdout,
                 "{} {} status={:?} \n{}",
                 lint_name.green().bold(),
                 format_timing(elapsed),
                 output.status.code(),
                 str::from_utf8(&output.stdout).unwrap_or_default()
-            );
+            )
         }
         Ok(LintFnSuccess::PlainMsg(msg)) => {
-            println!("{} {} \n{msg}", lint_name.green().bold(), format_timing(elapsed));
+            writeln!(
+                stdout,
+                "{} {} \n{msg}",
+                lint_name.green().bold(),
+                format_timing(elapsed)
+            )
         }
         Err(err) => {
-            eprintln!("{} {} \n{err}", lint_name.red().bold(), format_timing(elapsed));
+            writeln!(stderr, "{} {} \n{err}", lint_name.red().bold(), format_timing(elapsed))
         }
     }
 }

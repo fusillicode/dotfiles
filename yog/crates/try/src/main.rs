@@ -5,6 +5,8 @@
 #![feature(exit_status_error)]
 
 use core::str::FromStr;
+use std::io;
+use std::io::Write;
 use std::process::Command;
 use std::process::ExitStatusError;
 use std::thread;
@@ -20,15 +22,17 @@ use ytil_sys::cli::Args;
 /// Re-run a command until success (ok) or failure (ko) with cooldown.
 #[ytil_sys::main]
 fn main() -> rootcause::Result<()> {
+    let mut stdout = io::stdout();
+    let mut stderr = io::stderr();
     let args = cli::get();
 
     if args.has_help() {
-        println!(include_str!("../help.txt"));
+        writeln!(stdout, "{}", include_str!("../help.txt"))?;
         return Ok(());
     }
 
     let Some((cooldown_secs, args)) = args.split_first() else {
-        eprintln!("{}", include_str!("../help.txt"));
+        writeln!(stderr, "{}", include_str!("../help.txt"))?;
         return Err(report!("missing cooldown arg")).attach_with(|| format!("args={args:#?}"));
     };
     let cooldown = Duration::from_secs(
@@ -39,7 +43,7 @@ fn main() -> rootcause::Result<()> {
     );
 
     let Some((exit_cond, args)) = args.split_first() else {
-        eprintln!("{}", include_str!("../help.txt"));
+        writeln!(stderr, "{}", include_str!("../help.txt"))?;
         return Err(report!("missing exit condition arg")).attach_with(|| format!("args={args:#?}"));
     };
     let exit_cond = ExitCond::from_str(exit_cond)
@@ -47,7 +51,7 @@ fn main() -> rootcause::Result<()> {
         .attach_with(|| format!("args={args:#?}"))?;
 
     let Some((program, program_args)) = args.split_first() else {
-        eprintln!("{}", include_str!("../help.txt"));
+        writeln!(stderr, "{}", include_str!("../help.txt"))?;
         return Err(report!("missing command arg")).attach_with(|| format!("args={args:#?}"));
     };
 
@@ -66,7 +70,7 @@ fn main() -> rootcause::Result<()> {
         } else {
             output.stderr
         };
-        println!("{}", String::from_utf8_lossy(&terminal_output));
+        writeln!(stdout, "{}", String::from_utf8_lossy(&terminal_output))?;
 
         if exit_cond.should_break(output.status.exit_ok()) {
             break;
@@ -83,7 +87,10 @@ fn main() -> rootcause::Result<()> {
     } else {
         Duration::ZERO
     };
-    println!("Summary:\n - tries {tries_count}\n - avg time {avg_runs_time:#?}");
+    writeln!(
+        stdout,
+        "Summary:\n - tries {tries_count}\n - avg time {avg_runs_time:#?}"
+    )?;
 
     Ok(())
 }

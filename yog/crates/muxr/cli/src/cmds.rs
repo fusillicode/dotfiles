@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::path::PathBuf;
 
 use muxr_core::EXTERNAL_LAYOUT_ARG;
@@ -40,10 +41,14 @@ pub enum Cmd {
 }
 
 impl Cmd {
-    pub fn from_env() -> rootcause::Result<Self> {
+    pub fn from_env(stderr: &mut impl Write) -> rootcause::Result<Self> {
         let args = ytil_sys::cli::get();
         let help = Help::from_args(&args);
-        Self::parse(&args).inspect_err(|_| eprintln!("{}", help.text()))
+        let command = Self::parse(&args);
+        if command.is_err() {
+            writeln!(stderr, "{}", help.text())?;
+        }
+        command
     }
 
     fn parse(args: &[String]) -> rootcause::Result<Self> {

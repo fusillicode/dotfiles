@@ -19,23 +19,25 @@ use ytil_tui::git_branch;
 /// Switch, create, and derive Git branches (including from GitHub PR URLs).
 #[ytil_sys::main]
 fn main() -> rootcause::Result<()> {
+    let mut stdout = io::stdout();
     let args = cli::get();
     if args.has_help() {
-        println!(include_str!("../help.txt"));
+        writeln!(stdout, "{}", include_str!("../help.txt"))?;
         return Ok(());
     }
     let args: Vec<_> = args.iter().map(String::as_str).collect();
 
     match args.split_first() {
-        None => autocomplete_git_branches_and_switch(),
+        None => autocomplete_git_branches_and_switch(&mut stdout)?,
         // Assumption: cannot create a branch with a name that starts with -
-        Some((hd, _)) if *hd == "-" => branch::switch(hd)
-            .inspect(|()| report_branch_switch(hd))
-            .map_err(From::from),
-        Some((hd, tail)) if *hd == "-b" => create_branch_and_switch(&build_branch_name(tail)?),
-        Some((hd, &[])) => handle_single_input_argument(hd),
-        _ => create_branch_and_switch(&build_branch_name(&args)?),
-    }?;
+        Some((hd, _)) if *hd == "-" => {
+            branch::switch(hd)?;
+            report_branch_switch(hd, &mut stdout)?;
+        }
+        Some((hd, tail)) if *hd == "-b" => create_branch_and_switch(&build_branch_name(tail)?, &mut stdout)?,
+        Some((hd, &[])) => handle_single_input_argument(hd, &mut stdout)?,
+        _ => create_branch_and_switch(&build_branch_name(&args)?, &mut stdout)?,
+    }
 
     Ok(())
 }
@@ -51,13 +53,14 @@ fn main() -> rootcause::Result<()> {
 /// - Branch enumeration via [`ytil_git::branch::get_all_no_redundant`] fails (if `branches` is empty).
 /// - UI rendering via [`ytil_tui::minimal_select`] fails.
 /// - Branch switching via [`ytil_git::branch::switch`] fails.
-fn autocomplete_git_branches_and_switch() -> rootcause::Result<()> {
+fn autocomplete_git_branches_and_switch(stdout: &mut impl Write) -> rootcause::Result<()> {
     let Some(branch) = git_branch::select()? else {
         return Ok(());
     };
 
     let branch_name_no_origin = branch.name_no_origin();
-    branch::switch(branch_name_no_origin).inspect(|()| report_branch_switch(branch_name_no_origin))?;
+    branch::switch(branch_name_no_origin)?;
+    report_branch_switch(branch_name_no_origin, stdout)?;
 
     Ok(())
 }
@@ -72,7 +75,7 @@ fn autocomplete_git_branches_and_switch() -> rootcause::Result<()> {
 /// - GitHub authentication via [`ytil_gh::log_into_github`] fails (if URL).
 /// - Pull request branch name derivation via [`ytil_gh::get_branch_name_from_url`] fails (if URL).
 /// - Branch switching via [`ytil_git::branch::switch`] fails.
-fn handle_single_input_argument(arg: &str) -> rootcause::Result<()> {
+fn handle_single_input_argument(arg: &str, stdout: &mut impl Write) -> rootcause::Result<()> {
     let branch_name = if let Ok(url) = Url::parse(arg) {
         ytil_gh::log_into_github()?;
         ytil_gh::get_branch_name_from_url(&url)?
@@ -82,7 +85,7 @@ fn handle_single_input_argument(arg: &str) -> rootcause::Result<()> {
 
     match branch::switch(&branch_name).map_err(|e| *e) {
         Err(CmdError::CmdFailure { stderr, .. }) if stderr.contains("invalid reference: ") => {
-            create_branch_and_switch(&branch_name)
+            create_branch_and_switch(&branch_name, stdout)
         }
         other => Ok(other?),
     }
@@ -99,18 +102,20 @@ fn handle_single_input_argument(arg: &str) -> rootcause::Result<()> {
 /// - Branch creation via [`ytil_git::branch::create_from_default_branch`] or subsequent switching via
 ///   [`ytil_git::branch::switch`] fails.
 /// - Reading user confirmation input fails.
-fn create_branch_and_switch(branch_name: &str) -> rootcause::Result<()> {
-    if !should_create_new_branch(branch_name)? {
+fn create_branch_and_switch(branch_name: &str, stdout: &mut impl Write) -> rootcause::Result<()> {
+    if !should_create_new_branch(branch_name, stdout)? {
         return Ok(());
     }
     if let Err(err) = branch::create_from_default_branch(branch_name, None) {
         if err.to_string().contains("already exists") {
-            branch::switch(branch_name).inspect(|()| report_branch_exists(branch_name))?;
+            branch::switch(branch_name)?;
+            report_branch_exists(branch_name, stdout)?;
             return Ok(());
         }
         return Err(err);
     }
-    branch::switch(branch_name).inspect(|()| report_branch_new(branch_name))?;
+    branch::switch(branch_name)?;
+    report_branch_new(branch_name, stdout)?;
     Ok(())
 }
 
@@ -124,7 +129,7 @@ fn create_branch_and_switch(branch_name: &str) -> rootcause::Result<()> {
 /// # Errors
 /// - Current branch discovery via [`ytil_git::branch::get_current`] fails.
 /// - Reading user confirmation input fails.
-fn should_create_new_branch(branch_name: &str) -> rootcause::Result<bool> {
+fn should_create_new_branch(branch_name: &str, stdout: &mut impl Write) -> rootcause::Result<bool> {
     let default_branch = branch::get_default()?;
     if default_branch == branch_name {
         return Ok(true);
@@ -133,12 +138,12 @@ fn should_create_new_branch(branch_name: &str) -> rootcause::Result<bool> {
     if default_branch == curr_branch {
         return Ok(true);
     }
-    ask_branching_from_not_default(branch_name, &curr_branch);
-    io::stdout().flush()?;
+    ask_branching_from_not_default(branch_name, &curr_branch, stdout)?;
+    stdout.flush()?;
     let mut input = String::new();
     io::stdin().read_line(&mut input)?;
     if !input.trim().is_empty() {
-        report_branch_not_created(branch_name);
+        report_branch_not_created(branch_name, stdout)?;
         return Ok(false);
     }
     Ok(true)
@@ -196,33 +201,44 @@ fn build_branch_name(args: &[&str]) -> rootcause::Result<String> {
 }
 
 /// Prints a styled indication of a successful branch switch.
-fn report_branch_switch(branch_name: &str) {
-    println!("{} {}", ">".magenta().bold(), branch_name.bold());
+fn report_branch_switch(branch_name: &str, stdout: &mut impl Write) -> io::Result<()> {
+    writeln!(stdout, "{} {}", ">".magenta().bold(), branch_name.bold())
 }
 
 /// Prints a styled indication that a new branch was created.
-fn report_branch_new(branch_name: &str) {
-    println!("{} {}", "+".green().bold(), branch_name.bold());
+fn report_branch_new(branch_name: &str, stdout: &mut impl Write) -> io::Result<()> {
+    writeln!(stdout, "{} {}", "+".green().bold(), branch_name.bold())
 }
 
 /// Prints a styled indication that the branch already exists; then indicates switch.
-fn report_branch_exists(branch_name: &str) {
-    println!("{}{} {}", "!".blue().bold(), ">".magenta().bold(), branch_name.bold());
+fn report_branch_exists(branch_name: &str, stdout: &mut impl Write) -> io::Result<()> {
+    writeln!(
+        stdout,
+        "{}{} {}",
+        "!".blue().bold(),
+        ">".magenta().bold(),
+        branch_name.bold()
+    )
 }
 
 /// Prints a styled indication that branch creation was aborted (no newline).
-fn report_branch_not_created(branch_name: &str) {
-    print!("{} {} not created", "x".red().bold(), branch_name.bold());
+fn report_branch_not_created(branch_name: &str, stdout: &mut impl Write) -> io::Result<()> {
+    write!(stdout, "{} {} not created", "x".red().bold(), branch_name.bold())
 }
 
 /// Prints a styled notice that a new branch is being created from a non-default branch.
-fn ask_branching_from_not_default(branch_name: &str, default_branch_name: &str) {
-    print!(
+fn ask_branching_from_not_default(
+    branch_name: &str,
+    default_branch_name: &str,
+    stdout: &mut impl Write,
+) -> io::Result<()> {
+    write!(
+        stdout,
         "{} {} from {}",
         "*".cyan().bold(),
         branch_name.bold(),
         default_branch_name.bold()
-    );
+    )
 }
 
 #[cfg(test)]

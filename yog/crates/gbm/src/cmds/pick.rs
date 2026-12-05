@@ -2,6 +2,7 @@
 
 use std::fmt::Display;
 use std::fmt::Formatter;
+use std::io::Write;
 use std::ops::Deref;
 use std::path::Path;
 
@@ -10,12 +11,12 @@ use rootcause::prelude::ResultExt;
 use ytil_git::branch::Branch;
 use ytil_git::repo;
 
-pub fn run() -> rootcause::Result<()> {
+pub fn run(stdout: &mut impl Write) -> rootcause::Result<()> {
     let Some(branch) = select_branch_with_current_first()? else {
         return Ok(());
     };
 
-    println!("{}", branch.name_no_origin());
+    writeln!(stdout, "{}", branch.name_no_origin())?;
     Ok(())
 }
 

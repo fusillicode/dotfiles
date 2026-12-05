@@ -1,6 +1,7 @@
 //! Session management commands for `muxr`.
 
 use std::fmt;
+use std::io::Write;
 
 use fmt::Formatter;
 use muxr_client::SessionDeleteOutcome;
@@ -12,7 +13,7 @@ use strum::IntoEnumIterator;
 
 use crate::cmds::start;
 
-pub fn run() -> rootcause::Result<()> {
+pub fn run(stdout: &mut impl Write, stderr: &mut impl Write) -> rootcause::Result<()> {
     let sessions = muxr_client::list_sessions()?;
     if sessions.is_empty() {
         start::run(&SessionName::default_name()?, None)?;
@@ -25,12 +26,12 @@ pub fn run() -> rootcause::Result<()> {
         muxr_client::ListedSession::search_text,
     )?
     else {
-        println!("No sessions selected");
+        writeln!(stdout, "No sessions selected")?;
         return Ok(());
     };
 
     let Some(action) = ytil_tui::minimal_select::<SessionAction>(SessionAction::iter().collect())? else {
-        println!("No action selected");
+        writeln!(stdout, "No action selected")?;
         return Ok(());
     };
 
@@ -38,7 +39,7 @@ pub fn run() -> rootcause::Result<()> {
         .iter()
         .map(|session| session.name().clone())
         .collect::<Vec<_>>();
-    execute_session_action(action, &sessions)
+    execute_session_action(action, &sessions, stdout, stderr)
 }
 
 #[derive(Clone, Copy, Debug, EnumIter, Eq, PartialEq)]
@@ -56,17 +57,27 @@ impl fmt::Display for SessionAction {
     }
 }
 
-fn execute_session_action(action: SessionAction, selected: &[SessionName]) -> rootcause::Result<()> {
+fn execute_session_action(
+    action: SessionAction,
+    selected: &[SessionName],
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> rootcause::Result<()> {
     match action {
         SessionAction::Attach => {
             let session = ytil_tui::require_single(selected, "sessions")?;
             start::run(session, None)
         }
-        SessionAction::Delete => delete_selected_sessions(selected, muxr_client::delete_session),
+        SessionAction::Delete => delete_selected_sessions(selected, muxr_client::delete_session, stdout, stderr),
     }
 }
 
-fn delete_selected_sessions<F>(selected: &[SessionName], mut delete_session: F) -> rootcause::Result<()>
+fn delete_selected_sessions<F>(
+    selected: &[SessionName],
+    mut delete_session: F,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> rootcause::Result<()>
 where
     F: FnMut(&SessionName) -> rootcause::Result<SessionDeleteOutcome>,
 {
@@ -74,10 +85,10 @@ where
 
     for session in selected {
         match delete_session(session) {
-            Ok(outcome) => println!("{}", self::delete_session_message(session, outcome)),
+            Ok(outcome) => writeln!(stdout, "{}", self::delete_session_message(session, outcome))?,
             Err(error) => {
                 // Batch delete must attempt every selected session so one corrupt entry cannot block cleanup.
-                eprintln!("{}", self::delete_session_failure_message(session, &error));
+                writeln!(stderr, "{}", self::delete_session_failure_message(session, &error))?;
                 failures.push(format!("{session}: {error}"));
             }
         }
@@ -137,18 +148,36 @@ mod tests {
             .map(str::parse)
             .collect::<rootcause::Result<Vec<SessionName>>>()?;
         let mut attempted = Vec::new();
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
 
-        let result = delete_selected_sessions(&selected, |session| {
-            attempted.push(session.to_string());
-            if session.as_ref() == "bad" {
-                Err(report!("delete failed"))
-            } else {
-                Ok(muxr_client::SessionDeleteOutcome::StoppedRemoved)
-            }
-        });
+        let result = delete_selected_sessions(
+            &selected,
+            |session| {
+                attempted.push(session.to_string());
+                if session.as_ref() == "bad" {
+                    Err(report!("delete failed"))
+                } else {
+                    Ok(muxr_client::SessionDeleteOutcome::StoppedRemoved)
+                }
+            },
+            &mut stdout,
+            &mut stderr,
+        );
 
         assert_that!(result, err(anything()));
         assert_that!(attempted, eq(vec!["ok", "bad", "later"]));
+        let stdout = String::from_utf8(stdout)?;
+        let stderr = String::from_utf8(stderr)?;
+        let deleted = format!("{}", "Deleted".red().bold());
+        assert_that!(
+            stdout,
+            eq(format!(
+                "{deleted} ok; removed stopped session state\n{deleted} later; removed stopped session state\n"
+            ))
+        );
+        assert_that!(stderr, contains_substring("to delete session bad:"));
+        assert_that!(stderr, contains_substring("delete failed"));
         Ok(())
     }
 
@@ -156,7 +185,7 @@ mod tests {
     fn test_execute_session_action_when_attach_has_multiple_sessions_returns_error() -> rootcause::Result<()> {
         let sessions = vec![listed_session("work")?, listed_session("notes")?];
 
-        let error = execute_session_action(SessionAction::Attach, &sessions)
+        let error = execute_session_action(SessionAction::Attach, &sessions, &mut Vec::new(), &mut Vec::new())
             .expect_err("expected attach multi-selection error");
 
         assert_that!(error.to_string(), contains_substring("expected exactly one selection"));

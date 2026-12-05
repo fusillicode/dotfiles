@@ -1,5 +1,6 @@
 use std::env;
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
@@ -38,7 +39,7 @@ const BINS_DEFAULT_PATH: &[&str] = &[".local", "bin"];
 /// Path segments for the Nvim libs install dir.
 const NVIM_LIBS_DEFAULT_PATH: &[&str] = &[".config", "nvim", "lua"];
 
-pub fn run(args: &mut Vec<String>) -> rootcause::Result<()> {
+pub fn run(args: &mut Vec<String>, stdout: &mut impl Write) -> rootcause::Result<()> {
     let is_debug = drop_element(args, "--debug");
     let bins_path = args.first().cloned().map_or_else(
         || dir::build_home_path(BINS_DEFAULT_PATH),
@@ -83,13 +84,14 @@ pub fn run(args: &mut Vec<String>) -> rootcause::Result<()> {
         .exit_ok()?;
 
     for bin in BINS {
-        cp(&cargo_target_location.join(bin), &bins_path.join(bin))?;
+        cp(&cargo_target_location.join(bin), &bins_path.join(bin), stdout)?;
     }
 
     for (source_lib_name, target_lib_name) in LIBS {
         cp(
             &cargo_target_location.join(source_lib_name),
             &nvim_libs_path.join(target_lib_name),
+            stdout,
         )?;
     }
 
@@ -126,9 +128,15 @@ where
 /// # Errors
 /// - [`ytil_sys::file::atomic_cp`] fails to copy.
 /// - The final rename or write cannot be performed.
-fn cp(from: &Path, to: &Path) -> rootcause::Result<()> {
+fn cp(from: &Path, to: &Path, stdout: &mut impl Write) -> rootcause::Result<()> {
     file::atomic_cp(from, to)?;
-    println!("{} {} to {}", "Copied".green().bold(), from.display(), to.display());
+    writeln!(
+        stdout,
+        "{} {} to {}",
+        "Copied".green().bold(),
+        from.display(),
+        to.display()
+    )?;
     Ok(())
 }
 

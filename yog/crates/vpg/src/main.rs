@@ -5,6 +5,8 @@
 //! - JSON serialization/deserialization fails.
 //! - Environment variable missing or user interaction fails.
 
+use std::io;
+use std::io::Write;
 use std::process::Command;
 use std::process::Stdio;
 
@@ -23,9 +25,10 @@ mod vault;
 /// Update Postgres credentials from Vault, rewrite pgpass & nvim-dbee, optionally launch pgcli.
 #[ytil_sys::main]
 fn main() -> rootcause::Result<()> {
+    let mut stdout = io::stdout();
     let args = ytil_sys::cli::get();
     if args.has_help() {
-        println!(include_str!("../help.txt"));
+        writeln!(stdout, "{}", include_str!("../help.txt"))?;
         return Ok(());
     }
 
@@ -44,11 +47,12 @@ fn main() -> rootcause::Result<()> {
         return Ok(());
     };
 
-    println!(
+    writeln!(
+        stdout,
         "\nLogging into Vault @ {}\n{}\n",
         std::env::var("VAULT_ADDR")?.bold(),
         "(be sure to have the VPN on!)".bold()
-    );
+    )?;
     vault::log_into_vault_if_required()?;
     let vault_read_output = exec_vault_read_cmd(&pgpass_entry.metadata.vault_path)?;
 
@@ -58,26 +62,29 @@ fn main() -> rootcause::Result<()> {
     let nvim_dbee_conns_path = ytil_sys::dir::build_home_path(&[".local", "state", "nvim", "dbee", "conns.json"])?;
     nvim_dbee::save_new_nvim_dbee_conns_file(&pgpass_entry, &nvim_dbee_conns_path)?;
 
-    println!(
+    writeln!(
+        stdout,
         "{} credentials updated in {}",
         pgpass_entry.metadata.alias.green().bold(),
         pgpass_path.display()
-    );
-    println!(
+    )?;
+    writeln!(
+        stdout,
         "{} credentials updated in {}",
         pgpass_entry.metadata.alias.green().bold(),
         nvim_dbee_conns_path.display()
-    );
+    )?;
 
-    println!(); // Cosmetic spacing.
+    writeln!(stdout)?; // Cosmetic spacing.
 
     if Some(true) == ytil_tui::yes_no_select(&format!("Connect to {}? ", pgpass_entry.metadata.alias))? {
         let db_url = pgpass_entry.connection_params.db_url();
-        println!(
+        writeln!(
+            stdout,
             "\nConnecting to {} @\n\n{}\n",
             pgpass_entry.metadata.alias.bold(),
             db_url.bold()
-        );
+        )?;
 
         if let Some(psql_exit_code) = Command::new("pgcli")
             .arg(&db_url)
@@ -91,7 +98,11 @@ fn main() -> rootcause::Result<()> {
             std::process::exit(psql_exit_code);
         }
 
-        eprintln!("{}", format!("pgcli {db_url} terminated by signal.").red().bold());
+        writeln!(
+            io::stderr(),
+            "{}",
+            format!("pgcli {db_url} terminated by signal.").red().bold()
+        )?;
         std::process::exit(1);
     }
 

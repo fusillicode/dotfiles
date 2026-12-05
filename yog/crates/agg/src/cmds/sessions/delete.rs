@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::path::Path;
 
 use owo_colors::OwoColorize;
@@ -9,7 +10,11 @@ use ytil_agents::agent::session_deletion::DeletionTarget;
 
 use crate::cmds::sessions::list::RenderableSession;
 
-pub(super) fn delete_selected_sessions(selected: &[RenderableSession], home_dir: &Path) -> rootcause::Result<()> {
+pub(super) fn delete_selected_sessions(
+    selected: &[RenderableSession],
+    home_dir: &Path,
+    stdout: &mut impl Write,
+) -> rootcause::Result<()> {
     let targets = selected
         .iter()
         .map(|session| {
@@ -31,18 +36,23 @@ pub(super) fn delete_selected_sessions(selected: &[RenderableSession], home_dir:
                 related_session_count,
             } => {
                 if let Some(session) = selected.get(index) {
-                    println!("{}", deleted_session_output(session, key, *related_session_count));
+                    writeln!(
+                        stdout,
+                        "{}",
+                        deleted_session_output(session, key, *related_session_count)
+                    )?;
                 }
             }
             DeletionOutcome::Failed { key, error } => failures.push(format!("{key}: {error}")),
         }
     }
     for skipped_path in report.skipped_paths() {
-        println!(
+        writeln!(
+            stdout,
             "{} {}",
             "Skipped unreadable session file".yellow().bold(),
             skipped_path.display()
-        );
+        )?;
     }
 
     if failures.is_empty() {
@@ -88,7 +98,8 @@ mod tests {
         std::fs::write(&session.session.path, "session content").expect("test session should be written");
         let session_path = session.session.path.clone();
 
-        let error = delete_selected_sessions(&[session], directory.path()).expect_err("empty ID must be rejected");
+        let error = delete_selected_sessions(&[session], directory.path(), &mut Vec::new())
+            .expect_err("empty ID must be rejected");
 
         assert_eq!(error.format_current_context().to_string(), "invalid session id");
         assert_eq!(

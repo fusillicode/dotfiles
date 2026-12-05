@@ -1,6 +1,7 @@
 //! The `frs rsl` command and its command-line interface.
 
 use std::ffi::OsString;
+use std::io::Write;
 use std::str::FromStr;
 
 use rootcause::Report;
@@ -28,16 +29,16 @@ mod source;
 /// # Errors
 ///
 /// Returns an error when arguments or Git selection are invalid, or a file cannot be read, parsed, or written.
-pub fn run(mut cli_args: Arguments) -> rootcause::Result<RslOutput> {
+pub fn run(mut cli_args: Arguments, stdout: &mut impl Write, stderr: &mut impl Write) -> rootcause::Result<RslOutput> {
     if cli_args.contains("--help") {
-        print!("{}", crate::cmds::Help::Rsl.text());
+        write!(stdout, "{}", crate::cmds::Help::Rsl.text())?;
         return Ok(RslOutput::default());
     }
 
     let opts = match RslOpts::try_from(cli_args.finish()) {
         Ok(opts) => opts,
         Err(error) => {
-            eprintln!("{}", crate::cmds::Help::Rsl.text());
+            writeln!(stderr, "{}", crate::cmds::Help::Rsl.text())?;
             return Err(error);
         }
     };

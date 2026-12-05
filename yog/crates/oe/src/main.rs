@@ -5,6 +5,8 @@
 
 use core::str::FromStr;
 use std::env;
+use std::io;
+use std::io::Write;
 use std::iter;
 
 use rootcause::prelude::ResultExt;
@@ -22,17 +24,17 @@ fn main() -> rootcause::Result<()> {
     let args = cli::get();
 
     if args.has_help() {
-        println!(include_str!("../help.txt"));
+        writeln!(io::stdout(), "{}", include_str!("../help.txt"))?;
         return Ok(());
     }
 
     let Some(editor) = args.first().map(|x| Editor::from_str(x)).transpose()? else {
-        eprintln!("{}", include_str!("../help.txt"));
+        writeln!(io::stderr(), "{}", include_str!("../help.txt"))?;
         return Err(report!("missing editor arg")).attach_with(|| format!("args={args:#?}"));
     };
 
     let Some(file_to_open) = args.get(1) else {
-        eprintln!("{}", include_str!("../help.txt"));
+        writeln!(io::stderr(), "{}", include_str!("../help.txt"))?;
         return Err(report!("missing file arg")).attach_with(|| format!("args={args:#?}"));
     };
 

@@ -1,5 +1,8 @@
 //! Local Rust repo maintenance commands.
 
+use std::io;
+use std::io::Write;
+
 use ytil_sys::pico_args::Arguments;
 
 use crate::cmds::Cmd;
@@ -8,15 +11,17 @@ mod cmds;
 
 #[ytil_sys::main]
 fn main() -> rootcause::Result<()> {
-    match Cmd::from_env()? {
-        Cmd::Help(help) => print!("{}", help.text()),
-        Cmd::Repo(args) => crate::cmds::repo::run(Arguments::from_vec(args))?,
+    let mut stdout = io::stdout();
+    let mut stderr = io::stderr();
+    match Cmd::from_env(&mut stderr)? {
+        Cmd::Help(help) => write!(stdout, "{}", help.text())?,
+        Cmd::Repo(args) => crate::cmds::repo::run(Arguments::from_vec(args), &mut stdout, &mut stderr)?,
         Cmd::Rsl(args) => {
-            let output = crate::cmds::rsl::run(Arguments::from_vec(args))?;
+            let output = crate::cmds::rsl::run(Arguments::from_vec(args), &mut stdout, &mut stderr)?;
             if output.is_empty() {
                 return Ok(());
             }
-            println!("{}", output.render());
+            writeln!(stdout, "{}", output.render())?;
         }
     }
     Ok(())

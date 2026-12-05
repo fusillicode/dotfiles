@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fmt::Display;
 use std::fmt::Formatter;
 use std::fs;
+use std::io::Write;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -26,11 +27,11 @@ use ytil_ext::string_ext::StringExt as _;
 
 use crate::cmds::sessions::delete;
 
-pub fn run(home_dir: &Path) -> rootcause::Result<()> {
+pub fn run(home_dir: &Path, stdout: &mut impl Write) -> rootcause::Result<()> {
     let sessions = load_sorted_sessions()?;
 
     if sessions.is_empty() {
-        println!("No sessions");
+        writeln!(stdout, "No sessions")?;
         return Ok(());
     }
 
@@ -43,27 +44,32 @@ pub fn run(home_dir: &Path) -> rootcause::Result<()> {
         |entry| Arc::clone(&entry.contents),
     )?
     else {
-        println!("No sessions selected");
+        writeln!(stdout, "No sessions selected")?;
         return Ok(());
     };
     let selected: Vec<_> = selected.into_iter().map(|entry| entry.renderable).collect();
 
     let Some(op) = ytil_tui::minimal_select::<Op>(Op::iter().collect())? else {
-        println!("No action selected");
+        writeln!(stdout, "No action selected")?;
         return Ok(());
     };
 
     match op {
         Op::Resume => ytil_tui::require_single(&selected, "sessions").and_then(launch_session),
-        Op::Delete => delete::delete_selected_sessions(&selected, home_dir),
+        Op::Delete => delete::delete_selected_sessions(&selected, home_dir, stdout),
     }
 }
 
-pub fn run_json(args: &[String], home_dir: &Path) -> rootcause::Result<()> {
+pub fn run_json(
+    args: &[String],
+    home_dir: &Path,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> rootcause::Result<()> {
     let session_keys = match parse_json_session_keys(args) {
         Ok(session_keys) => session_keys,
         Err(error) => {
-            eprintln!("{}", crate::cmds::Help::SessionsList.text());
+            writeln!(stderr, "{}", crate::cmds::Help::SessionsList.text())?;
             return Err(error);
         }
     };
@@ -73,10 +79,11 @@ pub fn run_json(args: &[String], home_dir: &Path) -> rootcause::Result<()> {
         .map(|session| JsonSession::new(&session))
         .collect::<rootcause::Result<Vec<_>>>()?;
 
-    println!(
+    writeln!(
+        stdout,
         "{}",
         serde_json::to_string(&rows).context("failed to serialize sessions")?
-    );
+    )?;
     Ok(())
 }
 

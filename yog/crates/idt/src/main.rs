@@ -11,10 +11,13 @@
 
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::io;
+use std::io::Write;
 use std::path::Path;
 
+use io::Stderr;
+use io::Stdout;
 use owo_colors::OwoColorize;
-use rootcause::prelude::ResultExt;
 use rootcause::report;
 use ytil_sys::SysInfo;
 use ytil_sys::cli::Args;
@@ -53,33 +56,30 @@ mod installers;
 /// Install language servers, linters, formatters, and developer helpers concurrently.
 #[ytil_sys::main]
 fn main() -> rootcause::Result<()> {
+    let mut stdout = io::stdout();
+    let mut stderr = io::stderr();
     let args = ytil_sys::cli::get();
     if args.has_help() {
-        println!(include_str!("../help.txt"));
+        writeln!(stdout, "{}", include_str!("../help.txt"))?;
         return Ok(());
     }
-    println!(
+    writeln!(
+        stdout,
         "{:#?} started with args {}",
         std::env::current_exe()?.bold().cyan(),
         format!("{args:#?}").white().bold()
-    );
+    )?;
 
-    let dev_tools_dir = args
-        .first()
-        .ok_or_else(|| {
-            eprintln!("{}", include_str!("../help.txt"));
-            report!("missing dev_tools_dir arg")
-        })
-        .attach_with(|| format!("args={args:#?}"))?
-        .trim_end_matches('/');
-    let bin_dir = args
-        .get(1)
-        .ok_or_else(|| {
-            eprintln!("{}", include_str!("../help.txt"));
-            report!("missing bin_dir arg")
-        })
-        .attach_with(|| format!("args={args:#?}"))?
-        .trim_end_matches('/');
+    let Some(dev_tools_dir) = args.first() else {
+        writeln!(stderr, "{}", include_str!("../help.txt"))?;
+        return Err(report!("missing dev_tools_dir arg").attach(format!("args={args:#?}")));
+    };
+    let Some(bin_dir) = args.get(1) else {
+        writeln!(stderr, "{}", include_str!("../help.txt"))?;
+        return Err(report!("missing bin_dir arg").attach(format!("args={args:#?}")));
+    };
+    let dev_tools_dir = dev_tools_dir.trim_end_matches('/');
+    let bin_dir = bin_dir.trim_end_matches('/');
     let supplied_bin_names: Vec<&str> = args.iter().skip(2).map(AsRef::as_ref).collect();
 
     let sys_info = SysInfo::get()?;
@@ -96,24 +96,32 @@ fn main() -> rootcause::Result<()> {
         select_installers(&supplied_bin_names, &parallel_installers, &cargo_tools_installers);
 
     if !unknown_bin_names.is_empty() {
-        eprintln!(
+        writeln!(
+            stderr,
             "{} bins without matching installers",
             format!("{unknown_bin_names:#?}").yellow().bold()
-        );
+        )?;
     }
 
-    let installers_res = run_installers(selected_parallel_installers, selected_cargo_installers);
+    let installers_res = run_installers(
+        selected_parallel_installers,
+        selected_cargo_installers,
+        &stdout,
+        &stderr,
+    );
 
-    if let Err(errors) = report(&installers_res) {
-        eprintln!(
+    let errors = report_thread_outcomes(&installers_res, &mut stderr)?;
+    if !errors.is_empty() {
+        writeln!(
+            stderr,
             "{} | errors_count={} bin_names={errors:#?}",
             "error installing tools".red(),
             errors.len()
-        );
+        )?;
         std::process::exit(1);
     }
 
-    ytil_sys::rm::rm_dead_symlinks(bin_dir)?;
+    ytil_sys::rm::rm_dead_symlinks_with_output(bin_dir, &mut stdout)?;
 
     Ok(())
 }
@@ -218,16 +226,21 @@ fn select_installers<'installer, 'name>(
 fn run_installers<'a>(
     selected_parallel_installers: Vec<&'a dyn Installer>,
     selected_cargo_installers: Vec<&'a dyn Installer>,
+    mut stdout: &Stdout,
+    mut stderr: &Stderr,
 ) -> Vec<(&'a str, std::thread::Result<rootcause::Result<()>>)> {
     std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(selected_parallel_installers.len());
         for installer in selected_parallel_installers {
-            handles.push((installer.bin_name(), scope.spawn(move || installer.run())));
+            handles.push((
+                installer.bin_name(),
+                scope.spawn(move || installer.run(&mut stdout, &mut stderr)),
+            ));
         }
         let cargo_handle = scope.spawn(move || {
             selected_cargo_installers
                 .into_iter()
-                .map(|installer| (installer.bin_name(), installer.run()))
+                .map(|installer| (installer.bin_name(), installer.run(&mut stdout, &mut stderr)))
                 .collect::<Vec<_>>()
         });
 
@@ -247,30 +260,28 @@ fn run_installers<'a>(
     })
 }
 
-/// Summarize installer thread outcomes; collect failing bin names.
-///
-/// # Errors
-/// Returns failing bin names; installers handle detailed error output.
-fn report<'a>(installers_res: &'a [(&'a str, std::thread::Result<rootcause::Result<()>>)]) -> Result<(), Vec<&'a str>> {
+/// Report panicked installers and return the names of all failed installers.
+fn report_thread_outcomes<'a>(
+    installers_res: &[(&'a str, std::thread::Result<rootcause::Result<()>>)],
+    stderr: &mut impl Write,
+) -> io::Result<Vec<&'a str>> {
     let mut errors_bins = vec![];
 
     for (bin_name, result) in installers_res {
         match result {
             Err(err) => {
-                eprintln!(
+                writeln!(
+                    stderr,
                     "{} installer thread panicked error={}",
                     bin_name.red(), // removed bold
                     format!("{err:#?}").red()
-                );
+                )?;
                 errors_bins.push(*bin_name);
             }
-            Ok(Err(_)) => errors_bins.push(bin_name),
+            Ok(Err(_)) => errors_bins.push(*bin_name),
             Ok(Ok(())) => {}
         }
     }
 
-    if errors_bins.is_empty() {
-        return Ok(());
-    }
-    Err(errors_bins)
+    Ok(errors_bins)
 }

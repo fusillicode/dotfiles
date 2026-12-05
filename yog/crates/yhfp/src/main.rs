@@ -4,6 +4,8 @@
 //! - `WezTerm` command or status line parsing fails.
 
 use core::str::FromStr;
+use std::io;
+use std::io::Write;
 use std::process::Command;
 
 use rootcause::prelude::ResultExt;
@@ -19,7 +21,7 @@ use ytil_sys::file;
 fn main() -> rootcause::Result<()> {
     let args = cli::get();
     if args.has_help() {
-        println!(include_str!("../help.txt"));
+        writeln!(io::stdout(), "{}", include_str!("../help.txt"))?;
         return Ok(());
     }
 

@@ -5,15 +5,18 @@
 //! clear while debugging server footprint.
 
 use std::env;
-use std::process;
+use std::io;
+use std::io::Write;
+use std::process::ExitCode;
 
 use muxr_core::ServerRunnerArgs;
 
-fn main() {
+fn main() -> io::Result<ExitCode> {
     if let Err(error) = run() {
-        eprintln!("{error:?}");
-        process::exit(1);
+        writeln!(io::stderr(), "{error:?}")?;
+        return Ok(ExitCode::FAILURE);
     }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn run() -> rootcause::Result<()> {

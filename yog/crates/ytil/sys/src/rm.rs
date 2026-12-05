@@ -1,6 +1,8 @@
 use std::collections::VecDeque;
 use std::ffi::OsStr;
 use std::fs;
+use std::io;
+use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -22,6 +24,14 @@ pub struct RmFilesOutcome {
 /// - Directory traversal fails.
 /// - Removing a dead symlink fails.
 pub fn rm_dead_symlinks(dir: &str) -> rootcause::Result<()> {
+    rm_dead_symlinks_with_output(dir, &mut io::stdout())
+}
+
+/// Remove dead symbolic links and report each removal to the supplied writer.
+///
+/// # Errors
+/// Returns an error if traversal, removal, or writing the report fails.
+pub fn rm_dead_symlinks_with_output(dir: &str, stdout: &mut impl Write) -> rootcause::Result<()> {
     for entry_res in fs::read_dir(dir)
         .context("error reading directory")
         .attach_with(|| format!("path={dir:?}"))?
@@ -36,7 +46,7 @@ pub fn rm_dead_symlinks(dir: &str) -> rootcause::Result<()> {
             fs::remove_file(&path)
                 .context("error removing dead symlink")
                 .attach_with(|| format!("path={}", path.display()))?;
-            println!("{} {}", "Deleted dead symlink".cyan().bold(), path.display());
+            writeln!(stdout, "{} {}", "Deleted dead symlink".cyan().bold(), path.display())?;
         }
     }
     Ok(())
@@ -158,6 +168,21 @@ mod tests {
     use test_that::prelude::*;
 
     use super::*;
+
+    #[test]
+    fn test_rm_dead_symlinks_with_output_when_link_is_dead_reports_removal() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let link = directory.path().join("dead");
+        std::os::unix::fs::symlink("missing", &link).expect("create dead symlink");
+        let mut output = Vec::new();
+
+        rm_dead_symlinks_with_output(directory.path().to_str().expect("Unicode directory"), &mut output)
+            .expect("remove and report link");
+
+        let expected = format!("{} {}\n", "Deleted dead symlink".cyan().bold(), link.display());
+        assert_eq!(output, expected.as_bytes());
+        assert!(!link.is_symlink());
+    }
 
     #[test]
     fn test_rm_f_is_idempotent_for_missing_path() {

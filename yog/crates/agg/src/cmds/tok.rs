@@ -2,6 +2,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::io::Read;
+use std::io::Write;
 use std::path::PathBuf;
 
 use rootcause::Report;
@@ -72,7 +73,7 @@ impl Input {
     }
 }
 
-pub fn run(options: &Opts) -> rootcause::Result<()> {
+pub fn run(options: &Opts, stdout: &mut impl Write) -> rootcause::Result<()> {
     let encoding = tiktoken::get_encoding(&options.encoding).ok_or_else(|| {
         report!("unknown token encoding")
             .attach(format!("encoding={}", options.encoding))
@@ -81,7 +82,7 @@ pub fn run(options: &Opts) -> rootcause::Result<()> {
     let text = options.input.read_to_string()?;
     let tokens = encoding.count(&text);
 
-    println!("{tokens}");
+    writeln!(stdout, "{tokens}")?;
     Ok(())
 }
 
@@ -130,7 +131,7 @@ mod tests {
         };
 
         assert_that!(
-            run(&options),
+            run(&options, &mut Vec::new()),
             err(displays_as(all!(
                 contains_substring("unknown token encoding"),
                 contains_substring("encoding=unknown"),

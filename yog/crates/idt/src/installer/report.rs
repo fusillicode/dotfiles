@@ -1,5 +1,6 @@
 //! Installation reports, diagnostics, and output formatting.
 
+use std::io::Write;
 use std::time::Duration;
 
 use owo_colors::AnsiColors;
@@ -26,42 +27,48 @@ pub(super) enum InstallationReport {
 }
 
 impl InstallationReport {
-    pub(super) fn print(self, bin_name: &str) -> rootcause::Result<()> {
+    pub(super) fn write(self, bin_name: &str, stdout: &mut dyn Write, stderr: &mut dyn Write) -> rootcause::Result<()> {
         let color = self.color();
         let name = bin_name.color(color).bold().to_string();
         let timing = self.timing();
         let check_statuses = self.check_statuses();
 
-        match self {
+        let written = match self {
             Self::InstallFailed { error, .. } => {
-                eprintln!(
+                writeln!(
+                    stderr,
                     "{name} error installing {check_statuses}\n{}",
                     format!("{error:#?}").red()
-                );
-                Err(error)
+                )?;
+                return Err(error);
             }
             Self::Installed { health_check, .. } => match health_check {
-                HealthCheckOutcome::Passed { output, .. } => {
-                    println!(
-                        "{name} {timing} {check_statuses} health_check_output=\n{}",
-                        output.trim_matches(|c| c == '\n' || c == '\r')
-                    );
-                    Ok(())
-                }
+                HealthCheckOutcome::Passed { output, .. } => writeln!(
+                    stdout,
+                    "{name} {timing} {check_statuses} health_check_output=\n{}",
+                    output.trim_matches(|c| c == '\n' || c == '\r')
+                ),
                 HealthCheckOutcome::Failed { error, .. } => {
-                    eprintln!(
+                    writeln!(
+                        stderr,
                         "{} error in health check {timing} {check_statuses}\n{}",
                         bin_name.color(color),
                         format!("{error:#?}").red()
-                    );
-                    Err(error)
+                    )?;
+                    return Err(error);
                 }
                 HealthCheckOutcome::NotRun | HealthCheckOutcome::Unavailable => {
-                    println!("{name} {timing} {check_statuses}");
-                    Ok(())
+                    writeln!(stdout, "{name} {timing} {check_statuses}")
                 }
             },
+        };
+
+        if let Err(error) = written {
+            // Preserve the stdout error if stderr also fails.
+            let _ = writeln!(stderr, "could not write installation report for {bin_name}: {error}");
+            return Err(error.into());
         }
+        Ok(())
     }
 
     fn check_statuses(&self) -> String {
@@ -129,6 +136,27 @@ impl InstallationReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_installation_report_when_stdout_write_fails_reports_error_to_stderr() {
+        let report = InstallationReport::Installed {
+            artifact_duration: Duration::ZERO,
+            checksum: ChecksumOutcome::NotNeeded,
+            health_check: HealthCheckOutcome::Unavailable,
+            total_duration: Duration::ZERO,
+        };
+        let mut stdout: &mut [u8] = &mut [];
+        let mut stderr = Vec::new();
+
+        let result = report.write("tool", &mut stdout, &mut stderr);
+
+        assert!(result.is_err());
+        assert!(
+            String::from_utf8(stderr)
+                .unwrap()
+                .starts_with("could not write installation report for tool:")
+        );
+    }
 
     #[rstest::rstest]
     #[case::not_needed(ChecksumOutcome::NotNeeded, AnsiColors::Green, "2s", "not-needed")]
@@ -202,6 +230,12 @@ mod tests {
                 None
             )
         );
-        assert_eq!(report.print("tool").unwrap_err().to_string(), expected_error);
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let result = report.write("tool", &mut stdout, &mut stderr);
+
+        assert_eq!(result.unwrap_err().to_string(), expected_error);
+        assert_eq!(stdout, b"");
+        assert!(String::from_utf8(stderr).unwrap().contains("error installing"));
     }
 }

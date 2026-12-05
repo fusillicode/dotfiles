@@ -4,6 +4,8 @@
 //! - `WezTerm`, status line parsing, or Git operations fail.
 
 use core::str::FromStr;
+use std::io;
+use std::io::Write;
 use std::iter;
 use std::path::Component;
 use std::path::Path;
@@ -31,7 +33,7 @@ use ytil_wezterm::WeztermPane;
 fn main() -> rootcause::Result<()> {
     let args = cli::get();
     if args.has_help() {
-        println!(include_str!("../help.txt"));
+        writeln!(io::stdout(), "{}", include_str!("../help.txt"))?;
         return Ok(());
     }
 

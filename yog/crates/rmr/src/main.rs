@@ -6,80 +6,78 @@
 //! - I/O errors from file/directory removal.
 
 use std::fs;
-use std::fs::Metadata;
+use std::io;
+use std::io::Write;
 use std::path::Path;
-use std::process;
+use std::process::ExitCode;
 
 use owo_colors::OwoColorize;
-use rootcause::bail;
-use rootcause::report;
 use ytil_sys::cli;
 use ytil_sys::cli::Args;
 
 /// Remove files or directories passed as CLI args (recursive for dirs).
-fn main() {
+fn main() -> io::Result<ExitCode> {
     let files = cli::get();
+    let mut stdout = io::stdout();
+    let mut stderr = io::stderr();
 
     if files.has_help() {
-        println!(include_str!("../help.txt"));
-        return;
+        writeln!(stdout, "{}", include_str!("../help.txt"))?;
+        return Ok(ExitCode::SUCCESS);
     }
 
     if files.is_empty() {
-        println!("Nothing done");
+        writeln!(stdout, "Nothing done")?;
     }
 
-    let mut any_errors = false;
+    let mut status = ExitCode::SUCCESS;
     for file in &files {
-        if process(file).is_err() {
-            any_errors = true;
+        if !remove_path(file, &mut stderr)? {
+            status = ExitCode::FAILURE;
         }
     }
 
-    if any_errors {
-        process::exit(1);
-    }
+    Ok(status)
 }
 
 /// Deletes one path after stripping the first ':' suffix segment.
 ///
-/// # Errors
-/// - Metadata retrieval or deletion fails.
-fn process(file: &str) -> rootcause::Result<()> {
+/// Reports removal failures and returns whether the path was removed.
+fn remove_path(file: &str, stderr: &mut impl Write) -> io::Result<bool> {
     let trimmed = before_first_colon(file);
     let path = Path::new(&trimmed);
 
-    let metadata: Metadata = path.symlink_metadata().map_err(|error| {
-        eprintln!(
-            "Cannot read metadata of path={} error={}",
-            path.display(),
-            format!("{error:?}").red()
-        );
-        report!(error)
-    })?;
+    let metadata = match path.symlink_metadata() {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            writeln!(
+                stderr,
+                "Cannot read metadata of path={} error={}",
+                path.display(),
+                format!("{error:?}").red()
+            )?;
+            return Ok(false);
+        }
+    };
 
     let ft = metadata.file_type();
-    if ft.is_file() || ft.is_symlink() {
-        fs::remove_file(path).inspect_err(|err| {
-            eprintln!(
-                "Cannot delete file={} error={}",
-                path.display(),
-                format!("{err:?}").red()
-            );
-        })?;
-        return Ok(());
+    let (kind, result) = if ft.is_file() || ft.is_symlink() {
+        ("file", fs::remove_file(path))
+    } else if ft.is_dir() {
+        ("dir", fs::remove_dir_all(path))
+    } else {
+        return Ok(false);
+    };
+    if let Err(error) = result {
+        writeln!(
+            stderr,
+            "Cannot delete {kind}={} error={}",
+            path.display(),
+            format!("{error:?}").red()
+        )?;
+        return Ok(false);
     }
-    if ft.is_dir() {
-        fs::remove_dir_all(path).inspect_err(|err| {
-            eprintln!(
-                "Cannot delete dir={} error={}",
-                path.display(),
-                format!("{err:?}").red()
-            );
-        })?;
-        return Ok(());
-    }
-    bail!("{}", format!("Not found path={}", path.display()).red())
+    Ok(true)
 }
 
 /// Strips suffix beginning at first ':'.

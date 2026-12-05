@@ -1,3 +1,5 @@
+use std::io::Write;
+
 use rootcause::Report;
 use rootcause::report;
 use ytil_sys::cli::Args;
@@ -59,10 +61,14 @@ pub enum Cmd {
 }
 
 impl Cmd {
-    pub fn from_env() -> rootcause::Result<Self> {
+    pub fn from_env(stderr: &mut impl Write) -> rootcause::Result<Self> {
         let args = ytil_sys::cli::get();
         let help = Help::from_args(&args);
-        Self::try_from(args).inspect_err(|_| eprintln!("{}", help.text()))
+        let command = Self::try_from(args);
+        if command.is_err() {
+            writeln!(stderr, "{}", help.text())?;
+        }
+        command
     }
 }
 

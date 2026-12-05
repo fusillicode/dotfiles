@@ -5,6 +5,8 @@
 #![feature(exit_status_error)]
 
 use std::fs;
+use std::io;
+use std::io::Write;
 use std::process::Command;
 
 use rootcause::prelude::ResultExt;
@@ -18,17 +20,14 @@ fn main() -> rootcause::Result<()> {
     let args = cli::get();
 
     if args.has_help() {
-        println!(include_str!("../help.txt"));
+        writeln!(io::stdout(), "{}", include_str!("../help.txt"))?;
         return Ok(());
     }
 
-    let path = args
-        .first()
-        .ok_or_else(|| {
-            eprintln!("{}", include_str!("../help.txt"));
-            report!("missing path arg")
-        })
-        .attach_with(|| format!("args={args:#?}"))?;
+    let Some(path) = args.first() else {
+        writeln!(io::stderr(), "{}", include_str!("../help.txt"))?;
+        return Err(report!("missing path arg")).attach_with(|| format!("args={args:#?}"));
+    };
 
     let metadata = fs::metadata(path)?;
 

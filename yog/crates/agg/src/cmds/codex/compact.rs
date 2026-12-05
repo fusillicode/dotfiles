@@ -1,5 +1,6 @@
 use std::env;
 use std::io::ErrorKind;
+use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -20,33 +21,36 @@ const SQLITE_BUSY_TIMEOUT: Duration = Duration::from_secs(3);
 /// - The configured Codex database does not exist or is not a regular file.
 /// - SQLite cannot obtain a write lock within three seconds.
 /// - An integrity check fails, WAL checkpoint is busy or incomplete, or vacuuming fails.
-pub fn run() -> rootcause::Result<()> {
+/// - Writing progress to stdout fails.
+pub fn run(stdout: &mut impl Write) -> rootcause::Result<()> {
     let database_path = database_path()?;
     let connection = open_database(&database_path)?;
 
     verify_integrity(&connection, "pre-vacuum")?;
 
-    println!("{}", "Checkpointing the Codex log database".blue().bold());
+    writeln!(stdout, "{}", "Checkpointing the Codex log database".blue().bold())?;
     let checkpoint = checkpoint_wal(&connection)?;
-    println!(
+    writeln!(
+        stdout,
         "{} busy={} log_frames={} checkpointed_frames={}",
         "Checkpoint complete:".green().bold(),
         checkpoint.busy,
         checkpoint.log_frames,
         checkpoint.checkpointed_frames
-    );
+    )?;
 
-    println!("{}", "Compacting the active Codex log database".blue().bold());
+    writeln!(stdout, "{}", "Compacting the active Codex log database".blue().bold())?;
     connection.execute_batch("VACUUM;")?;
 
     verify_integrity(&connection, "post-vacuum")?;
     let stats = database_stats(&connection)?;
-    println!(
+    writeln!(
+        stdout,
         "{} page_count={} freelist_count={}",
         "Compaction complete:".green().bold(),
         stats.page_count,
         stats.freelist_count
-    );
+    )?;
 
     Ok(())
 }

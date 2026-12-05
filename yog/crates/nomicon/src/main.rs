@@ -10,7 +10,9 @@
 #![feature(exit_status_error)]
 
 use std::fs::DirEntry;
+use std::io;
 use std::io::ErrorKind::NotFound;
+use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -32,7 +34,7 @@ mod templates;
 fn main() -> rootcause::Result<()> {
     let args = ytil_sys::cli::get();
     if args.has_help() {
-        println!(include_str!("../help.txt"));
+        writeln!(io::stdout(), "{}", include_str!("../help.txt"))?;
         return Ok(());
     }
 
