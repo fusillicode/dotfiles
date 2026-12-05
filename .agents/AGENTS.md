@@ -24,7 +24,7 @@ Read and apply each guide at its trigger. Linked files are not automatically loa
 
 | Trigger | Required guide |
 | --- | --- |
-| Before repo edits or when the opening message requests a new sibling workspace or worktree, including `sibling` on its own first line | [Repo work](shared/repo-work.md) |
+| Before repo edits or sibling worktree setup | [Repo work](shared/repo-work.md) |
 | Before delegating | [Delegation](shared/delegation.md) |
 | Before Rust planning or edits | [Rust design](shared/rust-design.md); complete its inventory and post-edit review |
 | Before completing, committing, or pushing Rust changes | [Rust gate](shared/rust-gate.md) |
