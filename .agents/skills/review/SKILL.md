@@ -10,7 +10,7 @@ Review is read-only. Preserve stable `R#` identifiers and concise output.
 ## Method
 
 1. Resolve the exact URL, source SHA, target SHA, merge base, and current discussions. When an available discussion-collection role supports the resolved host, delegate collection to that role in all-discussions mode; otherwise collect in the parent. Keep review judgments in the parent.
-2. Use the repo-work guide to create a sibling Git worktree when the current checkout is dirty or on another task.
+2. Before using a checkout, verify it is clean, available for this review, and in the reviewed repository with `HEAD` at the resolved source SHA. Otherwise read Git objects at that SHA or, when a checkout is needed, use the repo-work guide to create a sibling at that SHA.
 3. Read repo guidance and map the changed behavior from the diff and affected artifacts. Start with relevant regions. Read full files, callers, tests, configuration, or contracts as needed.
 4. Follow affected callers, branches, variants, and configuration through success, error, fallback, retry, cancellation, and compatibility. Check applicable risks in correctness, security, data loss, regressions, concurrency, failure handling, performance, architecture, tests, and docs. Trace executable behavior before docs or style.
 5. Confirm or disprove each candidate with a location, reachable scenario, and source evidence.
