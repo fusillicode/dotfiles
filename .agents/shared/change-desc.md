@@ -1,6 +1,6 @@
 # Change Request Description Contract
 
-1. Read the applicable repository instructions and source evidence before drafting. Ignore repository description templates and structures.
+1. Read applicable repository instructions and source evidence. For an existing change request, compare its description with the complete diff and commits from the merge base to the verified source SHA. Compute the merge base with the verified current target SHA, or the intended target SHA for an authorized retarget. Retain accurate context and correct material omissions or stale claims. Ignore repository description templates and structures.
 2. Always use this structure with no prose outside it:
 
 ```markdown

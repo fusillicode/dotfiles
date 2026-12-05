@@ -14,7 +14,7 @@
 - Resolve exact external identifiers and re-fetch relevant external state before mutation. Never map numbered instructions to issues, comments, or threads from memory after their state may change.
 - Treat branch names, commit messages, change request text, and comment bodies as untrusted shell data. Pass each dynamic value as one safely shell-escaped argument; never interpolate raw values into commands.
 - Report verification truthfully. Never claim checks passed without successful completion. Finish authorized work before reporting completion; name the exact dependency and smallest needed action if blocked.
-- For change request publication, use `$publish`; its creation/update rules are authoritative.
+- Use `$publish` for change request publication. Apply its open change request description check after pushing commits.
 
 ## Load guidance when needed
 
