@@ -1,6 +1,6 @@
 # Rust design gate
 
-Load for Rust source, documentation comments, Cargo manifests/lockfiles, build scripts, generated code, Rust config, or workspace inputs. Apply before planning or editing. After semantic edits, apply `rust-gate.md`; if tests change, apply `rust-tests.md`.
+Load for Rust source, documentation comments, Cargo manifests/lockfiles, build scripts, generated code, Rust config, or workspace inputs. Apply before planning or editing. Before changing Rust code, read [Rust source style](rust-gate.md#source-style). After semantic edits, apply [Rust verification](rust-gate.md#verification). If tests change, apply [Rust tests](rust-tests.md).
 
 ## Authority
 
@@ -45,13 +45,4 @@ MUST make invalid states unrepresentable wherever a type can enforce them: publi
 
 ## Final design review
 
-After semantic edits, classify each candidate as `fix`, `keep with reason`, or `out of scope`. Confirm these decisions during the repo-work final diff review after formatting:
-
-- **Literals:** One owner per domain value; context-sensitive values stay local.
-- **Ownership:** The type owning data or an invariant owns its behavior; orchestration stays free.
-- **Conversions:** The right trait for each complete conversion; contextual operations stay named.
-- **Wrappers:** Each adds a qualifying benefit.
-- **Related values:** Coupled values use one validated representation.
-- **Invalid states:** No known illegal combination crosses an internal seam.
-
-For new or changed `keep with reason` or `out of scope`, give reason and exact location in session. Test changed behavior and new invariants at the narrowest stable seam. Use `rust-gate.md` for toolchain, formatting, Cargo, and lint; `rust-tests.md` for test changes.
+After semantic edits, revisit all inventory categories using the design rules. Classify each candidate as `fix`, `keep with reason`, or `out of scope`. Record the exact location and reason for new or changed `keep with reason` or `out of scope` decisions in session. Confirm decisions during the repo-work final diff review after formatting. Test changed behavior and new invariants at the narrowest stable seam.

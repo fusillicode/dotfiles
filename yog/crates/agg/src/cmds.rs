@@ -8,6 +8,7 @@ use crate::cmds::tok::Opts;
 
 pub mod artifact;
 pub mod codex;
+pub mod run_checks;
 pub mod sessions;
 pub mod sync_harness;
 pub mod tok;
@@ -19,6 +20,7 @@ pub enum Help {
     SessionsList,
     Codex,
     Artifact,
+    RunChecks,
     SyncHarness,
     Tok,
 }
@@ -30,6 +32,7 @@ impl Help {
             Some("sessions") => Self::Sessions,
             Some("codex") => Self::Codex,
             Some("artifact") => Self::Artifact,
+            Some("run-checks") => Self::RunChecks,
             Some("sync-harness") => Self::SyncHarness,
             Some("tok") => Self::Tok,
             _ => Self::Root,
@@ -43,6 +46,7 @@ impl Help {
             Self::SessionsList => include_str!("../help/sessions/list/help.txt"),
             Self::Codex => include_str!("../help/codex/help.txt"),
             Self::Artifact => include_str!("../help/artifact/help.txt"),
+            Self::RunChecks => include_str!("../help/run-checks/help.txt"),
             Self::SyncHarness => include_str!("../help/sync-harness/help.txt"),
             Self::Tok => include_str!("../help/tok/help.txt"),
         }
@@ -56,6 +60,7 @@ pub enum Cmd {
     SessionsListJson(Vec<String>),
     CodexCompact,
     Artifact(artifact::Opts),
+    RunChecks(Vec<OsString>),
     SyncHarness(sync_harness::Opts),
     Tok(Opts),
 }
@@ -91,7 +96,10 @@ impl TryFrom<Arguments> for Cmd {
 
     fn try_from(mut args: Arguments) -> Result<Self, Self::Error> {
         let raw_args = args.clone().finish();
-        if raw_args.first().is_none_or(|arg| arg != "artifact") && args.contains("--help") {
+        let handles_own_help = raw_args
+            .first()
+            .is_some_and(|arg| arg == "artifact" || arg == "run-checks");
+        if !handles_own_help && args.contains("--help") {
             return Ok(Self::Help(Help::from_args(&args.finish())));
         }
 
@@ -110,6 +118,10 @@ impl TryFrom<Arguments> for Cmd {
                 [_, flag] if flag == "--help" => Ok(Self::Help(Help::Artifact)),
                 [_, subcommand, flag] if subcommand == "create" && flag == "--help" => Ok(Self::Help(Help::Artifact)),
                 _ => Ok(Self::Artifact(artifact::Opts::try_from(args)?)),
+            },
+            "run-checks" => match raw_args.as_slice() {
+                [_, flag] if flag == "--help" => Ok(Self::Help(Help::RunChecks)),
+                _ => Ok(Self::RunChecks(args.finish())),
             },
             "sync-harness" => Ok(Self::SyncHarness(sync_harness::Opts::try_from(args.finish())?)),
             "tok" => Ok(Self::Tok(Opts::try_from(args.finish())?)),
@@ -137,6 +149,7 @@ mod tests {
     #[case::help(&["sessions", "--help"], Cmd::Help(Help::Sessions))]
     #[case::artifact_help(&["artifact", "--help"], Cmd::Help(Help::Artifact))]
     #[case::artifact_create_help(&["artifact", "create", "--help"], Cmd::Help(Help::Artifact))]
+    #[case::run_checks_help(&["run-checks", "--help"], Cmd::Help(Help::RunChecks))]
     #[case::sync_harness_help(&["sync-harness", "--help"], Cmd::Help(Help::SyncHarness))]
     #[case::tok_file(&["tok", "prompt.txt"], Cmd::Tok(Opts {
         encoding: "o200k_base".to_owned(),
@@ -221,6 +234,7 @@ mod tests {
     #[case::sessions_list(&["sessions", "list", "--help"], Help::SessionsList)]
     #[case::codex(&["codex", "--help"], Help::Codex)]
     #[case::artifact_create(&["artifact", "create", "--help"], Help::Artifact)]
+    #[case::run_checks(&["run-checks", "--help"], Help::RunChecks)]
     #[case::sync_harness(&["sync-harness", "--help"], Help::SyncHarness)]
     #[case::tok(&["tok", "--help"], Help::Tok)]
     fn test_help_when_command_path_varies_selects_the_deepest_command(#[case] args: &[&str], #[case] expected: Help) {

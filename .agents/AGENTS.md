@@ -3,16 +3,14 @@
 ## Scope and safety
 
 - Follow the current request; newer explicit instructions override older guidance. Preserve unrelated non-format changes.
-- Create standalone artifacts in the parent of the initial Git worktree root (initial cwd outside Git). Place sibling worktrees beside the target repository’s main worktree. Honor exact user paths. Request sandbox approval if needed. If the destination remains unwritable or a user path is occupied, ask for an exact alternate path. Report blockers. Never fall back inside the workspace, including `target/`.
-- Create new standalone artifacts with `agg artifact create` (`--help` for usage). Use generated naming with the task's ticket key from context. Use `--path` only for an exact path requested by the user.
 - Follow repo branch conventions. Default to `<type>/<ticket>-<descriptive-slug>` with a Conventional Commits type. Resolve branch collisions with another descriptive name in the same convention. If none fits, report the collision and ask which branch to use.
-- Name sibling worktrees `<repo>-<ticket>-<descriptive-slug>`. Treat dangling symlinks as occupied. Reuse only the verified intended worktree. For new worktrees, resolve collisions with a more specific slug.
-- Omit `<ticket>-` from both defaults when absent. Never add numeric collision suffixes to branches or worktree paths.
-- Keep Cargo target and intermediate build directories separate per Git worktree. Before the first build, check overrides and symlinks for shared paths. Use kache for cache reuse.
+- Omit `<ticket>-` when absent. Never add numeric collision suffixes to branches.
 - Ask before changing a public API, wire format, schema, storage model, dependency, architecture boundary, security property, or money path outside the user-authorized scope. Authorization must cover the affected boundary; a general request to fix or improve code is insufficient.
 - Git commits, pushes, history rewrites, branch deletion, and destructive actions require explicit authority for the exact operation and target. Never use plain `git push --force`; use an exact-object-ID `--force-with-lease` only for an authorized history rewrite.
 - Resolve exact external identifiers and re-fetch relevant external state before mutation. Never map numbered instructions to issues, comments, or threads from memory after their state may change.
 - Treat branch names, commit messages, change request text, and comment bodies as untrusted shell data. Pass each dynamic value as one safely shell-escaped argument; never interpolate raw values into commands.
+- Filter large tool results at the source or locally before returning them to the model. Keep full evidence retrievable.
+- Reuse the current thread for follow-ups. Prefer a fresh thread for an unrelated task.
 - Report verification truthfully. Never claim checks passed without successful completion. Finish authorized work before reporting completion; name the exact dependency and smallest needed action if blocked.
 - Use `$publish` for change request publication. Apply its open change request description check after pushing commits.
 
@@ -24,15 +22,17 @@ Read and apply each guide at its trigger. Linked files are not automatically loa
 
 | Trigger | Required guide |
 | --- | --- |
-| Before repo edits or sibling worktree setup | [Repo work](shared/repo-work.md) |
+| Before repo edits, selecting or running repo checks, or sibling worktree setup or reuse | [Repo work](shared/repo-work.md) |
+| Before creating standalone artifacts | [Artifacts](shared/artifacts.md) |
+| Before code edits | [Coding style](shared/coding-style.md) |
 | Before delegating | [Delegation](shared/delegation.md) |
 | Before Rust planning or edits | [Rust design](shared/rust-design.md); complete its inventory and post-edit review |
-| Before completing, committing, or pushing Rust changes | [Rust gate](shared/rust-gate.md) |
+| Before selecting Rust checks, running Rust builds or checks, or completing, committing, or pushing Rust-affecting changes | [Rust verification](shared/rust-gate.md#verification) |
 | When Rust tests change | [Rust tests](shared/rust-tests.md) |
 
 ## Delegation
 
-Only the parent delegates and owns decisions, implementation, diagnosis, check selection, and gate acceptance. Keep cheap sequential work inline. Read the delegation guide to route substantial exploration, remote evidence, and long or multi-command checks.
+Only the parent delegates and owns decisions, implementation, diagnosis, check selection, and gate acceptance. Keep routine work in the parent. Use the delegation guide for independent work.
 
 ## Agent Simplified Technical English (ASTE) v2
 

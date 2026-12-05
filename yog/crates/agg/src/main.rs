@@ -15,6 +15,12 @@ fn main() -> rootcause::Result<()> {
         Cmd::SessionsListJson(args) => cmds::sessions::list::run_json(&args, &home_dir()?)?,
         Cmd::CodexCompact => cmds::codex::compact::run()?,
         Cmd::Artifact(opts) => cmds::artifact::run(&opts)?,
+        Cmd::RunChecks(args) => {
+            let status = cmds::run_checks::run(&args, &mut io::stdout().lock(), &mut io::stderr().lock())?;
+            if status != 0 {
+                std::process::exit(status);
+            }
+        }
         Cmd::SyncHarness(options) => cmds::sync_harness::run(
             &options,
             &home_dir()?,

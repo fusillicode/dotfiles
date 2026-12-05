@@ -13,6 +13,7 @@ name = "agg"
 version = "0.1.0"
 dependencies = [
  "bbtree",
+ "close_fds",
  "insta",
  "jiff",
  "owo-colors",
@@ -23,6 +24,7 @@ dependencies = [
  "serde-saphyr",
  "serde_json",
  "strum",
+ "subprocess",
  "tempfile",
  "test-that",
  "tiktoken",
@@ -632,6 +634,16 @@ checksum = "a3b6a8907b1723f211693e27b9af5899b86a9512ef5b08bd4a15b6bceb30da6d"
 dependencies = [
  "clap",
  "roff",
+]
+
+[[package]]
+name = "close_fds"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bc416f33de9d59e79e57560f450d21ff8393adcf1cdfc3e6d8fb93d5f88a2ed"
+dependencies = [
+ "cfg-if",
+ "libc",
 ]
 
 [[package]]
@@ -4437,6 +4449,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "subprocess"
+version = "1.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "357bfac1d7af31600c3d45744ac453a4a25fc0f8b2ebe22db07d147745711cff"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

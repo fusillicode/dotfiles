@@ -23,9 +23,9 @@ Handle one finding at a time. Complete focused proof before the next finding.
 4. Run focused proof. Repair failures. If a finding remains failing or is blocked, report it and stop. Record `fixed`, `stale`, `disproved`, or `blocked`.
 5. Revalidate remaining findings only when the edit can affect them.
 
-Delegate long-running or multi-command proof execution to `check_runner` with exact commands and a writable log directory. Keep check selection, repairs, and gate acceptance in the parent. Reuse valid results while relevant inputs and environment remain unchanged.
+Use [Repo work](../../shared/repo-work.md) for proof execution and result reuse.
 
-After all selected findings, cover changed code and affected dependents with valid focused results; run only missing or invalidated checks. Then format per AGENTS.md and inspect the final diff. Claim a pass only when its exact focused command succeeds. Formatter-only changes do not require rerunning focused checks.
+After all selected findings, cover changed code and affected dependents with valid focused results; run only missing or invalidated checks. Then format per AGENTS.md and inspect the final diff. Claim a pass only when its exact focused command succeeds. Formatter-only changes do not require rerunning focused checks. Record the final checked diff, affected paths, and proof in session for `audit recheck`.
 
 ## Output
 

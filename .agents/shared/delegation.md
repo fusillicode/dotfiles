@@ -6,7 +6,7 @@ Apply this guide before delegating.
 
 Use one `code_reader` for a bounded question spanning repos. Split substantial independent questions into separate tasks. Do not split solely because files belong to different repos, or spawn one worker per command.
 
-Select the named role explicitly; a generic task name does not load its configuration. If the client cannot apply the role and its tool constraints, keep the work in the parent.
+Select the named role explicitly. If the client cannot apply the role and its tool constraints, keep the work in the parent. Check duration or command count alone does not justify delegation.
 
 ## Supply a complete brief
 
@@ -15,7 +15,7 @@ Give each worker the exact scope, identifiers, baseline, constraints, completion
 | Work | Role | Additional required context |
 | --- | --- | --- |
 | Repo exploration | `code_reader` | Absolute repo roots, bounded question, relevant baseline, source evidence required |
-| Long or multi-command verification | `check_runner` | Exact commands, workdir, relevant baseline, writable log directory |
+| Independent verification requiring separate evidence collection | `check_runner` | Exact commands, workdir, baseline, writable log directory |
 | Review discussion collection | Advertised discussion collector | Collection mode and typed `note_id` or `discussion_id` |
 | Remote CI evidence | `ci_collector` | Exact run or job reference |
 | Logs, metrics, or traces | `telemetrist` | Environment, service, UTC bounds, preferred backend when known |

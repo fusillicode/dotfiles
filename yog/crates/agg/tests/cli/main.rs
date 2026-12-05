@@ -5,6 +5,8 @@ use std::process::Output;
 use std::process::Stdio;
 
 mod artifact;
+#[cfg(unix)]
+mod run_checks;
 mod sync_harness;
 mod tok;
 

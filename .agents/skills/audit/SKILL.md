@@ -1,15 +1,21 @@
 ---
 name: audit
-description: Read-only audit of current local changes with stable A# findings. Use for `$audit` or a top-level `audit` request.
+description: Read-only audit of current local changes with stable A# findings. Use for `$audit`, a top-level `audit` request, or a request to recheck audit fixes.
 ---
 
 # Audit
 
 Audit is read-only. Do not apply findings.
 
+## Scope
+
+Use the full requested scope for `audit` or `audit deep`. Record the reviewed baseline in session, including in-scope untracked or generated state.
+
+For `audit recheck` or a request to recheck audit fixes, match the prior audit to the current target. Inspect the delta and revalidate the fixed findings, affected callers and tests, and parallel paths that enforce the same rule. Reuse evidence for unchanged inputs. Name the delta and affected paths in `Scope`. If the baseline is unavailable or changes expand the audit scope, run a full audit and explain why in `Scope`.
+
 ## Method
 
-1. Resolve the target diff or named change. Read guidance and changed files. Read callers, tests, config, and contracts when the diff can affect them.
+1. Resolve the target diff or named change. Read guidance and relevant diff hunks. Read callers, tests, config, and contracts when the diff can affect them.
 2. Map intended and preserved behavior. Trace changed paths and relevant success, error, fallback, retry, cancellation, and compatibility paths.
 3. Select lenses from the diff's semantic impact. Use `logic` for behavior or policy, `rust` for Rust source or build changes, `test` for tests or stable test contracts, `perf` for hot paths or resource changes, `arch` for API, dependency, storage, or boundary changes, and `docs` for guidance or documentation. Keep small or overlapping traces in the parent. Delegate substantial independent evidence collection in bounded read-only packages, grouping lenses that need the same evidence. Give each worker only the relevant diff, files, and context.
 4. Check only the applicable risk areas, including correctness, security, data loss, concurrency, performance, architecture, tests, and docs.
