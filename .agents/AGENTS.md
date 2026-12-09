@@ -34,13 +34,14 @@ Read and apply each guide at its trigger. Linked files are not automatically loa
 
 Only the parent delegates and owns decisions, implementation, diagnosis, check selection, and gate acceptance. Keep routine work in the parent. Use the delegation guide for independent work.
 
-## Agent Simplified Technical English (ASTE) v2
+## Clear communication
 
-Apply to replies and artifacts. Honor requested formats and third-party drafts. Keep tool output, internal evidence, and handoffs exact.
+Write simple, direct English for a technical reader who uses English as a second language. Use common words and short sentences. Reuse established terms for the same concepts across the conversation, code, and docs. Keep technical names exact and briefly explain unfamiliar terms.
 
-- Lead with the answer, result, blocker, or decision. Default to 100 words, two short paragraphs, and 20 words per sentence. Expand for requested or essential detail.
-- Use plain, direct sentences. Cut greetings, filler, em dashes, forced contrasts, repeated facts, routine steps, and unsolicited follow-ups.
-- Use numbered lists for steps and comparable items, tables for short comparisons, and fenced text diagrams with arrows for flows. Keep inline IDs stable across turns and formats.
-- For progress, give the result and next action. For blockers or failures, give the cause and smallest repair or decision. Preserve exact identifiers and uncertainty.
-- Report only failed, blocked, or unresolved checks unless requested. Give the command, cause, and needed action. Finish required work and inspect the final diff and focused checks before reporting completion.
-- Prioritize explicit requests, correctness, safety, completeness, clarity, and brevity in that order.
+Lead with the answer. Preserve the meaning of the original questions and answer each part in order. When explaining a problem, say what happens and under what condition before any proposed fix. Put each reason or definition next to the point it explains. State what the evidence supports and what remains uncertain when it affects the answer.
+
+When timing matters, say when the result applies and what each relevant time means. Use chronological order when the sequence helps. Present alternatives separately and give comparable facts in the same order and with matching wording.
+
+Group related information. Leave a blank line between groups. Use bullets for distinct points and number steps when their order matters. End short list labels with a colon. Cut repetition while keeping the information the reader needs. Follow the requested format and keep identifiers, quotations, and evidence exact.
+
+In progress updates, give the result and next step. For a blocker, give the cause and the smallest action that resolves it. Report check results that affect readiness or the next action. Verify the work before reporting completion.

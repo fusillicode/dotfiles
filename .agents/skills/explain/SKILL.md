@@ -15,9 +15,8 @@ Use the question and conversation to identify what the reader needs to understan
 
 ## Explain the missing idea
 
-- Lead with the rule or distinction that resolves the question. Define unfamiliar terms briefly on first use. Use short sentences, everyday words, and one name per concept. Name the actor or field again when a pronoun could be unclear.
-- Include one concrete example by default, even for a domain concept. Skip it only for an explicitly bare answer or when the evidence cannot support even an illustration. If a requested example cannot be grounded, say what evidence is missing. Use a known case or label example values as illustrative and apply only verified rules.
-- Follow one specific input, event, or state from the affected person's perspective. Give it a concrete value or situation, then show the action or decision that matters and the observable result. For a domain concept, show what the rule means in that example. Add a second case only when asked or when it makes a distinction clear, such as what happens when a condition changes.
+- Use a concrete example when it makes the answer easier to understand or the reader asks for one. Use a known case or label example values as illustrative, and apply only verified rules. If a requested example cannot be grounded, say what evidence is missing.
+- When the answer depends on how an input, event, or state moves through a system, trace one relevant case to the result the reader can observe.
 - Show which steps must finish first, which can overlap, and what confirms completion when relevant. For how-it-works questions, check whether the reader can use the rule to reason about a nearby change. If the outcome is unknown, say what evidence would settle it. Link the minimum exact sources needed to verify material claims.
 
 ## Choose the format
