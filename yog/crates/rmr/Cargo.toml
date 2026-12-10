@@ -18,7 +18,7 @@ ytil_sys = { workspace = true }
 
 [dev-dependencies]
 rstest = { workspace = true }
-tempfile = "3.25"
+tempfile = "3.27"
 test-that = { workspace = true }
 
 [lints]

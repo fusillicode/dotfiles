@@ -14,12 +14,12 @@ categories = ["command-line-utilities", "development-tools"]
 bbtree = { workspace = true }
 jiff = { workspace = true }
 kanal = { version = "0.1", default-features = false }
-libproc = { version = "0.14" }
+libproc = { version = "0.15" }
 muxr_config = { workspace = true }
 muxr_core = { workspace = true }
 muxr_transport = { workspace = true }
 nutype = { workspace = true }
-parking_lot = { version = "0.12" }
+parking_lot = { version = "0.13" }
 portable-pty = { version = "0.9" }
 rio-vt = { version = "0.5", default-features = false }
 rootcause = { workspace = true }

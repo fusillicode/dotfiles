@@ -20,7 +20,7 @@ mockall = { version = "0.15", optional = true }
 nvim-oxi = { workspace = true }
 rootcause = { workspace = true }
 serde = { workspace = true }
-tree-sitter = { version = "0.26" }
+tree-sitter = { version = "0.27" }
 tree-sitter-rust = { version = "0.24" }
 
 [dev-dependencies]
