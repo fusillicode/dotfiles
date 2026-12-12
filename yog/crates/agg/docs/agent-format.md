@@ -6,7 +6,7 @@ Official agent documentation was refreshed on 2026-10-25. No vendor runtime was 
 Supply the source directory and vendors as command inputs:
 
 ```console
-agg sync-harness /path/to/ai-config codex,claude,cursor,gemini,opencode
+agg syncha /path/to/ai-config codex,claude,cursor,gemini,opencode
 ```
 
 Maintain the configuration once in that directory:

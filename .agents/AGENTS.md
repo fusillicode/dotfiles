@@ -3,7 +3,7 @@
 ## Scope and safety
 
 - Preserve unrelated non-format changes.
-- Follow repo branch conventions. Otherwise, generate the name with `agg branch-name`.
+- Follow repo branch conventions. Otherwise, generate the name with `agg brancho`.
 - Ask before changing public APIs, wire formats, schemas, storage models, dependencies, architecture boundaries, security properties, or money paths unless authorized for that boundary.
 - Require explicit authority for the exact operation and target before Git commits, pushes, history rewrites, branch deletion, or destructive actions. Force pushes require authorization to rewrite the target ref. Use `--force-with-lease=<ref>:<expected-oid>` as the sole force mechanism.
 - Resolve numbered external references from their source list. Before external writes, confirm exact IDs and refresh relevant state.

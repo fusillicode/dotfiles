@@ -25,4 +25,4 @@ Use prose or a small worked example for a definition or a single rule. Prefer a 
 
 Honor the user's chosen format. For HTML, use `$archviz` for sequences and a standalone relationship diagram or table for static concepts when appropriate. In static HTML, render source-derived labels and values as literal text using HTML escaping or text nodes. When the format is open, choose HTML only if overlapping paths or side-by-side scenarios need more room than an inline diagram. Keep the direct answer in chat and link the HTML file. Keep source material read-only. Only the requested or useful explanation artifact may be written.
 
-Save new static HTML with `agg artifact create`.
+Save new static HTML with `agg arty`.

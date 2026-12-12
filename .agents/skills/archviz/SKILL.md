@@ -7,7 +7,7 @@ description: Turn system flows and architecture options into standalone HTML seq
 
 Use conversation facts. Check cited sources for material gaps. Label uncertainty and illustrative payloads.
 
-Base new pages on the [HTML template](assets/visualization.html) and save them with `agg artifact create`. Keep its CSS and script. Use the current template's classes and markup for diagrams, JSON payloads, comparisons, and controls. Replace the sample content. Include history only when needed.
+Base new pages on the [HTML template](assets/visualization.html) and save them with `agg arty`. Keep its CSS and script. Use the current template's classes and markup for diagrams, JSON payloads, comparisons, and controls. Replace the sample content. Include history only when needed.
 
 Use identical `<title>` and `<h1>` text. Include the ticket when available, then a brief subject, ` - `, and the visualization focus. Add useful context as a numbered list. For multiple scenarios, add a Scenarios heading and bulleted links to diagram headings.
 

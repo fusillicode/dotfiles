@@ -1,0 +1,7 @@
+Print selected AI agent sessions as JSON.
+
+Usage:
+  agg sessiolj --session <agent>:<session-id>...
+
+Options:
+  --session <key>        Include a session in JSON output. Supply at least one.

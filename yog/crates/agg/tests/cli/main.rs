@@ -4,11 +4,14 @@ use std::process::Command;
 use std::process::Output;
 use std::process::Stdio;
 
-mod artifact;
-mod branch_name;
+mod arty;
+mod brancho;
 #[cfg(unix)]
-mod run_checks;
-mod sync_harness;
+mod checku;
+mod codexomp;
+mod sessiol;
+mod sessiolj;
+mod syncha;
 mod tok;
 
 fn agg_command() -> Command {

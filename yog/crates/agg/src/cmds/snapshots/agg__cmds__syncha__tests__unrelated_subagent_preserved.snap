@@ -1,0 +1,5 @@
+---
+source: crates/agg/src/cmds/syncha.rs
+expression: "fs::read_to_string(home.join(\".claude/agents/unrelated.md\")).expect(\"unrelated output\")"
+---
+Other agent

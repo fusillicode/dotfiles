@@ -1,0 +1,4 @@
+Checkpoint, vacuum, and verify the local Codex log database.
+
+Usage:
+  agg codexomp

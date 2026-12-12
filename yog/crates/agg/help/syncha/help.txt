@@ -1,0 +1,11 @@
+agg syncha - Sync shared AI configuration to selected agents.
+
+USAGE:
+    agg syncha <src_dir> <agent,agent,...>
+
+ARGUMENTS:
+    src_dir          Source dir containing AGENTS.md, skills/, and subagents/.
+    agent,agent,...  Comma-separated agent names: claude, codex, cursor, gemini, opencode.
+
+EXAMPLE:
+    agg syncha /path/to/ai-config codex,claude,cursor

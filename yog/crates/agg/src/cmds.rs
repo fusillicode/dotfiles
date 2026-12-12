@@ -7,37 +7,38 @@ use ytil_sys::pico_args::Arguments;
 
 use crate::cmds::tok::Opts;
 
-pub mod artifact;
-pub mod branch_name;
-pub mod codex;
-pub mod run_checks;
-pub mod sessions;
-pub mod sync_harness;
+pub mod arty;
+pub mod brancho;
+pub mod checku;
+pub mod codexomp;
+pub mod sessiol;
+pub mod sessiolj;
+pub mod syncha;
 pub mod tok;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Help {
     Root,
-    Sessions,
-    SessionsList,
-    Codex,
-    Artifact,
-    BranchName,
-    RunChecks,
-    SyncHarness,
+    Arty,
+    Brancho,
+    Checku,
+    Codexomp,
+    Sessiol,
+    Sessiolj,
+    Syncha,
     Tok,
 }
 
 impl Help {
     pub fn from_args(args: &[OsString]) -> Self {
         match args.first().map(|arg| arg.to_string_lossy()).as_deref() {
-            Some("sessions") if args.get(1).is_some_and(|arg| arg == "list") => Self::SessionsList,
-            Some("sessions") => Self::Sessions,
-            Some("codex") => Self::Codex,
-            Some("artifact") => Self::Artifact,
-            Some("branch-name") => Self::BranchName,
-            Some("run-checks") => Self::RunChecks,
-            Some("sync-harness") => Self::SyncHarness,
+            Some("sessiol") => Self::Sessiol,
+            Some("sessiolj") => Self::Sessiolj,
+            Some("codexomp") => Self::Codexomp,
+            Some("arty") => Self::Arty,
+            Some("brancho") => Self::Brancho,
+            Some("checku") => Self::Checku,
+            Some("syncha") => Self::Syncha,
             Some("tok") => Self::Tok,
             _ => Self::Root,
         }
@@ -46,13 +47,13 @@ impl Help {
     pub const fn text(self) -> &'static str {
         match self {
             Self::Root => include_str!("../help.txt"),
-            Self::Sessions => include_str!("../help/sessions/help.txt"),
-            Self::SessionsList => include_str!("../help/sessions/list/help.txt"),
-            Self::Codex => include_str!("../help/codex/help.txt"),
-            Self::Artifact => include_str!("../help/artifact/help.txt"),
-            Self::BranchName => include_str!("../help/branch-name/help.txt"),
-            Self::RunChecks => include_str!("../help/run-checks/help.txt"),
-            Self::SyncHarness => include_str!("../help/sync-harness/help.txt"),
+            Self::Sessiol => include_str!("../help/sessiol/help.txt"),
+            Self::Sessiolj => include_str!("../help/sessiolj/help.txt"),
+            Self::Codexomp => include_str!("../help/codexomp/help.txt"),
+            Self::Arty => include_str!("../help/arty/help.txt"),
+            Self::Brancho => include_str!("../help/brancho/help.txt"),
+            Self::Checku => include_str!("../help/checku/help.txt"),
+            Self::Syncha => include_str!("../help/syncha/help.txt"),
             Self::Tok => include_str!("../help/tok/help.txt"),
         }
     }
@@ -61,13 +62,13 @@ impl Help {
 #[derive(Debug, Eq, PartialEq)]
 pub enum Cmd {
     Help(Help),
-    SessionsList,
-    SessionsListJson(Vec<String>),
-    CodexCompact,
-    Artifact(artifact::Opts),
-    BranchName(branch_name::Opts),
-    RunChecks(Vec<OsString>),
-    SyncHarness(sync_harness::Opts),
+    Sessiol,
+    Sessiolj(Vec<String>),
+    Codexomp,
+    Arty(arty::Opts),
+    Brancho(brancho::Opts),
+    Checku(Vec<OsString>),
+    Syncha(syncha::Opts),
     Tok(Opts),
 }
 
@@ -81,24 +82,6 @@ impl Cmd {
         }
         command
     }
-
-    fn parse_sessions(mut args: Arguments) -> rootcause::Result<Self> {
-        match args.subcommand()?.as_deref() {
-            Some("list") if args.contains("--json") => Ok(Self::SessionsListJson(strings(args.finish()))),
-            Some("list") if args.finish().is_empty() => Ok(Self::SessionsList),
-            Some("list") => Err(report!("unsupported agg sessions list command")),
-            Some(_) => Err(report!("unsupported agg sessions command")),
-            None => Err(report!("missing agg sessions command")),
-        }
-    }
-
-    fn parse_codex(mut args: Arguments) -> rootcause::Result<Self> {
-        if args.contains("--compact") && args.finish().is_empty() {
-            Ok(Self::CodexCompact)
-        } else {
-            Err(report!("unsupported agg codex command"))
-        }
-    }
 }
 
 impl TryFrom<Arguments> for Cmd {
@@ -106,35 +89,33 @@ impl TryFrom<Arguments> for Cmd {
 
     fn try_from(mut args: Arguments) -> Result<Self, Self::Error> {
         let raw_args = args.clone().finish();
-        let handles_own_help = raw_args
-            .first()
-            .is_some_and(|arg| arg == "artifact" || arg == "run-checks");
+        let handles_own_help = raw_args.first().is_some_and(|arg| arg == "arty" || arg == "checku");
         if !handles_own_help && args.contains("--help") {
             return Ok(Self::Help(Help::from_args(&args.finish())));
         }
 
         let Some(command) = args.subcommand()? else {
             return if args.finish().is_empty() {
-                Ok(Self::SessionsList)
+                Ok(Self::Sessiol)
             } else {
                 Err(report!("unsupported agg command"))
             };
         };
 
         match command.as_str() {
-            "sessions" => Self::parse_sessions(args),
-            "codex" => Self::parse_codex(args),
-            "artifact" => match raw_args.as_slice() {
-                [_, flag] if flag == "--help" => Ok(Self::Help(Help::Artifact)),
-                [_, subcommand, flag] if subcommand == "create" && flag == "--help" => Ok(Self::Help(Help::Artifact)),
-                _ => Ok(Self::Artifact(artifact::Opts::try_from(args)?)),
+            "sessiol" if raw_args.len() == 1 => Ok(Self::Sessiol),
+            "sessiolj" => Ok(Self::Sessiolj(strings(args.finish()))),
+            "codexomp" if raw_args.len() == 1 => Ok(Self::Codexomp),
+            "arty" => match raw_args.as_slice() {
+                [_, flag] if flag == "--help" => Ok(Self::Help(Help::Arty)),
+                _ => Ok(Self::Arty(arty::Opts::try_from(args)?)),
             },
-            "branch-name" => Ok(Self::BranchName(branch_name::Opts::try_from(args.finish())?)),
-            "run-checks" => match raw_args.as_slice() {
-                [_, flag] if flag == "--help" => Ok(Self::Help(Help::RunChecks)),
-                _ => Ok(Self::RunChecks(args.finish())),
+            "brancho" => Ok(Self::Brancho(brancho::Opts::try_from(args.finish())?)),
+            "checku" => match raw_args.as_slice() {
+                [_, flag] if flag == "--help" => Ok(Self::Help(Help::Checku)),
+                _ => Ok(Self::Checku(args.finish())),
             },
-            "sync-harness" => Ok(Self::SyncHarness(sync_harness::Opts::try_from(args.finish())?)),
+            "syncha" => Ok(Self::Syncha(syncha::Opts::try_from(args.finish())?)),
             "tok" => Ok(Self::Tok(Opts::try_from(args.finish())?)),
             _ => Err(report!("unsupported agg command")),
         }
@@ -154,15 +135,14 @@ mod tests {
     use crate::cmds::tok::Input;
 
     #[rstest::rstest]
-    #[case::bare(&[], Cmd::SessionsList)]
-    #[case::sessions_list(&["sessions", "list"], Cmd::SessionsList)]
-    #[case::codex_compact(&["codex", "--compact"], Cmd::CodexCompact)]
-    #[case::help(&["sessions", "--help"], Cmd::Help(Help::Sessions))]
-    #[case::artifact_help(&["artifact", "--help"], Cmd::Help(Help::Artifact))]
-    #[case::artifact_create_help(&["artifact", "create", "--help"], Cmd::Help(Help::Artifact))]
-    #[case::branch_name_help(&["branch-name", "--help"], Cmd::Help(Help::BranchName))]
-    #[case::run_checks_help(&["run-checks", "--help"], Cmd::Help(Help::RunChecks))]
-    #[case::sync_harness_help(&["sync-harness", "--help"], Cmd::Help(Help::SyncHarness))]
+    #[case::bare(&[], Cmd::Sessiol)]
+    #[case::sessiol(&["sessiol"], Cmd::Sessiol)]
+    #[case::codexomp(&["codexomp"], Cmd::Codexomp)]
+    #[case::sessiolj_help(&["sessiolj", "--help"], Cmd::Help(Help::Sessiolj))]
+    #[case::arty_help(&["arty", "--help"], Cmd::Help(Help::Arty))]
+    #[case::brancho_help(&["brancho", "--help"], Cmd::Help(Help::Brancho))]
+    #[case::checku_help(&["checku", "--help"], Cmd::Help(Help::Checku))]
+    #[case::syncha_help(&["syncha", "--help"], Cmd::Help(Help::Syncha))]
     #[case::tok_file(&["tok", "prompt.txt"], Cmd::Tok(Opts {
         encoding: "o200k_base".to_owned(),
         input: Input::File(std::path::PathBuf::from("prompt.txt")),
@@ -180,10 +160,10 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_sessions_list_json_keeps_session_args() {
+    fn test_parse_sessiolj_keeps_session_args() {
         assert_that!(
-            parse(&["sessions", "list", "--json", "--session", "codex:session-id"]),
-            ok(eq(Cmd::SessionsListJson(vec![
+            parse(&["sessiolj", "--session", "codex:session-id"]),
+            ok(eq(Cmd::Sessiolj(vec![
                 "--session".to_owned(),
                 "codex:session-id".to_owned()
             ])))
@@ -192,9 +172,8 @@ mod tests {
 
     #[rstest::rstest]
     #[case::unknown(&["unknown"])]
-    #[case::missing_sessions_subcommand(&["sessions"])]
-    #[case::unexpected_sessions_list_arg(&["sessions", "list", "unexpected"])]
-    #[case::missing_codex_flag(&["codex"])]
+    #[case::unexpected_sessiol_arg(&["sessiol", "unexpected"])]
+    #[case::unexpected_codexomp_arg(&["codexomp", "unexpected"])]
     fn test_parse_rejects_invalid_commands(#[case] args: &[&str]) {
         assert_that!(parse(args), err(anything()));
     }
@@ -208,17 +187,14 @@ mod tests {
         Agent::Gemini,
         Agent::Opencode,
     ])]
-    fn test_sync_harness_when_agents_are_supported_parses_arguments(
-        #[case] agents: &str,
-        #[case] expected: Vec<Agent>,
-    ) {
-        let args = ["sync-harness", "ai config", agents];
+    fn test_syncha_when_agents_are_supported_parses_arguments(#[case] agents: &str, #[case] expected: Vec<Agent>) {
+        let args = ["syncha", "ai config", agents];
 
         let actual = parse(&args);
 
         assert_that!(
             actual,
-            ok(eq(Cmd::SyncHarness(sync_harness::Opts {
+            ok(eq(Cmd::Syncha(syncha::Opts {
                 src_dir: std::path::PathBuf::from("ai config"),
                 agents: expected,
             })))
@@ -226,15 +202,15 @@ mod tests {
     }
 
     #[rstest::rstest]
-    #[case::missing_all(&["sync-harness"])]
-    #[case::missing_agents(&["sync-harness", "config"])]
-    #[case::extra_argument(&["sync-harness", "config", "codex", "claude"])]
-    #[case::empty_source(&["sync-harness", "", "codex"])]
-    #[case::empty_agents(&["sync-harness", "config", ""])]
-    #[case::unknown_agent(&["sync-harness", "config", "codex,unknown"])]
-    #[case::empty_agent(&["sync-harness", "config", "codex,,claude"])]
-    #[case::trailing_comma(&["sync-harness", "config", "codex,"])]
-    fn test_sync_harness_when_arguments_are_invalid_rejects_command(#[case] args: &[&str]) {
+    #[case::missing_all(&["syncha"])]
+    #[case::missing_agents(&["syncha", "config"])]
+    #[case::extra_argument(&["syncha", "config", "codex", "claude"])]
+    #[case::empty_source(&["syncha", "", "codex"])]
+    #[case::empty_agents(&["syncha", "config", ""])]
+    #[case::unknown_agent(&["syncha", "config", "codex,unknown"])]
+    #[case::empty_agent(&["syncha", "config", "codex,,claude"])]
+    #[case::trailing_comma(&["syncha", "config", "codex,"])]
+    fn test_syncha_when_arguments_are_invalid_rejects_command(#[case] args: &[&str]) {
         let actual = parse(args);
 
         assert_that!(actual, err(anything()));
@@ -242,14 +218,15 @@ mod tests {
 
     #[rstest::rstest]
     #[case::root(&["--help"], Help::Root)]
-    #[case::sessions(&["sessions", "--help"], Help::Sessions)]
-    #[case::sessions_list(&["sessions", "list", "--help"], Help::SessionsList)]
-    #[case::codex(&["codex", "--help"], Help::Codex)]
-    #[case::artifact_create(&["artifact", "create", "--help"], Help::Artifact)]
-    #[case::run_checks(&["run-checks", "--help"], Help::RunChecks)]
-    #[case::sync_harness(&["sync-harness", "--help"], Help::SyncHarness)]
+    #[case::sessiolj(&["sessiolj", "--help"], Help::Sessiolj)]
+    #[case::sessiol(&["sessiol", "--help"], Help::Sessiol)]
+    #[case::codexomp(&["codexomp", "--help"], Help::Codexomp)]
+    #[case::arty(&["arty", "--help"], Help::Arty)]
+    #[case::checku(&["checku", "--help"], Help::Checku)]
+    #[case::syncha(&["syncha", "--help"], Help::Syncha)]
     #[case::tok(&["tok", "--help"], Help::Tok)]
-    fn test_help_when_command_path_varies_selects_the_deepest_command(#[case] args: &[&str], #[case] expected: Help) {
+    #[case::brancho(&["brancho", "--help"], Help::Brancho)]
+    fn test_help_selects_the_requested_command(#[case] args: &[&str], #[case] expected: Help) {
         let raw = args.iter().map(OsString::from).collect::<Vec<_>>();
         assert_that!(Help::from_args(&raw), eq(expected));
     }

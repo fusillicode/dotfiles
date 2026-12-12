@@ -1,0 +1,10 @@
+List and manage resumable AI agent sessions.
+
+Usage:
+  agg sessiol
+
+Open an interactive picker to resume or delete sessions.
+Complete session JSON files are loaded once when the picker opens, without a text cap.
+Search is case-insensitive and literal, including tool output and unknown fields.
+Summaries are display-only; only file contents are matched.
+JSON escapes remain literal in searches.

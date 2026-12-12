@@ -15,19 +15,19 @@ fn main() -> rootcause::Result<()> {
 
     match Cmd::from_env(&mut stderr)? {
         Cmd::Help(help) => write!(stdout, "{}", help.text())?,
-        Cmd::SessionsList => cmds::sessions::list::run(&home_dir()?, &mut stdout)?,
-        Cmd::SessionsListJson(args) => cmds::sessions::list::run_json(&args, &home_dir()?, &mut stdout, &mut stderr)?,
-        Cmd::CodexCompact => cmds::codex::compact::run(&mut stdout)?,
-        Cmd::Artifact(opts) => cmds::artifact::run(&opts, &mut stdout.lock())?,
-        Cmd::BranchName(opts) => cmds::branch_name::run(&opts, &mut stdout.lock())?,
-        Cmd::RunChecks(args) => {
-            let status = cmds::run_checks::run(&args, &mut stdout.lock(), &mut stderr.lock())?;
+        Cmd::Sessiol => cmds::sessiol::run(&home_dir()?, &mut stdout)?,
+        Cmd::Sessiolj(args) => cmds::sessiolj::run(&args, &home_dir()?, &mut stdout, &mut stderr)?,
+        Cmd::Codexomp => cmds::codexomp::run(&mut stdout)?,
+        Cmd::Arty(opts) => cmds::arty::run(&opts, &mut stdout.lock())?,
+        Cmd::Brancho(opts) => cmds::brancho::run(&opts, &mut stdout.lock())?,
+        Cmd::Checku(args) => {
+            let status = cmds::checku::run(&args, &mut stdout.lock(), &mut stderr.lock())?;
             if status != 0 {
                 std::process::exit(status);
             }
         }
-        Cmd::SyncHarness(options) => {
-            cmds::sync_harness::run(&options, &home_dir()?, &mut stdout.lock(), &mut stderr.lock())?;
+        Cmd::Syncha(options) => {
+            cmds::syncha::run(&options, &home_dir()?, &mut stdout.lock(), &mut stderr.lock())?;
         }
         Cmd::Tok(options) => cmds::tok::run(&options, &mut stdout)?,
     }

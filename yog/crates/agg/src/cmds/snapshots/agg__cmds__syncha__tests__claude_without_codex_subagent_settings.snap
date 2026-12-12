@@ -1,0 +1,9 @@
+---
+source: crates/agg/src/cmds/syncha.rs
+expression: claude
+---
+---
+description: Read code
+name: reader
+---
+Read code.
