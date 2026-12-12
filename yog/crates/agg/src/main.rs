@@ -19,6 +19,7 @@ fn main() -> rootcause::Result<()> {
         Cmd::SessionsListJson(args) => cmds::sessions::list::run_json(&args, &home_dir()?, &mut stdout, &mut stderr)?,
         Cmd::CodexCompact => cmds::codex::compact::run(&mut stdout)?,
         Cmd::Artifact(opts) => cmds::artifact::run(&opts, &mut stdout.lock())?,
+        Cmd::BranchName(opts) => cmds::branch_name::run(&opts, &mut stdout.lock())?,
         Cmd::RunChecks(args) => {
             let status = cmds::run_checks::run(&args, &mut stdout.lock(), &mut stderr.lock())?;
             if status != 0 {

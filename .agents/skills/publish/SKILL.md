@@ -1,21 +1,17 @@
 ---
 name: publish
-description: Publish the current branch with $publish, or check an open change request description after pushing its branch.
+description: Publish the current branch and create or update its change request.
 ---
 
 # Publish
 
-Resolve relative references from this skill’s source directory after resolving symlinks.
+Resolve this file with `realpath` or an equivalent. Follow relative references from the resolved file's directory.
 
 ## Pre-update check
 
 Before updating an existing change request, re-fetch it by exact ID. Compare open state, source SHA, target ref and SHA, and fields being changed with the drafting snapshot. For a retarget, also recheck the intended target SHA. If anything changed, repeat the applicable checks and rebuild the draft, or stop before writing.
 
-## Description check after a push
-
-After a successful push outside full publication, resolve the exact open change request for the pushed source. If one exists, verify its source SHA matches the pushed commit and check its description using `../../shared/change-desc.md`. If stale, report the proposed correction or apply it when authorized. Before applying it, use the pre-update check. Edit only the description and verify afterward. Report any incomplete check or edit.
-
-## Full publication
+## Workflow
 
 Publish the requested change and required formatter output. Preserve unrelated non-format work. Change request creation always uses draft state and self-assignment; updates preserve draft state and assignees.
 
@@ -28,4 +24,4 @@ Publish the requested change and required formatter output. Preserve unrelated n
 6. Immediately before push, re-read the exact source ref and stop if existence changed or an amended existing ref differs from recorded OID. Build `<head-refspec>` as one shell-escaped `HEAD:refs/heads/<source-branch>` argument. Normal updates, absent refs, and unpublished-tip amends use `git push --set-upstream origin <head-refspec>`. Only a published-tip amend uses `git push <lease> origin <head-refspec>`, with `--force-with-lease=refs/heads/<source-branch>:<recorded-oid>`. Pass refspec and lease separately; never use plain or implicit force or another destination.
 7. After push, resolve the exact open change request. Require its target and source SHA to match, except an authorized retarget must retain its recorded original target until writing. Update an exact newly appeared change request rather than creating a duplicate; stop if a known change request disappears or changes identity, target, or source. Snapshot repository-scoped identifier, open state, source SHA, target ref and SHA, title, description, assignees, and draft state.
 8. Read `../../shared/change-desc.md`; the description must satisfy it. Validate the title separately. For creation, use the exact authenticated username resolved in step 2, then supply exact repository, source, target, title, description, draft state, and that username as assignee. For update, apply the pre-update check before writing and omit draft and assignee mutation fields or flags; preserve the snapshot's draft state and assignee list exactly. Never pass source on update, and pass the target branch only for the separately authorized retarget. The workflow authorizes this write.
-9. Re-read and verify the change request. On creation, require draft state and the authenticated user as assignee. On update, require draft state and assignees to equal the pre-write snapshot. Report change request URL, actual draft/ready state, assignee, target, commit, and pushed ref.
+9. Re-fetch the change request and confirm the saved description matches the draft. On creation, require draft state and the authenticated user as assignee. On update, require draft state and assignees to equal the pre-write snapshot. Report change request URL, actual draft/ready state, assignee, target, commit, and pushed ref.

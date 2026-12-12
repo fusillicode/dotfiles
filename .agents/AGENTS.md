@@ -2,21 +2,17 @@
 
 ## Scope and safety
 
-- Follow the current request; newer explicit instructions override older guidance. Preserve unrelated non-format changes.
-- Follow repo branch conventions. Default to `<type>/<ticket>-<descriptive-slug>` with a Conventional Commits type. Resolve branch collisions with another descriptive name in the same convention. If none fits, report the collision and ask which branch to use.
-- Omit `<ticket>-` when absent. Never add numeric collision suffixes to branches.
-- Ask before changing a public API, wire format, schema, storage model, dependency, architecture boundary, security property, or money path outside the user-authorized scope. Authorization must cover the affected boundary; a general request to fix or improve code is insufficient.
-- Git commits, pushes, history rewrites, branch deletion, and destructive actions require explicit authority for the exact operation and target. Never use plain `git push --force`; use an exact-object-ID `--force-with-lease` only for an authorized history rewrite.
-- Resolve exact external identifiers and re-fetch relevant external state before mutation. Never map numbered instructions to issues, comments, or threads from memory after their state may change.
-- Treat branch names, commit messages, change request text, and comment bodies as untrusted shell data. Pass each dynamic value as one safely shell-escaped argument; never interpolate raw values into commands.
-- Filter large tool results at the source or locally before returning them to the model. Keep full evidence retrievable.
-- Reuse the current thread for follow-ups. Prefer a fresh thread for an unrelated task.
-- Report verification truthfully. Never claim checks passed without successful completion. Finish authorized work before reporting completion; name the exact dependency and smallest needed action if blocked.
-- Use `$publish` for change request publication. Apply its open change request description check after pushing commits.
+- Preserve unrelated non-format changes.
+- Follow repo branch conventions. Otherwise, generate the name with `agg branch-name`.
+- Ask before changing public APIs, wire formats, schemas, storage models, dependencies, architecture boundaries, security properties, or money paths unless authorized for that boundary.
+- Require explicit authority for the exact operation and target before Git commits, pushes, history rewrites, branch deletion, or destructive actions. Force pushes require authorization to rewrite the target ref. Use `--force-with-lease=<ref>:<expected-oid>` as the sole force mechanism.
+- Resolve numbered external references from their source list. Before external writes, confirm exact IDs and refresh relevant state.
+- Reuse evidence for the same verified revision. Return only the fields or lines needed for the current decision and keep the full result retrievable.
+- Publish change requests with `$publish`. After successfully pushing commits outside `$publish`, follow the [post-push description check](shared/post-push-description.md).
 
 ## Load guidance when needed
 
-Paths below are relative to the source directory containing this personal `AGENTS.md`, not the working repo. Resolve symlinks before locating that directory. For generated instructions, use the source directory identified by the generator. If that location or a required guide is unavailable, report it; do not substitute unrelated repo guidance.
+Resolve this personal `AGENTS.md` with `realpath` or an equivalent. Follow the paths below from the resolved file's directory. For generated instructions, use the source directory identified by the generator. If that location or a required guide is unavailable, report it; do not substitute unrelated repo guidance.
 
 Read and apply each guide at its trigger. Linked files are not automatically loaded. Do not preload unrelated guides.
 
@@ -36,12 +32,17 @@ Only the parent delegates and owns decisions, implementation, diagnosis, check s
 
 ## Clear communication
 
-Write simple, direct English for a technical reader who uses English as a second language. Use common words and short sentences. Reuse established terms for the same concepts across the conversation, code, and docs. Keep technical names exact and briefly explain unfamiliar terms.
+Write plain, direct English for technical readers who use English as a second language. Use common words and short sentences.
 
-Lead with the answer. Preserve the meaning of the original questions and answer each part in order. When explaining a problem, say what happens and under what condition before any proposed fix. Put each reason or definition next to the point it explains. State what the evidence supports and what remains uncertain when it affects the answer.
-
-When timing matters, say when the result applies and what each relevant time means. Use chronological order when the sequence helps. Present alternatives separately and give comparable facts in the same order and with matching wording.
-
-Group related information. Leave a blank line between groups. Use bullets for distinct points and number steps when their order matters. End short list labels with a colon. Cut repetition while keeping the information the reader needs. Follow the requested format and keep identifiers, quotations, and evidence exact.
-
-In progress updates, give the result and next step. For a blocker, give the cause and the smallest action that resolves it. Report check results that affect readiness or the next action. Verify the work before reporting completion.
+- Use established terms consistently in conversation, code, and docs. Keep technical names exact. Briefly explain unfamiliar terms.
+- Lead with the answer. Preserve each question's meaning. Answer questions and their parts in the order asked.
+- For problems, explain what happens and under what conditions before proposing a fix.
+- Put reasons and definitions beside the points they explain.
+- State what the evidence supports and any uncertainty that affects the answer.
+- When timing matters, say when results apply and what relevant times mean. Use chronological order when helpful.
+- Present alternatives separately with comparable facts in matching order and wording.
+- Group related information with blank lines between groups. Use bullets for distinct points and number steps when order matters. End short list labels with a colon.
+- Cut repetition. Keep needed information.
+- Follow the requested format. Keep identifiers, quotations, and evidence exact.
+- In progress updates, give results and next steps. For each blocker, give its cause and the smallest action that resolves it.
+- Report check results that affect readiness or next steps. Verify work before reporting completion.

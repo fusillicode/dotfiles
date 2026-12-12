@@ -5,6 +5,7 @@ use std::process::Output;
 use std::process::Stdio;
 
 mod artifact;
+mod branch_name;
 #[cfg(unix)]
 mod run_checks;
 mod sync_harness;

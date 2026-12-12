@@ -17,7 +17,7 @@ A check passes only when its exact command finishes successfully and satisfies t
 
 Run routine checks in the parent. Batch independent checks for the same workdir in one process. Use a background session for slow batches and wait through completion. Run prerequisites before dependent checks. Reuse running checks and valid results for unchanged inputs and environment. Later non-format edits invalidate affected results.
 
-For logged batches of noninteractive checks that need no stdin, run `agg run-checks <writable-log-directory> '<JSON array of argv arrays>'` from the check workdir. Use an existing log directory and keep each command argument separate. Require a completed receipt for each check run through `agg`. If `agg run-checks` is unavailable, use the execution tool and record each exact command, completion status, exit code, and log or captured output. Inspect logs for applicable warnings, skips, and failure details before accepting results. Keep full logs available and surface only decision-relevant excerpts.
+For logged batches of noninteractive checks that need no stdin, run `agg run-checks <writable-log-directory> '<JSON array of argv arrays>'` from the check workdir. Use an existing log directory and keep each command argument separate. Wait on the running session for each check's completed receipt. Read a running log only to answer a specific diagnostic question. If `agg run-checks` is unavailable, use the execution tool and record each exact command, completion status, exit code, and log or captured output. Inspect logs for applicable warnings, skips, and failure details before accepting results. Keep full logs available and surface only decision-relevant excerpts.
 
 ## Format and inspect
 

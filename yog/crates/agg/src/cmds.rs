@@ -8,6 +8,7 @@ use ytil_sys::pico_args::Arguments;
 use crate::cmds::tok::Opts;
 
 pub mod artifact;
+pub mod branch_name;
 pub mod codex;
 pub mod run_checks;
 pub mod sessions;
@@ -21,6 +22,7 @@ pub enum Help {
     SessionsList,
     Codex,
     Artifact,
+    BranchName,
     RunChecks,
     SyncHarness,
     Tok,
@@ -33,6 +35,7 @@ impl Help {
             Some("sessions") => Self::Sessions,
             Some("codex") => Self::Codex,
             Some("artifact") => Self::Artifact,
+            Some("branch-name") => Self::BranchName,
             Some("run-checks") => Self::RunChecks,
             Some("sync-harness") => Self::SyncHarness,
             Some("tok") => Self::Tok,
@@ -47,6 +50,7 @@ impl Help {
             Self::SessionsList => include_str!("../help/sessions/list/help.txt"),
             Self::Codex => include_str!("../help/codex/help.txt"),
             Self::Artifact => include_str!("../help/artifact/help.txt"),
+            Self::BranchName => include_str!("../help/branch-name/help.txt"),
             Self::RunChecks => include_str!("../help/run-checks/help.txt"),
             Self::SyncHarness => include_str!("../help/sync-harness/help.txt"),
             Self::Tok => include_str!("../help/tok/help.txt"),
@@ -61,6 +65,7 @@ pub enum Cmd {
     SessionsListJson(Vec<String>),
     CodexCompact,
     Artifact(artifact::Opts),
+    BranchName(branch_name::Opts),
     RunChecks(Vec<OsString>),
     SyncHarness(sync_harness::Opts),
     Tok(Opts),
@@ -124,6 +129,7 @@ impl TryFrom<Arguments> for Cmd {
                 [_, subcommand, flag] if subcommand == "create" && flag == "--help" => Ok(Self::Help(Help::Artifact)),
                 _ => Ok(Self::Artifact(artifact::Opts::try_from(args)?)),
             },
+            "branch-name" => Ok(Self::BranchName(branch_name::Opts::try_from(args.finish())?)),
             "run-checks" => match raw_args.as_slice() {
                 [_, flag] if flag == "--help" => Ok(Self::Help(Help::RunChecks)),
                 _ => Ok(Self::RunChecks(args.finish())),
@@ -154,6 +160,7 @@ mod tests {
     #[case::help(&["sessions", "--help"], Cmd::Help(Help::Sessions))]
     #[case::artifact_help(&["artifact", "--help"], Cmd::Help(Help::Artifact))]
     #[case::artifact_create_help(&["artifact", "create", "--help"], Cmd::Help(Help::Artifact))]
+    #[case::branch_name_help(&["branch-name", "--help"], Cmd::Help(Help::BranchName))]
     #[case::run_checks_help(&["run-checks", "--help"], Cmd::Help(Help::RunChecks))]
     #[case::sync_harness_help(&["sync-harness", "--help"], Cmd::Help(Help::SyncHarness))]
     #[case::tok_file(&["tok", "prompt.txt"], Cmd::Tok(Opts {

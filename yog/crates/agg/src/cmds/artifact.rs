@@ -219,9 +219,9 @@ mod tests {
             artifact_kind: FilenamePart::parse("diag").expect("valid kind"),
             slug: FilenamePart::parse("publish").expect("valid slug"),
             ext: FilenamePart::parse("md").expect("valid extension"),
-            ticket_key: Some(FilenamePart::parse("PROJ-42").expect("valid ticket")),
+            ticket_key: Some(FilenamePart::parse("PRJ-42").expect("valid ticket")),
         };
-        let stem = "PROJ-42_20261128-1330_diag_publish";
+        let stem = "PRJ-42_20261128-1330_diag_publish";
         let expected = [
             "", "_002", "_003", "_004", "_005", "_006", "_007", "_008", "_009", "_010",
         ]

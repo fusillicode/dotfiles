@@ -12,6 +12,7 @@ categories = ["command-line-utilities", "development-tools"]
 
 [dependencies]
 bbtree = { workspace = true }
+git2 = { workspace = true }
 jiff = { workspace = true }
 owo-colors = { workspace = true }
 rootcause = { workspace = true }

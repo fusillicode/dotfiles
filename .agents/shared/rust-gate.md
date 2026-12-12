@@ -21,6 +21,8 @@ When the repo has no established convention, use `Type::new` for ordinary constr
 
 Default to at most two levels of nesting. Use inline conditionals for simple cases, and blocks, guards, `?`, or `let ... else` for more involved paths. Keep match arms single-purpose. Extract arms with branching, multiple effects, or a second task. Use phases such as validation, derivation, effects, and return where they clarify the function.
 
+Enum `match` expressions MUST cover every known variant explicitly. Group variants with `|` when they share behavior. Catch-all arms MUST be limited to open value domains or compiler-required fallbacks, such as external `#[non_exhaustive]` enums.
+
 ## Verification
 
 Apply to Rust builds and checks, and changes to Rust source, documentation comments, Cargo manifests and lockfiles, build scripts, generated Rust, Rust configuration, and other Rust-affecting workspace inputs. Use [Repo work](repo-work.md) for shared verification, formatting, and final diff review.

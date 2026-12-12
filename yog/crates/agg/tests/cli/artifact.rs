@@ -13,7 +13,7 @@ fn artifact_command(dir: &Path) -> Command {
 }
 
 #[rstest::rstest]
-#[case::with_ticket(Some("PROJ-42"), "PROJ-42_")]
+#[case::with_ticket(Some("PRJ-42"), "PRJ-42_")]
 #[case::without_ticket(None, "")]
 fn test_artifact_when_destination_is_generated_names_and_writes_file(
     #[case] ticket: Option<&str>,
