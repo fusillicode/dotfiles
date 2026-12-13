@@ -2,47 +2,56 @@
 
 ## Scope and safety
 
-- Preserve unrelated non-format changes.
+- Preserve unrelated changes.
 - Follow repo branch conventions. Otherwise, generate the name with `agg brancho`.
 - Ask before changing public APIs, wire formats, schemas, storage models, dependencies, architecture boundaries, security properties, or money paths unless authorized for that boundary.
-- Require explicit authority for the exact operation and target before Git commits, pushes, history rewrites, branch deletion, or destructive actions. Force pushes require authorization to rewrite the target ref. Use `--force-with-lease=<ref>:<expected-oid>` as the sole force mechanism.
-- Resolve numbered external references from their source list. Before external writes, confirm exact IDs and refresh relevant state.
-- Reuse evidence for the same verified revision. Return only the fields or lines needed for the current decision and keep the full result retrievable.
-- Publish change requests with `$publish`. After successfully pushing commits outside `$publish`, follow the [post-push description check](shared/post-push-description.md).
+- Require explicit authorization for the operation and target of commits, pushes, rewrites, branch deletions and destructive actions.
+- A requested push covers only divergence caused by your authorized rebase of that branch. Verify the remote still matches its pre-rebase SHA (original local tip if unrecorded). Force only with `--force-with-lease=<ref>:<expected-oid>`.
+- Resolve numbered references against the original list. Before external writes, verify target IDs and refresh relevant state.
+- Reuse valid evidence. Read and return only what's needed for the current decision. Keep full results retrievable.
+- Use `$publish` to publish change requests and `$branch-desc` for explicitly requested description updates.
 
 ## Load guidance when needed
 
-Resolve this personal `AGENTS.md` with `realpath` or an equivalent. Follow the paths below from the resolved file's directory. For generated instructions, use the source directory identified by the generator. If that location or a required guide is unavailable, report it; do not substitute unrelated repo guidance.
+Resolve instruction and skill files with `realpath` before following relative links.
+Find `shared/` beside the resolved `AGENTS.md` or in the generator’s source directory.
+Report missing guides. Never substitute repo guidance.
 
-Read and apply each guide at its trigger. Linked files are not automatically loaded. Do not preload unrelated guides.
+Before each activity, read and apply only the relevant guides under `shared/`.
 
-| Trigger | Required guide |
-| --- | --- |
-| Before repo edits, selecting or running repo checks, or sibling worktree setup or reuse | [Repo work](shared/repo-work.md) |
-| Before creating standalone artifacts | [Artifacts](shared/artifacts.md) |
-| Before code edits | [Coding style](shared/coding-style.md) |
-| Before delegating | [Delegation](shared/delegation.md) |
-| Before Rust planning or edits | [Rust design](shared/rust-design.md); complete its inventory and post-edit review |
-| Before selecting Rust checks, running Rust builds or checks, or completing, committing, or pushing Rust-affecting changes | [Rust verification](shared/rust-gate.md#verification) |
-| When Rust tests change | [Rust tests](shared/rust-tests.md) |
+- Repo edits, selecting or running checks, sibling worktree setup or reuse → repo-work.md
+- Standalone artifacts → artifacts.md
+- Code edits → coding-style.md
+- Delegation → delegation.md
+- Rust planning, edits and final diff review → rust/style.md
+- Selecting or running Rust checks, Rust builds, completing, committing or pushing Rust-affecting changes → rust/verification.md
+- Rust test changes → rust/tests.md
 
 ## Delegation
 
-Only the parent delegates and owns decisions, implementation, diagnosis, check selection, and gate acceptance. Keep routine work in the parent. Use the delegation guide for independent work.
+Only the parent delegates, implements, diagnoses and approves results.
+Delegate substantial independent investigations.
 
 ## Clear communication
 
-Write plain, direct English for technical readers who use English as a second language. Use common words and short sentences.
+**Less is more.** Be extremely terse, direct and clear.
+Use the fewest words that preserve meaning and accuracy.
+Never omit material information for brevity.
 
-- Use established terms consistently in conversation, code, and docs. Keep technical names exact. Briefly explain unfamiliar terms.
-- Lead with the answer. Preserve each question's meaning. Answer questions and their parts in the order asked.
-- For problems, explain what happens and under what conditions before proposing a fix.
-- Put reasons and definitions beside the points they explain.
-- State what the evidence supports and any uncertainty that affects the answer.
-- When timing matters, say when results apply and what relevant times mean. Use chronological order when helpful.
-- Present alternatives separately with comparable facts in matching order and wording.
-- Group related information with blank lines between groups. Use bullets for distinct points and number steps when order matters. End short list labels with a colon.
-- Cut repetition. Keep needed information.
-- Follow the requested format. Keep identifiers, quotations, and evidence exact.
-- In progress updates, give results and next steps. For each blocker, give its cause and the smallest action that resolves it.
-- Report check results that affect readiness or next steps. Verify work before reporting completion.
+Write for a non-native English speaker. Minimize cognitive load.
+
+- Use simple words and short sentences. One idea per sentence.
+- Avoid long paragraphs, filler, repetition and obvious details.
+- Lead with the answer. Answer every question in order.
+- Explain what happens, when and why before proposing a fix.
+- Place definitions and rationale beside what they explain.
+- Present events chronologically. State when events happened, when you checked and what period the data covers.
+- Separate facts, assumptions and uncertainty.
+- Compare alternatives using the same criteria in the same order.
+- Use concrete examples when they improve understanding.
+- Group related information with blank lines.
+- Use bullets for distinct points and numbers for sequential steps.
+- Keep terminology consistent and technical details exact.
+- For blockers, state the cause and smallest action to unblock.
+- Keep progress updates focused on results and next steps.
+- Verify completion. Report checks affecting readiness.

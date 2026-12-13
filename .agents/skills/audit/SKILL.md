@@ -1,47 +1,24 @@
 ---
 name: audit
-description: Read-only audit of local changes with stable A# findings. Use for `$audit` or requests to audit changes or verify prior audit findings.
+description: Thorough read-only audit or re-audit of local changes with stable A# findings.
 ---
 
-# Audit
-
-Audit is read-only. Do not apply findings.
-
-## Scope
-
-Review the full current change within the requested scope. `Again` carries forward the previous scope and depth for the same target. Honor explicit scope and depth changes. If the prior audit is unavailable, review the current requested scope and report the gap. Record the reviewed baseline in session, including in-scope untracked or generated state.
-
-After fixes, revalidate prior findings within scope and look for missed issues and regressions across the current change, including affected callers, tests, and parallel paths. Reuse evidence only while its inputs and environment remain unchanged.
-
-## Method
-
-1. Resolve the target diff or named change. Read guidance and relevant diff hunks. Read callers, tests, config, and contracts when the diff can affect them.
-2. Map intended and preserved behavior. Trace changed paths and relevant success, error, fallback, retry, cancellation, and compatibility paths.
-3. Select lenses from the diff's semantic impact. Use `logic` for behavior or policy, `rust` for Rust source or build changes, `test` for tests or stable test contracts, `perf` for hot paths or resource changes, `arch` for API, dependency, storage, or boundary changes, and `docs` for guidance or documentation. Keep small or overlapping traces in the parent. Delegate substantial independent evidence collection in bounded read-only packages, grouping lenses that need the same evidence. Give each worker only the relevant diff, files, and context.
-4. Check only the applicable risk areas, including correctness, security, data loss, concurrency, performance, architecture, tests, and docs.
-5. Confirm or disprove each candidate with a location, realistic scenario, and code evidence. Run focused read-only checks when useful.
-6. For a non-trivial diff, or when a finding suggests another risk, make a short second pass for a different applicable failure class.
-
-Use standard depth unless `deep` is requested or carried forward. For `deep`, trace each applicable lens further and use the same reporting criteria.
-
-## Recommendations
-
-Report every confirmed finding. Weigh the trigger in supported use, the consequence, and the smallest safe repair's complexity, maintenance, and regression risks. Consider existing recovery and accepted trade-offs. Rare failures can warrant action when the consequence is serious.
-
-- `[Fix]` when the benefit justifies a concrete repair within scope.
-- `[Skip]` when keeping the behavior is preferable to repairing it.
-- `[Decide]` for a user choice about desired behavior, guarantees, or scope.
+1. Resolve scope and record the current baseline, including relevant untracked and generated files. For `again`, reuse the same target’s prior scope unless overridden. Flag missing history.
+2. On every audit start one new read-only `reviewer`. Give it the full in-scope change, requirements and baseline without prior findings or conclusions.
+3. Independently audit as parent. Read repo guidance and trace intended and preserved behavior.
+   - Follow callers, parallel paths, configuration and contracts through success, errors, fallback, retries, cancellation and compatibility.
+   - Check applicable logic, policy, Rust source and builds, security, data loss, concurrency, performance, architecture, APIs, dependencies, storage, tests and docs.
+   - On re-audit verify fixes, trace regressions and challenge earlier assumptions across the original change. Reuse valid evidence.
+4. Compare both investigations on the same baseline. Validate and deduplicate candidates using reachable scenarios, locations and evidence. Run focused read-only checks when useful. If independent coverage is missing, report findings and mark the audit incomplete.
 
 ## Output
 
-Start with `Scope: <audited target>`. Use `A1 [Fix] path:line` headings. Add priority only to help order repairs. Use short `Label: text` fields. Include `Issue` and `Impact`, plus `Trigger` when needed.
+Use [findings](../../shared/findings.md). Start with `Scope: <target and revision>`. Report every confirmed defect. Keep surviving A# IDs and allocate above the highest prior ID.
 
-If missing evidence prevents confirming a defect in supported use, report the concrete risk only under `Unresolved risks` with the evidence needed. Give confirmed defects an ID and note unknown exposure in `Impact`.
+Weigh supported triggers, consequences, existing recovery and accepted trade-offs against repair complexity, maintenance and regression risk. Classify independently of priority:
 
-On re-audit, map prior findings to IDs before writing. Keep surviving IDs. Start new IDs above the highest known prior ID. If A2 survives and A4 was fixed, keep A2 and start at A5.
+- Fix — benefit justifies an in-scope repair.
+- Skip — explain in Trade-off why keeping current behavior is preferable.
+- Decide — ask the user in Decision and state the material trade-off.
 
-- `[Fix]` adds `Preserve`, `Fix`, and `Verify` (check and expected result). Add `Why` when the trade-off needs explanation.
-- `[Skip]` adds `Why`.
-- `[Decide]` adds `Decision` asking which outcome the user wants and stating the key trade-off.
-
-End each report with one `Next:` footer. Include `$fix <id>` or `$fix all` for any `[Fix]`, plus open decisions and evidence gaps. With no follow-ups, use `Next: done`. With no findings or risks, output only scope, `All good.`, and `Next: done`.
+Note uncertain exposure in Impact. Put unconfirmed risks under Unresolved risks with Unknown and no A#.

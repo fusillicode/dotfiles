@@ -1,4 +1,4 @@
 interface:
   display_name: "Fix Audit Findings"
-  short_description: "Repair current audit findings one at a time."
+  short_description: "Repair and verify selected audit findings."
   default_prompt: "$fix all"

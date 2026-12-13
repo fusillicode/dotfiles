@@ -1,20 +1,26 @@
 ---
 name: archviz
-description: Turn system flows and architecture options into standalone HTML sequence diagrams with optional side-by-side payload diffs.
+description: Create standalone HTML sequence diagrams with expandable payloads and optional comparisons.
 ---
 
-# Archviz
+Verify material claims. Label uncertainty and examples.
 
-Use conversation facts. Check cited sources for material gaps. Label uncertainty and illustrative payloads.
+1. Read [sequence](references/sequence.md) and, for comparisons, [diffs](references/diffs.md). Read only needed [sample](references/sequence.fragment.html) lines (controls 4–14, payload 21–58, variants 64–89).
+2. Generate escaped `title` and inner `main` only. Match `h1` to title (ticket if known, subject and focus). Link multiple scenarios.
+3. For new files only, set `t` to the resolved [template](assets/template.html) path. Pipe this block to `agg arty` without reading CSS or scripts into context:
 
-Base new pages on the [HTML template](assets/visualization.html) and save them with `agg arty`. Keep its CSS and script. Use the current template's classes and markup for diagrams, JSON payloads, comparisons, and controls. Replace the sample content. Include history only when needed.
+```sh
+{
+  sed '/^  <title>/,$d' "$t"
+  printf '  <title>%s</title>\n' "$title"
+  sed -n '/^  <style>$/,/^  <main>$/p' "$t"
+  cat <<'HTML'
+<!-- Replace with main content -->
+HTML
+  sed -n '/^  <\/main>$/,$p' "$t"
+}
+```
 
-Use identical `<title>` and `<h1>` text. Include the ticket when available, then a brief subject, ` - `, and the visualization focus. Add useful context as a numbered list. For multiple scenarios, add a Scenarios heading and bulleted links to diagram headings.
-
-Use fragment links for same-page navigation. Add `target="_blank" rel="noopener"` to links to other pages.
-
-Read the [sequence reference](references/sequence.md) for message and lane markup. Preserve JSON line breaks and escape HTML text.
-
-Use the template's Controls markup for disclosures or options. Include bulk disclosure buttons when applicable. Label each option `a. slug`, with an optional `: brief description`. Start new options unchecked and preserve rerun defaults unless asked otherwise. Read the [diff reference](references/diffs.md) for comparisons.
-
-Rerun in place unless asked otherwise. For scoped reruns, edit only affected content and required template behavior. Check diagrams and controls with targeted reads. Parse displayed JSON locally and report errors without dumping payloads. Link the file and note material gaps.
+- Escape source text. Preserve JSON line breaks. Use fragment links internally and `target="_blank" rel="noopener"` externally.
+- On reruns, edit the existing file directly by default. Preserve unrelated content and option defaults.
+- Check diagrams and controls. Parse JSON locally after excluding `<del>` elements. Link the file and report gaps or errors without dumping payloads.

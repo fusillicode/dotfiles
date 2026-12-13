@@ -1,10 +1,20 @@
 # Coding style
 
-Use the clearest correct form for an unfamiliar reader.
+Choose the clearest correct form for an unfamiliar reader.
 
-- **Names.** Use established repository terms for domain concepts. Name intermediate values when they clarify domain data, validation, ownership, or effects.
-- **Function names.** Use specific verbs for operations. Nouns suit simple accessors and value fixtures. Follow existing repo patterns for constructor and conversion names.
-- **Functions.** Give each function one purpose. Separate logical steps with blank lines.
-- **Control flow.** Keep the main path easy to follow. Use simple chains for straightforward operations. Write multi-step transformations, validation, and effects as distinct steps. Name non-obvious conditions.
-- **Comments.** Explain intent, constraints, and trade-offs the code cannot express clearly.
-- **Tests.** Use Arrange, Act, Assert with blank lines between sections. Keep the operation distinct from assertions when practical. Keep setup and intermediate values purposeful. Reserve section comments for complex tests.
+## Naming
+
+- Use the shortest name that fully communicates intent. Every word must add meaning.
+- Use established domain terms consistently and precise verbs for operations.
+- Avoid vague names, obscure abbreviations and context already clear from the receiver or scope.
+
+## Structure
+
+- Give functions one purpose. Keep cohesive logic together. Extract for clarity or reuse. Avoid trivial forwarding wrappers.
+- Prefer direct expressions and concise chains. Name intermediate values or conditions only when they clarify intent.
+- Separate validation, complex transformations and side effects into distinct steps with blank lines.
+- Comments and internal docs explain non-obvious intent, constraints, invariants or trade-offs. Never restate code.
+
+## Tests
+
+Use Arrange, Act, Assert even for simple tests. Separate phases with blank lines. Keep the operation under test outside assertions.

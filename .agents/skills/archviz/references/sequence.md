@@ -1,8 +1,17 @@
-# UML sequence diagrams
+# Sequence markup
 
-- Order `.participant` elements by lane and `.exchange` elements by time. Set `--actors` to the participant count.
-- Use `.message` for asynchronous messages, `.call` for synchronous calls, and `.reply` for replies. Add `.reverse` for right-to-left messages.
-- Set `--columns` and `--span` to cover both participants. Set `--start` to the leftmost payload lane. For self-messages, add `.self` to the exchange and use the sender's lane with `--span: 1`.
-- Show execution bars only for known intervals. Give each `alt`, `opt`, or `loop` frame its own guard. Keep frame wrappers separate from the lane grid. Label uncertain message semantics.
+```html
+<div class="sequence" style="--actors: 2">
+  <div class="participants"><b class="participant">Client</b><b class="participant">API</b></div>
+  <div class="timeline">
+    <div class="exchange" style="--columns: 1 / 3; --span: 2">
+      <div class="message call"><span class="message-label">Submit</span><span class="arrow" aria-hidden="true"></span></div>
+    </div>
+  </div>
+</div>
+```
 
-[OMG UML 2.5.1, chapter 17](https://www.omg.org/spec/UML/2.5.1/PDF)
+- Set actor count. Order exchanges by time. Span both endpoints. Self-calls use `.exchange.self` spanning one lane.
+- Use `.message` for async, `.call` for sync, `.reply` for responses. Add `.reverse` for leftward arrows.
+- For payloads use disclosure controls and `details.message`. Set `--start` to the leftmost payload lane.
+- Label uncertain semantics. Show execution bars only for known intervals. Guard each alt, opt or loop outside the lane grid.

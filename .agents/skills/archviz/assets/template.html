@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Order delivery - Payload comparison</title>
+  <title></title>
   <style>
     :root { color-scheme: dark; background: #000; color: #fff; }
     html { scrollbar-gutter: stable; }
@@ -164,97 +164,6 @@
 </head>
 <body>
   <main>
-    <header class="diagram-header">
-      <h1>Order delivery - Payload comparison</h1>
-    </header>
-    <button type="button" class="controls-trigger" popovertarget="diagram-controls">Controls</button>
-    <div id="diagram-controls" class="diagram-controls" popover="auto" role="group" aria-label="Diagram controls">
-      <div class="disclosure-controls">
-        <button type="button" data-disclose="open">Expand all</button>
-        <button type="button" data-disclose="close">Collapse all</button>
-      </div>
-      <div class="options" role="group" aria-label="Options">
-        <label><input type="checkbox" data-option="queued"> a. queued: Queues delivery after submission.</label>
-        <label><input type="checkbox" data-option="priority"> b. priority</label>
-      </div>
-    </div>
-    <ol>
-      <li>Current uses synchronous delivery.</li>
-    </ol>
-    <div class="sequence" style="--actors: 2" role="group" aria-label="Order delivery sequence">
-      <div class="participants"><b class="participant">Client</b><b class="participant">Gateway</b></div>
-      <div class="timeline">
-        <div class="exchange" style="--columns: 1 / 3; --span: 2; --start: 1">
-          <details class="message call">
-            <summary aria-label="Client calls Gateway to submit order">
-              <span class="message-caption">
-                <span class="message-label">Submit order</span><span class="arrow" aria-hidden="true"></span>
-              </span>
-            </summary>
-            <div class="payload-row">
-              <div class="payload-comparison" tabindex="0" role="group" aria-label="Submit order payloads">
-                <div class="payload-current">
-                  <div>Current</div>
-                  <pre class="json-payload"><code>{
-  "id": 42,
-  "mode": "sync",
-  "legacy": true
-}</code></pre>
-                </div>
-                <div class="option-panel" data-options="queued" hidden>
-                  <div>a. queued</div>
-                  <pre class="json-payload"><code>{
-  "id": 42,
-  "mode": <span class="diff-changed">"async"</span>,
-  <del class="diff-removed">"legacy": true</del>
-}</code></pre>
-                </div>
-                <div class="option-panel" data-options="priority" hidden>
-                  <div>b. priority</div>
-                  <pre class="json-payload"><code>{
-  "id": 42,
-  "mode": "sync",
-  "legacy": true,
-  <span class="diff-added">"priority": 2</span>
-}</code></pre>
-                </div>
-              </div>
-            </div>
-          </details>
-        </div>
-        <div class="exchange" style="--columns: 1 / 3; --span: 2">
-          <div class="message reply reverse" role="img" aria-label="Gateway replies to Client with an order receipt">
-            <span class="message-label">Return order receipt</span><span class="arrow" aria-hidden="true"></span>
-          </div>
-        </div>
-        <div class="exchange" data-options="queued" hidden style="--columns: 1 / 3; --span: 2">
-          <div class="option-guard">[a. queued]</div>
-          <div class="message reply reverse diff-removed" role="img" aria-label="Queued option omits the order receipt">
-            <span class="message-label">Return order receipt</span><span class="arrow" aria-hidden="true"></span>
-          </div>
-        </div>
-        <div class="exchange self" data-options="queued" hidden style="--columns: 2 / 3; --span: 1; --start: 2">
-          <div class="option-guard">[a. queued]</div>
-          <details class="message call diff-added">
-            <summary aria-label="Gateway calls itself to process the queued order">
-              <span class="message-caption">
-                <span class="message-label">Process queued order</span><span class="arrow" aria-hidden="true"></span>
-              </span>
-            </summary>
-            <div class="payload-row">
-              <div class="payload-comparison" tabindex="0" role="group" aria-label="Queued order payload">
-                <div class="option-panel" data-options="queued" hidden>
-                  <div>a. queued</div>
-                  <pre class="json-payload"><code class="diff-added">{
-  "id": 42
-}</code></pre>
-                </div>
-              </div>
-            </div>
-          </details>
-        </div>
-      </div>
-    </div>
   </main>
   <script>
     const options = Array.from(document.querySelectorAll("[data-option]"));

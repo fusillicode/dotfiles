@@ -3,25 +3,27 @@ name: publish
 description: Publish the current branch and create or update its change request.
 ---
 
-# Publish
+Explicit `$publish` authorizes one commit if needed, a push and the MR operations below. Include all staged, unstaged and untracked changes unless explicitly scoped.
 
-Resolve this file with `realpath` or an equivalent. Follow relative references from the resolved file's directory.
+## Branch
 
-## Pre-update check
+1. Inspect repo guidance, changes and commits. Confirm current branch, origin, destination ref and target. Look up the MR before pushing only if needed to determine the target.
+   - Stop on ambiguity, detached HEAD, protected source or source equal to target.
+   - Record the remote branch SHA or confirmed absence. If present, require it to be an ancestor of HEAD unless the personal rebase exception applies.
+2. Follow [repo work](../../shared/repo-work.md) and applicable language gates. Block publication on failed or unverified required checks.
+   - For scoped publication, verify HEAD plus only the selected changes in isolation. If they depend on excluded work, stop without expanding scope.
+3. Stage only in-scope changes and required formatter output. Preserve excluded work, including staged hunks. Follow [commit rules](../../shared/commit-msg.md).
+   - Default to a new commit. Never create an empty commit.
+   - Amend only on explicit request. Keep the message unless inaccurate, noncompliant or replacement requested.
+4. Recheck the remote ref before pushing. Stop on change.
+   - Normally use `git push --no-follow-tags --recurse-submodules=no --set-upstream origin HEAD:refs/heads/<branch>`.
+   - For the rebase exception or an explicitly requested amend of the recorded published tip, use `git push --no-follow-tags --recurse-submodules=no --force-with-lease=refs/heads/<branch>:<recorded-oid> origin HEAD:refs/heads/<branch>`.
 
-Before updating an existing change request, re-fetch it by exact ID. Compare open state, source SHA, target ref and SHA, and fields being changed with the drafting snapshot. For a retarget, also recheck the intended target SHA. If anything changed, repeat the applicable checks and rebuild the draft, or stop before writing.
+## Change request
 
-## Workflow
+After pushing, resolve the open MR by exact source repository and branch. Stop on ambiguity or source SHA mismatch. Base titles and [descriptions](../../shared/change-desc.md) on published changes.
 
-Publish the requested change and required formatter output. Preserve unrelated non-format work. Change request creation always uses draft state and self-assignment; updates preserve draft state and assignees.
+- None — create a draft targeting the requested branch or repo default. Assign yourself.
+- Existing — update by exact ID only if the title or description is stale or materially incomplete. Send only affected fields. Preserve target, draft status and assignees.
 
-1. Resolve repository, worktree/index and dirty hunks, local `HEAD`, source branch, remote/source ref and OID, host, requested/default target, and protected status. Stop before verification, staging, or commit when source state is ambiguous, detached, protected, equals target, or remote is not an ancestor of `HEAD`; report local-only and remote-only commits. Never create or switch branches without explicit name and authority.
-2. Resolve exactly one open change request for the exact project/source branch, if any, including repository-scoped identifier, title, description, source SHA, and target; stop on ambiguity. If no open change request exists, resolve the exact authenticated hosting-service username using the host's authenticated current-user operation before verification, staging, commit, or push; stop if the lookup fails. Do not resolve the username when updating an existing change request. Finalize target from user, existing change request, then default. Stop for an unapproved retarget; when authorized, record its original and intended targets.
-3. Inspect repository guidance, target diff, untracked files, and commits while preserving unrelated non-format dirty work. Explicit `$publish` authorizes one scoped commit for the requested change and required formatter output if needed, normal push, current-branch change request create/update, creation-time self-assignment, and a requirement-grounded title/description. An explicit amend authorization also authorizes one exact-lease rewrite of the recorded published tip; ask before every other mutation.
-4. Before formatting, verify changed code and directly affected dependents with focused checks. Publication requires valid passing results for all applicable focused checks on the final affected inputs. Accept a successful rerun of the exact check under the applicable verification gate. Any unresolved failure that affects the change blocks publication. If no focused check exists, let CI own broader validation. Format afterward per AGENTS.md. Formatter-only changes need no rerun. Repository-wide checks remain CI-owned.
-   Use [Repo work](../../shared/repo-work.md) for check execution and result reuse.
-5. Read `../../shared/commit-msg.md`, stage the requested changes and formatter output while preserving unrelated non-format hunks, and validate the message. For an authorized amend, distinguish the published tip from an absent or ancestor unpublished tip; use `--no-edit` only for a valid existing message, otherwise a validated replacement. Without amend authority, create a new commit when needed. After an unpublished amend with a remote ref, require its OID to remain an ancestor of new `HEAD`. Never create an empty commit.
-6. Immediately before push, re-read the exact source ref and stop if existence changed or an amended existing ref differs from recorded OID. Build `<head-refspec>` as one shell-escaped `HEAD:refs/heads/<source-branch>` argument. Normal updates, absent refs, and unpublished-tip amends use `git push --set-upstream origin <head-refspec>`. Only a published-tip amend uses `git push <lease> origin <head-refspec>`, with `--force-with-lease=refs/heads/<source-branch>:<recorded-oid>`. Pass refspec and lease separately; never use plain or implicit force or another destination.
-7. After push, resolve the exact open change request. Require its target and source SHA to match, except an authorized retarget must retain its recorded original target until writing. Update an exact newly appeared change request rather than creating a duplicate; stop if a known change request disappears or changes identity, target, or source. Snapshot repository-scoped identifier, open state, source SHA, target ref and SHA, title, description, assignees, and draft state.
-8. Read `../../shared/change-desc.md`; the description must satisfy it. Validate the title separately. For creation, use the exact authenticated username resolved in step 2, then supply exact repository, source, target, title, description, draft state, and that username as assignee. For update, apply the pre-update check before writing and omit draft and assignee mutation fields or flags; preserve the snapshot's draft state and assignee list exactly. Never pass source on update, and pass the target branch only for the separately authorized retarget. The workflow authorizes this write.
-9. Re-fetch the change request and confirm the saved description matches the draft. On creation, require draft state and the authenticated user as assignee. On update, require draft state and assignees to equal the pre-write snapshot. Report change request URL, actual draft/ready state, assignee, target, commit, and pushed ref.
+Verify the saved result and source SHA. Report URL, state, assignees, target, commit and pushed ref.
