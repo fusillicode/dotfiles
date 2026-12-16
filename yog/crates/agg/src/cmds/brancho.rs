@@ -90,7 +90,7 @@ pub fn run(opts: &Opts, stdout: &mut impl Write) -> rootcause::Result<()> {
     Ok(())
 }
 
-#[derive(Debug, Eq, PartialEq, strum::Display, strum::EnumString, strum::VariantNames)]
+#[derive(Debug, strum::Display, strum::EnumString, Eq, PartialEq, strum::VariantNames)]
 #[strum(serialize_all = "lowercase")]
 enum BranchType {
     Build,
