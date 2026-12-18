@@ -117,8 +117,14 @@ impl TryFrom<Arguments> for Destination {
             return Ok(Self::ExplicitPath(explicit_path));
         }
 
+        let output_dir = args.opt_value_from_os_str("--dir", parse_nonempty_path)?;
+        let use_default = output_dir.is_none();
         let generated_dest = GeneratedDestination {
-            output_dir: args.value_from_os_str("--dir", parse_nonempty_path)?,
+            output_dir: match output_dir {
+                Some(path) => path,
+                None => default_artifact_dir()?,
+            },
+            repository: repository_name()?,
             artifact_kind: args.value_from_fn("--kind", FilenamePart::parse)?,
             slug: args.value_from_fn("--slug", FilenamePart::parse)?,
             ext: args.value_from_fn("--ext", FilenamePart::parse)?,
@@ -127,6 +133,9 @@ impl TryFrom<Arguments> for Destination {
         if !args.finish().is_empty() {
             return Err(report!("unexpected agg arty argument"));
         }
+        if use_default {
+            std::fs::create_dir_all(&generated_dest.output_dir).context("cannot create default artifact directory")?;
+        }
         Ok(Self::Generated(generated_dest))
     }
 }
@@ -134,6 +143,7 @@ impl TryFrom<Arguments> for Destination {
 #[derive(Debug, Eq, PartialEq)]
 struct GeneratedDestination {
     output_dir: PathBuf,
+    repository: Option<String>,
     artifact_kind: FilenamePart,
     slug: FilenamePart,
     ext: FilenamePart,
@@ -142,11 +152,18 @@ struct GeneratedDestination {
 
 impl GeneratedDestination {
     fn persist(&self, mut temp_file: NamedTempFile, timestamp: &str) -> rootcause::Result<PathBuf> {
-        let ticket_prefix = self
+        let repository = self
+            .repository
+            .as_ref()
+            .map_or_else(String::new, |name| format!("{name}_"));
+        let ticket = self
             .ticket_key
             .as_ref()
-            .map_or_else(String::new, |ticket_key| format!("{}_", ticket_key.0));
-        let filename_stem = format!("{ticket_prefix}{timestamp}_{}_{}", self.artifact_kind.0, self.slug.0);
+            .map_or_else(String::new, |key| format!("_{}", key.0));
+        let filename_stem = format!(
+            "{repository}{timestamp}{ticket}_{}_{}",
+            self.artifact_kind.0, self.slug.0
+        );
         let unsuffixed_filename = format!("{filename_stem}.{}", self.ext.0);
 
         // Keep suffixes three digits wide so they sort numerically as text.
@@ -189,6 +206,32 @@ impl FilenamePart {
     }
 }
 
+fn default_artifact_dir() -> rootcause::Result<PathBuf> {
+    let home = crate::home_dir()?;
+    if !home.is_absolute() {
+        return Err(report!("HOME must be absolute for the default artifact directory"));
+    }
+    Ok(home.join("ai-artifacts"))
+}
+
+fn repository_name() -> rootcause::Result<Option<String>> {
+    let repo = match git2::Repository::discover(".") {
+        Ok(repo) => repo,
+        Err(error) if error.code() == git2::ErrorCode::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let common = repo.commondir();
+    let root = if common.ends_with(".git") {
+        common.parent().unwrap_or(common)
+    } else {
+        common
+    };
+    Ok(root
+        .file_name()
+        .map(|name| name.to_string_lossy().trim_start_matches('.').to_owned())
+        .filter(|name| !name.is_empty()))
+}
+
 fn parse_nonempty_path(value: &OsStr) -> Result<PathBuf, &'static str> {
     if value.is_empty() {
         return Err("expected a nonempty path");
@@ -212,12 +255,13 @@ mod tests {
         let dir = tempfile::tempdir().expect("artifact directory");
         let generated_dest = GeneratedDestination {
             output_dir: dir.path().to_owned(),
+            repository: Some("sample".into()),
             artifact_kind: FilenamePart::parse("diag").expect("valid kind"),
             slug: FilenamePart::parse("publish").expect("valid slug"),
             ext: FilenamePart::parse("md").expect("valid extension"),
             ticket_key: Some(FilenamePart::parse("PRJ-42").expect("valid ticket")),
         };
-        let stem = "PRJ-42_20261128-1330_diag_publish";
+        let stem = "sample_20261128-1330_PRJ-42_diag_publish";
         let expected = [
             "", "_002", "_003", "_004", "_005", "_006", "_007", "_008", "_009", "_010",
         ]
