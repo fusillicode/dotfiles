@@ -6,7 +6,7 @@ description: Read-only change-request review with stable R# findings. Use only f
 # Review
 
 1. Resolve URL, source and target refs and SHAs, merge base and all discussions. Delegate all discussions to `mr_collector` when supported. Keep judgments in the parent.
-2. Read Git objects or use a clean, available checkout of the reviewed repo at the source SHA. If needed follow [repo work](../../shared/repo-work.md) for a sibling at that SHA.
+2. Read Git objects or use a clean, available checkout of the reviewed repo at the source SHA. If needed follow [repo work](../../shared/repo-work.md) for a linked worktree at that SHA.
 3. Read repo guidance and trace the diff through affected artifacts, callers, variants, state, boundaries, configuration, contracts and tests.
    - Follow success, error, fallback, retry, cancellation and compatibility paths.
    - Check correctness, security, data loss, regressions, concurrency, failure handling, performance, architecture, tests and docs. Prioritize executable behavior.

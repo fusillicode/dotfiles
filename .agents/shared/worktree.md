@@ -1,7 +1,7 @@
-# Sibling worktrees
+# Linked worktrees
 
 1. Run Git from the intended checkout. Resolve the base SHA from the request, then the skill, then repo mainline. Clarify conflicts or dependencies on uncommitted work.
-2. Honor explicit destinations. Otherwise place siblings beside the current checkout using the repository name and replacing branch slashes with hyphens.
+2. Honor explicit destinations. Otherwise use `~/data/worktrees/`. For `<repo>`, strip leading dots from the main checkout name. Replace branch slashes with hyphens.
    - Development: `<repo>-<branch>`. Follow branch naming rules.
    - Review: `<repo>-review-<source-branch>`. Substitute the short SHA for an unknown branch.
 3. Reuse matching worktrees. On default path conflicts append the short SHA. Never overwrite occupied paths.

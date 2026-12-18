@@ -3,7 +3,7 @@
 ## Scope
 
 - Use the requested checkout or starting worktree. Preserve existing checkout, index and branch targets.
-- Follow [sibling worktrees](sibling-worktree.md) when requested or isolation is needed to preserve work or inspect another revision.
+- Follow [linked worktrees](worktree.md) when requested or isolation is needed to preserve work or inspect another revision.
 - Verify repo, path, status and branch. Read applicable instructions, task runner and toolchain guidance. Work in the verified checkout.
 
 ## Verification

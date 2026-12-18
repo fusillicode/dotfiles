@@ -19,7 +19,7 @@ Report missing guides. Never substitute repo guidance.
 
 Before each activity, read and apply only the relevant guides under `shared/`.
 
-- Repo edits, selecting or running checks, sibling worktree setup or reuse → repo-work.md
+- Repo edits, selecting or running checks, linked worktree setup or reuse → repo-work.md
 - Standalone artifacts → artifacts.md
 - Code edits → coding-style.md
 - Delegation → delegation.md
