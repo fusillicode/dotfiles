@@ -67,14 +67,17 @@ impl<'source> SourceEditor<'source> {
         if self.source.get(range.clone()).is_none() {
             return Err(report!("invalid source edit range"));
         }
+
         let prefix = self
             .source
             .get(..range.start)
             .ok_or_else(|| report!("invalid source edit range"))?;
+
         let suffix = self
             .source
             .get(range.end..)
             .ok_or_else(|| report!("invalid source edit range"))?;
+
         let line_start = prefix.rfind('\n').map_or(0, |offset| offset.saturating_add(1));
         let trailing = suffix.split(['\r', '\n']).next().unwrap_or_default();
         let leading = prefix.get(line_start..).unwrap_or_default();
@@ -85,6 +88,7 @@ impl<'source> SourceEditor<'source> {
         } else {
             range
         };
+
         self.replace(range, String::new())
     }
 
@@ -99,12 +103,14 @@ impl<'source> SourceEditor<'source> {
             .find(|edit| edit.range == range && range.is_empty())
         {
             edit.replacement.push_str(&replacement);
+
             return Ok(());
         }
 
         if self.edits.iter().any(|edit| {
             let overlaps = edit.range.start < range.end && range.start < edit.range.end;
             let contained = range.start <= edit.range.start && edit.range.end <= range.end;
+
             overlaps && !contained
         }) {
             return Err(report!("overlapping source edits"));
@@ -112,7 +118,9 @@ impl<'source> SourceEditor<'source> {
 
         self.edits
             .retain(|edit| !(range.start <= edit.range.start && edit.range.end <= range.end));
+
         self.edits.push(Edit { range, replacement });
+
         self.edits
             .sort_by_key(|edit| (edit.range.start, !edit.range.is_empty()));
 
@@ -132,6 +140,7 @@ impl<'source> SourceEditor<'source> {
                 .source
                 .get(cursor..edit.range.start)
                 .ok_or_else(|| report!("invalid source edit boundary"))?;
+
             result.push_str(unchanged);
             result.push_str(&edit.replacement);
             cursor = edit.range.end;
@@ -141,6 +150,7 @@ impl<'source> SourceEditor<'source> {
             .source
             .get(cursor..range.end)
             .ok_or_else(|| report!("invalid source edit boundary"))?;
+
         result.push_str(remaining);
 
         Ok(result)
@@ -162,11 +172,13 @@ pub(in crate::cmds::rsl) fn item_ranges_with_attached_comments(
         .collect();
 
     let mut previous_end = None;
+
     ast_byte_ranges
         .iter()
         .enumerate()
         .map(|(index, range)| {
             let previous_item_end = previous_end;
+
             let next_item_start = ast_byte_ranges
                 .get(index.saturating_add(1))
                 .map_or(source.len(), |next| next.start);
@@ -178,16 +190,19 @@ pub(in crate::cmds::rsl) fn item_ranges_with_attached_comments(
                 .get(..start)
                 .and_then(|prefix| prefix.rfind('\n'))
                 .map_or(0, |offset| offset.saturating_add(1));
+
             let line_end = source
                 .get(end..)
                 .and_then(|suffix| suffix.find('\n'))
                 .map_or(source.len(), |offset| end.saturating_add(offset));
+
             // Keep the entire CRLF in the gap, including when an EOF item moves into the middle.
             let line_end = if source.get(..line_end).is_some_and(|prefix| prefix.ends_with('\r')) {
                 line_end.saturating_sub(1)
             } else {
                 line_end
             };
+
             let whole_lines = source.get(line_start..start).is_some_and(|text| text.trim().is_empty())
                 && source.get(end..line_end).is_some_and(|text| text.trim().is_empty());
 
@@ -210,16 +225,19 @@ pub(super) fn byte_offset(source: &str, position: LineColumn) -> usize {
         .take(position.line.saturating_sub(1))
         .map(str::len)
         .sum::<usize>();
+
     let line = source
         .get(line_start..)
         .unwrap_or_default()
         .split('\n')
         .next()
         .unwrap_or_default();
+
     let column = line
         .char_indices()
         .nth(position.column)
         .map_or(line.len(), |(offset, _)| offset);
+
     line_start.saturating_add(column)
 }
 
@@ -246,6 +264,7 @@ fn attached_start_offset(
     scope_start_offset: usize,
 ) -> usize {
     let boundary = previous_item_end.unwrap_or(scope_start_offset);
+
     let Some(gap) = source.get(boundary..ast_start_offset) else {
         return ast_start_offset;
     };
@@ -255,6 +274,7 @@ fn attached_start_offset(
         let Some(newline) = gap.find('\n') else {
             return ast_start_offset;
         };
+
         newline.saturating_add(1)
     } else {
         0
@@ -279,6 +299,7 @@ fn attached_start_offset(
             if newlines > 1 {
                 attached = None;
             }
+
             cursor = cursor.saturating_add(character.len_utf8());
             continue;
         }
@@ -291,6 +312,7 @@ fn attached_start_offset(
             } else {
                 attached.get_or_insert_with(|| boundary.saturating_add(cursor));
             }
+
             cursor = cursor.saturating_add(length);
         } else {
             // Scope attributes and shebangs are scope-owned, including same-line comments.
@@ -304,26 +326,32 @@ fn attached_start_offset(
     attached.unwrap_or(ast_start_offset)
 }
 
-fn attached_end_offset(source: &str, ast_end_offset: usize, next_item_start: usize) -> usize {
+pub(super) fn attached_end_offset(source: &str, ast_end_offset: usize, next_item_start: usize) -> usize {
     let gap = source.get(ast_end_offset..next_item_start).unwrap_or_default();
     let mut cursor = 0_usize;
 
     loop {
         let rest = gap.get(cursor..).unwrap_or_default();
+
         let comment = rest
             .trim_start_matches(|character: char| character.is_whitespace() && character != '\n' && character != '\r');
+
         let spaces = rest.len().saturating_sub(comment.len());
+
         let Some(length) = comment_length(comment) else {
             break;
         };
+
         cursor = cursor.saturating_add(spaces).saturating_add(length);
     }
+
     ast_end_offset.saturating_add(cursor)
 }
 
 fn comment_length(text: &str) -> Option<usize> {
     if text.starts_with("//") {
         let line = text.split('\n').next().unwrap_or_default();
+
         Some(line.strip_suffix('\r').unwrap_or(line).len())
     } else if text.starts_with("/*") {
         block_comment_end(text)
@@ -353,6 +381,7 @@ fn block_comment_end(comment: &str) -> Option<usize> {
             _ => {}
         }
     }
+
     None
 }
 

@@ -11,17 +11,21 @@ const REWRITTEN: &str = "use std::path::PathBuf;\nfn run(_: PathBuf) {}\n";
 fn repository_with_files(root: &Path, files: &[(&str, &str)]) -> rootcause::Result<Repository> {
     let repository = Repository::init(root)?;
     let mut index = repository.index()?;
+
     for (path, contents) in files {
         fs::write(root.join(path), contents)?;
         index.add_path(Path::new(path))?;
     }
+
     index.write()?;
     let tree_id = index.write_tree()?;
     let signature = Signature::now("RSL fixture", "rsl@example.invalid")?;
+
     {
         let tree = repository.find_tree(tree_id)?;
         repository.commit(Some("HEAD"), &signature, &signature, "fixture", &tree, &[])?;
     }
+
     Ok(repository)
 }
 
@@ -31,6 +35,7 @@ fn repository_with_files(root: &Path, files: &[(&str, &str)]) -> rootcause::Resu
 fn test_rsl_when_git_selects_all_uncommitted_files_and_preserves_the_index(#[case] options: &[&str]) {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
+
     let repository = repository_with_files(
         root,
         &[
@@ -46,6 +51,7 @@ fn test_rsl_when_git_selects_all_uncommitted_files_and_preserves_the_index(#[cas
         ],
     )
     .unwrap();
+
     fs::write(root.join("staged.rs"), ORIGINAL).unwrap();
     fs::write(root.join("partial.rs"), "fn staged() {}\n").unwrap();
     let mut index = repository.index().unwrap();
@@ -81,6 +87,7 @@ fn test_rsl_when_git_selects_all_uncommitted_files_and_preserves_the_index(#[cas
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout, Vec::<u8>::new());
     assert_eq!(output.stderr, Vec::<u8>::new());
+
     for file in [
         "modified.rs",
         "staged.rs",
@@ -92,10 +99,13 @@ fn test_rsl_when_git_selects_all_uncommitted_files_and_preserves_the_index(#[cas
     ] {
         assert_eq!(fs::read_to_string(root.join(file)).unwrap(), REWRITTEN, "{file}");
     }
+
     assert_eq!(fs::read_to_string(root.join("clean.rs")).unwrap(), ORIGINAL);
+
     for file in ["ignored.rs", "ignored-dir/input.rs", "other.txt"] {
         assert_eq!(fs::read_to_string(root.join(file)).unwrap(), "invalid Rust", "{file}");
     }
+
     assert!(!root.join("deleted.rs").exists());
     assert!(!root.join("renamed.rs").exists());
     assert!(!root.join("staged-rename.rs").exists());
@@ -113,11 +123,13 @@ fn test_rsl_when_git_report_preserves_files(#[case] options: &[&str], #[case] re
     let repository = Repository::init(directory.path()).unwrap();
     let path = directory.path().join("input.rs");
     fs::write(&path, ORIGINAL).unwrap();
+
     if staged {
         let mut index = repository.index().unwrap();
         index.add_path(Path::new("input.rs")).unwrap();
         index.write().unwrap();
     }
+
     let index_before = fs::read(repository.path().join("index")).ok();
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
@@ -129,12 +141,14 @@ fn test_rsl_when_git_report_preserves_files(#[case] options: &[&str], #[case] re
 
     assert!(output.status.success(), "{output:?}");
     assert_eq!(fs::read_to_string(path).unwrap(), ORIGINAL);
+
     if reports {
         let stdout = String::from_utf8(output.stdout).unwrap();
         assert!(stdout.contains("available [item-qualification]"), "{stdout}");
     } else {
         assert_eq!(output.stdout, Vec::<u8>::new());
     }
+
     assert_eq!(output.stderr, Vec::<u8>::new());
     assert_eq!(fs::read(repository.path().join("index")).ok(), index_before);
 }
@@ -145,6 +159,7 @@ fn test_rsl_when_git_report_preserves_files(#[case] options: &[&str], #[case] re
 fn test_rsl_when_git_has_no_matching_files_succeeds_silently(#[case] non_rust: bool) {
     let directory = tempfile::tempdir().unwrap();
     repository_with_files(directory.path(), &[("clean.rs", ORIGINAL)]).unwrap();
+
     if non_rust {
         fs::write(directory.path().join("notes.txt"), "notes").unwrap();
     }
@@ -176,6 +191,7 @@ fn test_rsl_when_git_is_a_literal_path_rewrites_only_explicit_files(
 ) {
     let directory = tempfile::tempdir().unwrap();
     Repository::init(directory.path()).unwrap();
+
     for file in ["git", "input.rs", "other.rs"] {
         fs::write(directory.path().join(file), ORIGINAL).unwrap();
     }
@@ -190,8 +206,10 @@ fn test_rsl_when_git_is_a_literal_path_rewrites_only_explicit_files(
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout, Vec::<u8>::new());
     assert_eq!(output.stderr, Vec::<u8>::new());
+
     for file in ["git", "input.rs", "other.rs"] {
         let expected = if rewritten.contains(&file) { REWRITTEN } else { ORIGINAL };
+
         assert_eq!(
             fs::read_to_string(directory.path().join(file)).unwrap(),
             expected,
@@ -223,6 +241,7 @@ fn test_rsl_when_git_flag_is_supplied_rejects_it_without_writing() {
 #[case::bare_repository(true)]
 fn test_rsl_when_git_has_no_worktree_reports_an_error(#[case] bare: bool) {
     let directory = tempfile::tempdir().unwrap();
+
     if bare {
         Repository::init_bare(directory.path()).unwrap();
     }
@@ -236,11 +255,13 @@ fn test_rsl_when_git_has_no_worktree_reports_an_error(#[case] bare: bool) {
     assert!(!output.status.success(), "{output:?}");
     assert_eq!(output.stdout, Vec::<u8>::new());
     let stderr = String::from_utf8(output.stderr).unwrap();
+
     let expected = if bare {
         "Git selection requires a working tree"
     } else {
         "could not discover Git repository"
     };
+
     assert!(stderr.contains(expected), "{stderr}");
 }
 
@@ -265,10 +286,12 @@ fn test_rsl_when_git_file_is_conflicted_preserves_it() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout, Vec::<u8>::new());
     assert_eq!(output.stderr, Vec::<u8>::new());
+
     assert_eq!(
         fs::read_to_string(directory.path().join("conflict.rs")).unwrap(),
         ORIGINAL
     );
+
     assert_eq!(fs::read(repository.path().join("index")).unwrap(), index_before);
 }
 
@@ -306,20 +329,26 @@ fn test_rsl_when_git_names_are_unusual_preserves_paths_and_skips_symlinks(#[case
     let root = directory.path();
     let repository = Repository::init(root).unwrap();
     let names = ["--git.rs", "space and\nnewline.rs", "città.rs"];
+
     for name in &names {
         fs::write(root.join(name), ORIGINAL).unwrap();
     }
+
     let external = tempfile::tempdir().unwrap();
     let target = external.path().join("target.rs");
     fs::write(&target, ORIGINAL).unwrap();
     symlink(&target, root.join("link.rs")).unwrap();
+
     if staged {
         let mut index = repository.index().unwrap();
+
         for name in names.iter().chain(std::iter::once(&"link.rs")) {
             index.add_path(Path::new(name)).unwrap();
         }
+
         index.write().unwrap();
     }
+
     let index_before = fs::read(repository.path().join("index")).ok();
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
@@ -331,11 +360,14 @@ fn test_rsl_when_git_names_are_unusual_preserves_paths_and_skips_symlinks(#[case
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout, Vec::<u8>::new());
     assert_eq!(output.stderr, Vec::<u8>::new());
+
     for name in names {
         assert_eq!(fs::read_to_string(root.join(name)).unwrap(), REWRITTEN);
     }
+
     assert_eq!(fs::read_to_string(target).unwrap(), ORIGINAL);
     assert_eq!(fs::read(repository.path().join("index")).ok(), index_before);
+
     assert!(
         fs::symlink_metadata(root.join("link.rs"))
             .unwrap()

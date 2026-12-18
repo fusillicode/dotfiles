@@ -5,6 +5,7 @@
 //! `Rule::analyze` returns the plan; the engine alone applies edits or collects findings.
 //! No rule-specific types or reason codes belong in the engine, analysis layer, or renderer.
 
+use blank_lines_rule::BlankLinesRule;
 use call_qualification_rule::CallQualificationRule;
 use import_aliasing_rule::ImportAliasingRule;
 use item_ordering_rule::ItemOrderingRule;
@@ -16,6 +17,7 @@ use rootcause::report;
 use crate::cmds::rsl::analysis::RulePlan;
 use crate::cmds::rsl::engine::FileContext;
 
+mod blank_lines_rule;
 mod call_qualification_rule;
 mod common;
 mod import_aliasing_rule;
@@ -30,6 +32,7 @@ static RULES: &[&dyn Rule] = &[
     &CallQualificationRule,
     &ItemQualificationRule,
     &ItemOrderingRule,
+    &BlankLinesRule,
 ];
 
 pub(super) trait Rule: Send + Sync {
@@ -57,6 +60,7 @@ impl TryFrom<Vec<String>> for SelectedRules {
         for id in &ids {
             if !RULES.iter().any(|rule| rule.id() == id) {
                 let available: Vec<_> = RULES.iter().map(|rule| rule.id()).collect();
+
                 return Err(report!("unknown rsl rule")
                     .attach(format!("rule={id}"))
                     .attach(format!("available_rules={}", available.join(", "))));

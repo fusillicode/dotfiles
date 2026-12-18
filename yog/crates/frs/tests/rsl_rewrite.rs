@@ -5,6 +5,7 @@ use std::process::Command;
 const INPUTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/snapshots");
 
 #[rstest::rstest]
+#[case::blank_lines("blank-lines")]
 #[case::item_ordering("item-ordering")]
 #[case::call_qualification("call-qualification")]
 #[case::item_qualification("item-qualification")]
@@ -58,6 +59,7 @@ fn test_rsl_when_rule_runs_rewrites_the_file_and_stays_stable(#[case] rule: &str
     assert!(output.status.success(), "{output:?}");
 
     let rewritten = fs::read_to_string(&path).unwrap();
+
     insta::with_settings!({ prepend_module_to_snapshot => false }, {
         insta::assert_snapshot!(name, &rewritten);
     });
@@ -69,6 +71,7 @@ fn test_rsl_when_rule_runs_rewrites_the_file_and_stays_stable(#[case] rule: &str
 }
 
 #[rstest::rstest]
+#[case::blank_lines("blank-lines")]
 #[case::item_ordering("item-ordering")]
 #[case::call_qualification("call-qualification")]
 #[case::item_qualification("item-qualification")]
@@ -94,8 +97,29 @@ fn test_rsl_when_reporting_each_rule_preserves_the_source(#[case] rule: &str) {
 }
 
 #[test]
+fn test_blank_lines_when_source_uses_crlf_preserves_line_endings() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("input.rs");
+    fs::write(&path, "fn run() -> i32 {\r\n    let x = 1;\r\n    x\r\n}\r\n").unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .args(["rsl", "--rules", "blank-lines"])
+        .arg(&path)
+        .output()
+        .unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+
+    assert_eq!(
+        fs::read_to_string(path).unwrap(),
+        "fn run() -> i32 {\r\n    let x = 1;\r\n\r\n    x\r\n}\r\n"
+    );
+}
+
+#[test]
 fn test_rsl_when_a_file_has_multiple_modules_only_anchors_agreed_paths() {
     let directory = tempfile::tempdir().unwrap();
+
     fs::write(
         directory.path().join("Cargo.toml"),
         r#"
@@ -109,16 +133,20 @@ fn test_rsl_when_a_file_has_multiple_modules_only_anchors_agreed_paths() {
         "#,
     )
     .unwrap();
+
     let root = directory.path().join("lib.rs");
+
     let root_source = r#"
             #[path = "shared.rs"]
             mod first;
             #[path = "shared.rs"]
             mod second;
         "#;
+
     fs::write(&root, root_source).unwrap();
 
     let path = directory.path().join("shared.rs");
+
     let original = r"
             use super::Root;
             use self::Child;
@@ -127,9 +155,11 @@ fn test_rsl_when_a_file_has_multiple_modules_only_anchors_agreed_paths() {
                 use super::Child;
             }
         ";
+
     fs::write(&path, original).unwrap();
 
     let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
+
     command
         .args(["rsl", "--verbose", "--rules", "path-anchoring"])
         .arg(&path);
@@ -142,6 +172,7 @@ fn test_rsl_when_a_file_has_multiple_modules_only_anchors_agreed_paths() {
     let findings = String::from_utf8(report.stdout).unwrap();
 
     assert_eq!(findings.matches("available [path-anchoring]").count(), 1);
+
     assert_eq!(
         findings.matches("path-anchoring/conflicting-module-contexts").count(),
         2
@@ -187,6 +218,7 @@ fn test_rsl_when_macros_or_shared_files_are_present_uses_visible_module_identity
     #[case] expected_call: &str,
 ) {
     let directory = tempfile::tempdir().unwrap();
+
     fs::write(
         directory.path().join("Cargo.toml"),
         r#"
@@ -200,10 +232,12 @@ fn test_rsl_when_macros_or_shared_files_are_present_uses_visible_module_identity
         "#,
     )
     .unwrap();
+
     fs::write(directory.path().join("lib.rs"), root_source).unwrap();
     fs::write(directory.path().join("child.rs"), "").unwrap();
 
     let path = directory.path().join("shared.rs");
+
     let original = r"
             mod child;
 
@@ -213,6 +247,7 @@ fn test_rsl_when_macros_or_shared_files_are_present_uses_visible_module_identity
                 crate::first::helper();
             }
         ";
+
     fs::write(&path, original).unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
@@ -247,6 +282,7 @@ fn test_rsl_when_reporting_an_available_fix_preserves_a_read_only_file() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), modified);
+
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
         format!(
@@ -255,6 +291,7 @@ fn test_rsl_when_reporting_an_available_fix_preserves_a_read_only_file() {
             path.display(),
         ),
     );
+
     assert_eq!(output.stderr, Vec::<u8>::new());
 }
 
@@ -281,11 +318,13 @@ fn test_rsl_when_not_verbose_suppresses_findings_without_changing_the_mode(
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout, Vec::<u8>::new());
     assert_eq!(output.stderr, Vec::<u8>::new());
+
     let expected = if writes {
         "use std::path::PathBuf;\nfn run(_: PathBuf) { let _ = super::read(); }\n"
     } else {
         original
     };
+
     assert_eq!(fs::read_to_string(&path).unwrap(), expected);
 }
 
@@ -314,6 +353,7 @@ fn test_rsl_when_not_verbose_still_reports_parse_errors() {
 fn test_rsl_when_writing_reports_only_findings_at_final_locations(#[case] options: &[&str]) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("input.rs");
+
     fs::write(
         &path,
         "fn hidden() { let _ = super::read(); }\npub fn entry(_: std::path::PathBuf) {}\n",
@@ -329,10 +369,12 @@ fn test_rsl_when_writing_reports_only_findings_at_final_locations(#[case] option
 
     assert!(output.status.success(), "{output:?}");
     let rewritten = fs::read_to_string(&path).unwrap();
+
     assert_eq!(
         rewritten,
         "use std::path::PathBuf;\npub fn entry(_: PathBuf) {}\nfn hidden() { let _ = super::read(); }\n"
     );
+
     assert_eq!(
         String::from_utf8(output.stdout.clone()).unwrap(),
         format!(
@@ -495,9 +537,11 @@ fn test_rsl_when_a_change_is_blocked_reports_its_exact_cause(
 
     assert!(output.status.success(), "{output:?}");
     assert_eq!(fs::read_to_string(&path).unwrap(), source);
+
     let reported = String::from_utf8(output.stdout)
         .unwrap()
         .replace(path.to_str().unwrap(), "<file>");
+
     assert_eq!(reported, expected);
     assert_eq!(output.stderr, Vec::<u8>::new());
 }
@@ -524,9 +568,11 @@ fn test_rsl_when_reporting_multiple_rules_inspects_the_same_snapshot() {
 
     assert!(output.status.success(), "{output:?}");
     assert_eq!(fs::read_to_string(&path).unwrap(), source);
+
     let reported = String::from_utf8(output.stdout)
         .unwrap()
         .replace(path.to_str().unwrap(), "<file>");
+
     assert_eq!(
         reported,
         "<file>:1:32: available [import-aliasing]: replace alias `read` with `read_to_string`\n  \
