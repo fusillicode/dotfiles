@@ -49,6 +49,7 @@ Write for a non-native English speaker. Minimize cognitive load.
 - Separate facts, assumptions and uncertainty.
 - Compare alternatives using the same criteria in the same order.
 - Use concrete examples when they improve understanding.
+- Inline only simple text sequences (max 3 participants, 5 messages). Other inline diagrams and diagram source require an explicit request. Never repeat HTML diagrams inline.
 - Group related information with blank lines.
 - Use bullets for distinct points and numbers for sequential steps.
 - Keep terminology consistent and technical details exact.

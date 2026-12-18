@@ -17,17 +17,19 @@ description: Explain or clarify system behavior, interactions, data flows and do
 
 ## Interactions
 
-Default to an inline sequence diagram, even for simple exchanges. Align participants, lifelines and arrows in a fenced text block. Keep labels short.
+For each flow, use one format below. Never retell the steps in prose or arrows.
+
+1. Use `$archviz` only for HTML sequence diagrams, never standalone tables. Link the diagram when requested or useful for complex flows or payload comparisons.
+2. For simple ordered flows within the inline limits, draw a fenced text sequence diagram. Keep arrows fixed-width and labels on the right.
+3. Otherwise use numbered steps.
 
 ```text
-Client          API         Database
-  │              │              │
-  │── Request ──►│              │
-  │              │── Query ────►│
-  │              │◄── Result ───│
-  │◄── Response ─│              │
+Client    API      DB
+  │───────►│        │  Get
+  │        │───────►│  Query
+  │        │◄───────│  Rows
+  │◄───────│        │  OK
 ```
 
-- Show only verified ordering. Label conditions, independent triggers and concurrent paths. Split crowded flows.
-- Use `$archviz` for requested HTML sequences or when side-by-side scenarios, payload differences or complex flows benefit from HTML. Answer in chat and link the artifact.
+- Show only verified ordering. Label conditions, independent triggers and concurrent paths.
 - Keep sources read-only. Save only explanation artifacts under shared artifact rules. Escape source text in HTML.
