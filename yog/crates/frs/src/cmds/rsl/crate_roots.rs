@@ -1,5 +1,6 @@
 //! Discover Cargo target roots once per workspace, without building or loading dependencies.
 
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
@@ -12,11 +13,15 @@ use serde::Deserialize;
 pub(super) struct CrateRoots {
     pub(super) roots: Vec<PathBuf>,
     pub(super) manifests: Vec<PathBuf>,
+    pub(super) editions: HashMap<PathBuf, String>,
+    pub(super) has_target_overrides: bool,
 }
 
 pub(super) fn discover(paths: &[PathBuf]) -> rootcause::Result<CrateRoots> {
     let mut manifests = HashSet::new();
     let mut roots = Vec::new();
+    let mut editions = HashMap::new();
+    let mut has_target_overrides = false;
 
     for path in paths {
         let manifest = path
@@ -37,8 +42,17 @@ pub(super) fn discover(paths: &[PathBuf]) -> rootcause::Result<CrateRoots> {
         manifests.insert(metadata.workspace_root.join("Cargo.toml"));
 
         for package in metadata.packages {
+            for target in package.targets {
+                has_target_overrides |= target.edition != package.edition;
+                editions.insert(target.src_path.clone(), target.edition);
+                roots.push(target.src_path);
+            }
+
+            if let Some(directory) = package.manifest_path.parent() {
+                editions.insert(directory.to_owned(), package.edition);
+            }
+
             manifests.insert(package.manifest_path);
-            roots.extend(package.targets.into_iter().map(|target| target.src_path));
         }
     }
 
@@ -48,6 +62,8 @@ pub(super) fn discover(paths: &[PathBuf]) -> rootcause::Result<CrateRoots> {
     Ok(CrateRoots {
         roots,
         manifests: manifests.into_iter().collect(),
+        editions,
+        has_target_overrides,
     })
 }
 
@@ -85,10 +101,12 @@ struct Metadata {
 #[derive(Deserialize)]
 struct Package {
     manifest_path: PathBuf,
+    edition: String,
     targets: Vec<Target>,
 }
 
 #[derive(Deserialize)]
 struct Target {
     src_path: PathBuf,
+    edition: String,
 }

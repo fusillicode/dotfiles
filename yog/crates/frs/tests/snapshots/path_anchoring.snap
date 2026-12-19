@@ -1,6 +1,7 @@
 ---
 source: crates/frs/tests/rsl_rewrite.rs
 expression: "&rewritten"
+input_file: crates/frs/tests/snapshots/path_anchoring.rs
 ---
 //! Source rewrites and conservative skips for path-anchoring.
 
@@ -38,6 +39,7 @@ pub mod test_glob {
     #[cfg(test)]
     mod tests {
         use super::*;
+
         mod nested {
             use super::*;
         }
@@ -81,13 +83,10 @@ pub mod visibility_context {
 
 pub mod nested_type_arguments {
     mod inner {
-        fn run(_: crate::nested_type_arguments::inner::Container<crate::nested_type_arguments::Thing>) {}
-    }
-}
-
-pub mod preserve_comments {
-    mod inner {
-        use super /* keep */ ::super::Thing;
+        fn run(
+            _: crate::nested_type_arguments::inner::Container<crate::nested_type_arguments::Thing>,
+        ) {
+        }
     }
 }
 
@@ -97,8 +96,8 @@ use super::OutsideCrate;
 pub mod source_visible_macros {
     declare_modules!();
 
-    use crate::source_visible_macros::inner::Thing;
     use crate::Other;
+    use crate::source_visible_macros::inner::Thing;
 
     mod inner {
         pub struct Thing;

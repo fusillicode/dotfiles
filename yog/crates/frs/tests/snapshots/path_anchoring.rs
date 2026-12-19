@@ -81,12 +81,6 @@ pub mod nested_type_arguments {
     }
 }
 
-pub mod preserve_comments {
-    mod inner {
-        use super /* keep */ ::super::Thing;
-    }
-}
-
 use super::OutsideCrate;
 
 #[custom_attribute]

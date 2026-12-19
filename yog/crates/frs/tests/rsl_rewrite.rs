@@ -4,6 +4,13 @@ use std::process::Command;
 
 const INPUTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/snapshots");
 
+#[derive(Debug)]
+enum Pipeline {
+    SingleRule,
+    AllRules,
+    AllRulesWithRepoConfig,
+}
+
 #[rstest::rstest]
 #[case::blank_lines("blank-lines")]
 #[case::item_ordering("item-ordering")]
@@ -11,12 +18,23 @@ const INPUTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/snapshots");
 #[case::item_qualification("item-qualification")]
 #[case::import_aliasing("import-aliasing")]
 #[case::path_anchoring("path-anchoring")]
-fn test_rsl_when_rule_runs_rewrites_the_file_and_stays_stable(#[case] rule: &str) {
+fn test_rsl_when_repeated_keeps_the_first_output(
+    #[case] rule: &str,
+    #[values(Pipeline::SingleRule, Pipeline::AllRules, Pipeline::AllRulesWithRepoConfig)] pipeline: Pipeline,
+) {
     let directory = tempfile::tempdir().unwrap();
     let name = rule.replace('-', "_");
     let filename = format!("{name}.rs");
     let path = directory.path().join(&filename);
-    fs::copy(Path::new(INPUTS).join(filename), &path).unwrap();
+    let input = Path::new(INPUTS).join(filename);
+    fs::copy(&input, &path).unwrap();
+
+    let config = match pipeline {
+        Pipeline::SingleRule | Pipeline::AllRules => "edition = '2024'\n",
+        Pipeline::AllRulesWithRepoConfig => include_str!("../../../.rustfmt.toml"),
+    };
+
+    fs::write(directory.path().join("rustfmt.toml"), config).unwrap();
 
     if matches!(rule, "path-anchoring" | "call-qualification") {
         let crate_root = if rule == "call-qualification" {
@@ -52,7 +70,13 @@ fn test_rsl_when_rule_runs_rewrites_the_file_and_stays_stable(#[case] rule: &str
     }
 
     let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
-    command.args(["rsl", "--rules", rule]).arg(&path);
+    command.arg("rsl");
+
+    if matches!(pipeline, Pipeline::SingleRule) {
+        command.args(["--rules", rule]);
+    }
+
+    command.arg(&path);
 
     let output = command.output().unwrap();
 
@@ -60,14 +84,47 @@ fn test_rsl_when_rule_runs_rewrites_the_file_and_stays_stable(#[case] rule: &str
 
     let rewritten = fs::read_to_string(&path).unwrap();
 
-    insta::with_settings!({ prepend_module_to_snapshot => false }, {
-        insta::assert_snapshot!(name, &rewritten);
-    });
+    if matches!(pipeline, Pipeline::SingleRule) {
+        insta::with_settings!({ prepend_module_to_snapshot => false, input_file => input }, {
+            insta::assert_snapshot!(name, &rewritten);
+        });
+    }
 
     let output = command.output().unwrap();
 
     assert!(output.status.success(), "{output:?}");
     assert_eq!(fs::read_to_string(&path).unwrap(), rewritten);
+}
+
+#[rstest::rstest]
+#[case::default(&[])]
+#[case::selected(&["--rules", "item-qualification"])]
+fn test_rsl_when_rewriting_applies_structural_rules_then_formats_and_spaces_once(#[case] options: &[&str]) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("input.rs");
+
+    fs::write(
+        &path,
+        "fn run(p:std::path::PathBuf)->bool{let exists=p.exists();exists}\n",
+    )
+    .unwrap();
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
+    command.arg("rsl").args(options).arg(&path);
+
+    let output = command.output().unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+
+    let expected =
+        "use std::path::PathBuf;\nfn run(p: PathBuf) -> bool {\n    let exists = p.exists();\n\n    exists\n}\n";
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+
+    let repeated = command.output().unwrap();
+
+    assert!(repeated.status.success(), "{repeated:?}");
+    assert_eq!(fs::read_to_string(path).unwrap(), expected);
 }
 
 #[rstest::rstest]
@@ -97,10 +154,129 @@ fn test_rsl_when_reporting_each_rule_preserves_the_source(#[case] rule: &str) {
 }
 
 #[test]
-fn test_blank_lines_when_source_uses_crlf_preserves_line_endings() {
+fn test_rsl_when_selecting_one_rule_formats_only_the_input_before_spacing() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let path = root.join("lib.rs");
+    let child = root.join("child.rs");
+    let untouched = "fn  child( ){}\n";
+    fs::write(&child, untouched).unwrap();
+    fs::write(root.join("rustfmt.toml"), "tab_spaces = 2\n").unwrap();
+
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname='sample'\nversion='0.1.0'\nedition='2021'\n[lib]\npath='lib.rs'\n[workspace]\n",
+    )
+    .unwrap();
+
+    fs::write(&path, "mod child;\nasync fn gen()->u8{let x=1;x}\n").unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .args(["rsl", "--rules", "item-qualification"])
+        .arg(&path)
+        .output()
+        .unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(path).unwrap(),
+        "mod child;\nasync fn gen() -> u8 {\n  let x = 1;\n\n  x\n}\n"
+    );
+    assert_eq!(fs::read_to_string(child).unwrap(), untouched);
+}
+
+#[rstest::rstest]
+#[case::root("lib.rs")]
+#[case::child("child.rs")]
+#[case::shared_child("shared.rs")]
+fn test_rsl_when_target_overrides_package_edition_formats_with_target_edition(#[case] filename: &str) {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let path = root.join(filename);
+
+    fs::write(
+        root.join("Cargo.toml"),
+        r#"
+        [package]
+        name = "sample"
+        version = "0.1.0"
+        edition = "2024"
+
+        [lib]
+        path = "lib.rs"
+        edition = "2021"
+
+        [[bin]]
+        name = "app"
+        path = "main.rs"
+        edition = "2021"
+
+        [workspace]
+        "#,
+    )
+    .unwrap();
+
+    fs::write(root.join("lib.rs"), "mod child;\nmod shared;\n").unwrap();
+    fs::write(root.join("main.rs"), "mod shared;\nfn main() {}\n").unwrap();
+    fs::write(root.join("child.rs"), "").unwrap();
+    fs::write(root.join("shared.rs"), "").unwrap();
+    fs::write(&path, "async fn gen(){}\n").unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .args(["rsl", "--rules", "blank-lines"])
+        .arg(&path)
+        .output()
+        .unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fs::read_to_string(path).unwrap(), "async fn gen() {}\n");
+}
+
+#[test]
+fn test_rsl_when_rustfmt_fails_keeps_structural_edits_on_disk() {
+    let directory = tempfile::tempdir().unwrap();
+    let first = directory.path().join("first.rs");
+    let nested = directory.path().join("nested");
+    let second = nested.join("second.rs");
+    let original = "fn  run(_: std::path::PathBuf){}\n";
+    fs::create_dir(&nested).unwrap();
+    fs::write(&first, original).unwrap();
+    fs::write(&second, original).unwrap();
+    fs::write(nested.join("rustfmt.toml"), "max_width = 'invalid'\n").unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .args(["rsl", "--rules", "item-qualification"])
+        .arg(&first)
+        .arg(&second)
+        .output()
+        .unwrap();
+
+    assert!(!output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("rustfmt failed"));
+    assert_eq!(
+        fs::read_to_string(first).unwrap(),
+        "use std::path::PathBuf;\nfn run(_: PathBuf) {}\n"
+    );
+    assert_eq!(
+        fs::read_to_string(second).unwrap(),
+        "use std::path::PathBuf;\nfn  run(_: PathBuf){}\n"
+    );
+}
+
+#[rstest::rstest]
+#[case::unix("Unix", "\n")]
+#[case::windows("Windows", "\r\n")]
+fn test_rsl_when_outside_cargo_uses_configured_edition_and_line_endings(#[case] style: &str, #[case] newline: &str) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("input.rs");
-    fs::write(&path, "fn run() -> i32 {\r\n    let x = 1;\r\n    x\r\n}\r\n").unwrap();
+
+    fs::write(
+        directory.path().join("rustfmt.toml"),
+        format!("edition = '2021'\nnewline_style = '{style}'\n"),
+    )
+    .unwrap();
+
+    fs::write(&path, "async fn gen()->i32{let x=1;x}\r\n").unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
         .args(["rsl", "--rules", "blank-lines"])
@@ -112,7 +288,7 @@ fn test_blank_lines_when_source_uses_crlf_preserves_line_endings() {
 
     assert_eq!(
         fs::read_to_string(path).unwrap(),
-        "fn run() -> i32 {\r\n    let x = 1;\r\n\r\n    x\r\n}\r\n"
+        "async fn gen() -> i32 {\n    let x = 1;\n\n    x\n}\n".replace('\n', newline)
     );
 }
 
@@ -186,7 +362,7 @@ fn test_rsl_when_a_file_has_multiple_modules_only_anchors_agreed_paths() {
 
     assert!(output.status.success(), "{output:?}");
 
-    let expected = original.replacen("super::Root", "crate::Root", 1);
+    let expected = "\nuse self::Child;\nuse crate::Root;\n\nmod nested {\n    use super::Child;\n}\n";
 
     assert_eq!(fs::read_to_string(&path).unwrap(), expected);
     assert_eq!(fs::read_to_string(&root).unwrap(), root_source);
@@ -257,7 +433,7 @@ fn test_rsl_when_macros_or_shared_files_are_present_uses_visible_module_identity
         .unwrap();
 
     assert!(output.status.success(), "{output:?}");
-    let expected = original.replace("crate::first::helper", expected_call);
+    let expected = format!("\nmod child;\n\npub(crate) fn helper() {{}}\n\nfn run() {{\n    {expected_call}();\n}}\n");
 
     assert_eq!(fs::read_to_string(path).unwrap(), expected);
 }
@@ -320,7 +496,7 @@ fn test_rsl_when_not_verbose_suppresses_findings_without_changing_the_mode(
     assert_eq!(output.stderr, Vec::<u8>::new());
 
     let expected = if writes {
-        "use std::path::PathBuf;\nfn run(_: PathBuf) { let _ = super::read(); }\n"
+        "use std::path::PathBuf;\nfn run(_: PathBuf) {\n    let _ = super::read();\n}\n"
     } else {
         original
     };
@@ -372,13 +548,13 @@ fn test_rsl_when_writing_reports_only_findings_at_final_locations(#[case] option
 
     assert_eq!(
         rewritten,
-        "use std::path::PathBuf;\npub fn entry(_: PathBuf) {}\nfn hidden() { let _ = super::read(); }\n"
+        "use std::path::PathBuf;\npub fn entry(_: PathBuf) {}\nfn hidden() {\n    let _ = super::read();\n}\n"
     );
 
     assert_eq!(
         String::from_utf8(output.stdout.clone()).unwrap(),
         format!(
-            "{}:3:23: skipped [path-anchoring/parent-module-unknown]: replace parent-module reference `super`\n  \
+            "{}:4:13: skipped [path-anchoring/parent-module-unknown]: replace parent-module reference `super`\n  \
                  Reason: The required crate or parent-module context is outside this file.\n  \
                  Help: Use the correct crate:: path after checking the surrounding modules.\n",
             path.display(),
@@ -433,6 +609,13 @@ fn test_rsl_when_the_mode_is_invalid_rejects_it_without_writing(#[case] options:
     "<file>:4:23: skipped [item-qualification/name-conflict]: replace `std::path::PathBuf` with `PathBuf`\n  \
          Reason: The name `PathBuf` may refer to another item or local binding.\n  \
          Help: Keep the existing spelling, or rename the conflicting item.\n"
+)]
+#[case::path_comments(
+    "path-anchoring",
+    "use super /* keep */ ::super::Thing;\n",
+    "<file>:1:5: skipped [path-anchoring/comments]: replace parent-module reference `super /* keep */ ::super`\n  \
+         Reason: The change could remove comments inside the affected code.\n  \
+         Help: Move or preserve the comments before making this change manually.\n"
 )]
 #[case::comments(
     "item-qualification",

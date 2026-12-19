@@ -1,6 +1,7 @@
 ---
 source: crates/frs/tests/rsl_rewrite.rs
 expression: "&rewritten"
+input_file: crates/frs/tests/snapshots/item_ordering.rs
 ---
 //! Ordering preferences across production, test-only, macro, and source-boundary scopes.
 
@@ -380,6 +381,7 @@ pub mod production {
     use std::fmt;
 
     pub use std::io;
+
     mod private_external;
 
     pub mod public_external;
@@ -599,11 +601,15 @@ pub mod test_module_placement {
 pub mod zz_macro_reexports {
     pub mod grouped {
         macro_rules! first {
-            () => { 1 };
+            () => {
+                1
+            };
         }
 
         macro_rules! second {
-            () => { 2 };
+            () => {
+                2
+            };
         }
 
         pub(crate) use {first, second as selected};
@@ -616,10 +622,12 @@ pub mod zz_macro_reexports {
 
     pub mod nested_group {
         macro_rules! choose {
-            () => { 1 };
+            () => {
+                1
+            };
         }
 
-        pub(crate) use {{choose as selected}, std::fmt};
+        pub(crate) use {choose as selected, std::fmt};
 
         fn run(_: &dyn fmt::Debug) {
             let _ = selected!();
@@ -629,13 +637,17 @@ pub mod zz_macro_reexports {
     pub mod plain {
         #[macro_export]
         macro_rules! rsl_reexported_plain {
-            () => { () };
+            () => {
+                ()
+            };
         }
 
         pub use rsl_reexported_plain;
 
         macro_rules! count {
-            () => { 0 };
+            () => {
+                0
+            };
         }
 
         pub(crate) use count;
@@ -652,7 +664,9 @@ pub mod zz_macro_reexports {
         use ::std::fmt;
         #[macro_export]
         macro_rules! rsl_reexported_qualified {
-            () => { () };
+            () => {
+                ()
+            };
         }
 
         fn run(_: &dyn fmt::Debug) {
@@ -662,13 +676,17 @@ pub mod zz_macro_reexports {
 
     pub mod shadowed {
         macro_rules! choose {
-            () => { 1 };
+            () => {
+                1
+            };
         }
 
         pub(crate) use choose as original;
 
         macro_rules! choose {
-            () => { 2 };
+            () => {
+                2
+            };
         }
 
         pub(crate) use choose as replacement;

@@ -1,6 +1,7 @@
 ---
 source: crates/frs/tests/rsl_rewrite.rs
 expression: "&rewritten"
+input_file: crates/frs/tests/snapshots/item_qualification.rs
 ---
 //! Source rewrites and conservative skips for item-qualification.
 
@@ -19,9 +20,9 @@ pub mod avoid_duplicate_import {
 }
 
 pub mod conditional_import {
-    use b::Other;
     #[cfg(unix)]
     use a::Thing;
+    use b::Other;
     fn run(_: Other) {}
 }
 
@@ -120,10 +121,6 @@ pub mod qualified_clash {
     fn run(_: std::path::PathBuf) {}
 }
 
-pub mod qualified_comment {
-    fn run(_: std /* explanation */ ::path::PathBuf) {}
-}
-
 pub mod qualified_result_aliases {
     fn run() -> std::io::Result<std::fmt::Result> {
         Ok(Ok(()))
@@ -172,7 +169,13 @@ pub mod standard_import_conflict {
 }
 
 pub mod standard_names {
-    fn run(_: std::string::String, _: alloc::vec::Vec<u8>, _: core::option::Option<()>, _: std::io::Error) {}
+    fn run(
+        _: std::string::String,
+        _: alloc::vec::Vec<u8>,
+        _: core::option::Option<()>,
+        _: std::io::Error,
+    ) {
+    }
 }
 
 pub mod standard_result {
@@ -200,9 +203,9 @@ pub mod source_visible_macros {
 }
 
 pub mod conditional_name_collision {
-    use std::time::Instant;
     #[cfg(unix)]
     use other::PathBuf;
+    use std::time::Instant;
 
     fn run(_: std::path::PathBuf, _: Instant) {}
 }

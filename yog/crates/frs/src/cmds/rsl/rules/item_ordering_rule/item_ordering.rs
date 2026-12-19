@@ -39,20 +39,24 @@ pub(super) fn compute_required_item_order(items: &[OrderingItem<'_>]) -> Result<
         members: (0..items.len()).map(|index| vec![index]).collect(),
         constraints: Vec::new(),
     };
+
     merge_type_impl_blocks(items, &mut blocks)?;
 
     let fn_indices_by_name = unique_fn_indices_by_name(items);
     let helper_call_graph = build_private_helper_call_graph(items, &fn_indices_by_name);
     merge_recursive_fn_blocks(items, &helper_call_graph, &mut blocks);
+
     let mut precedence_graph = BlockPrecedenceGraph {
         outgoing_edges: (0..blocks.members.len()).map(|_| Vec::new()).collect(),
         constraints: Vec::new(),
     };
+
     add_macro_source_order_constraints(items, &blocks, &mut precedence_graph);
     add_section_group_visibility_constraints(items, &blocks, &mut precedence_graph);
     add_caller_before_helper_constraints(items, &blocks, &helper_call_graph, &mut precedence_graph);
 
     let required_block_order = precedence_graph.stable_topological_order(&blocks);
+
     let required_block_order = match required_block_order {
         Ok(required_block_order) => required_block_order,
         Err(unresolved_blocks) => {
@@ -68,6 +72,7 @@ pub(super) fn compute_required_item_order(items: &[OrderingItem<'_>]) -> Result<
                 })
                 .map(|item| format!("{}@{}", item.metadata.label, item.metadata.range.format_compact()))
                 .collect();
+
             return Err(format!("cycle [{}]", cycle_labels.join(" -> ")));
         }
     };
@@ -98,6 +103,7 @@ impl AtomicItemBlocks {
 
         self.members
             .retain(|block| !block.iter().any(|item| members.contains(item)));
+
         self.members.push(members);
         self.members.sort_by_key(|block| block.iter().min().copied());
     }
@@ -109,6 +115,7 @@ impl AtomicItemBlocks {
         precedence_constraints: Vec<ItemOrderingConstraint>,
     ) -> Result<ItemOrder, String> {
         let constraints: Vec<_> = self.constraints.into_iter().chain(precedence_constraints).collect();
+
         let required_item_order = block_order
             .iter()
             .filter_map(|&block_index| self.members.get(block_index))
@@ -120,6 +127,7 @@ impl AtomicItemBlocks {
     }
 }
 
+#[derive(Clone, Copy)]
 enum MacroOrderingRole {
     Source,
     PossibleConsumer,
@@ -213,7 +221,19 @@ fn add_macro_source_order_constraints(
     blocks: &AtomicItemBlocks,
     precedence_graph: &mut BlockPrecedenceGraph,
 ) {
-    let roles: Vec<_> = items.iter().map(|item| MacroOrderingRole::from(item.ast)).collect();
+    // Rustfmt can split a grouped macro re-export. Keep adjacent imports on the same side of each macro.
+    let mut roles = Vec::with_capacity(items.len());
+    let groups = items.chunk_by(|a, b| a.metadata.group() == ItemGroup::Use && b.metadata.group() == ItemGroup::Use);
+
+    for group in groups {
+        let role = group
+            .iter()
+            .map(|item| MacroOrderingRole::from(item.ast))
+            .find(|role| !matches!(role, MacroOrderingRole::Unrelated))
+            .unwrap_or(MacroOrderingRole::Unrelated);
+
+        roles.extend(iter::repeat_n(role, group.len()));
+    }
 
     for (before_item_index, before_role) in roles.iter().enumerate() {
         for (after_item_index, after_role) in roles.iter().enumerate().skip(before_item_index.saturating_add(1)) {
@@ -329,6 +349,7 @@ impl BlockPrecedenceGraph {
             for edge in self.outgoing_edges.get(block_index).into_iter().flatten() {
                 let preserves_macro_order =
                     preserves_macro_order || matches!(edge.kind, ItemOrderingConstraintKind::MacroBindingPreservation);
+
                 let successor = (edge.successor_block_index, preserves_macro_order);
 
                 if successor == (target, true) {
@@ -340,6 +361,7 @@ impl BlockPrecedenceGraph {
                 }
             }
         }
+
         false
     }
 
@@ -497,6 +519,7 @@ fn merge_type_impl_blocks(items: &[OrderingItem<'_>], blocks: &mut AtomicItemBlo
             .chain(inherent_impl_indices)
             .chain(trait_impl_indices)
             .collect();
+
         blocks.merge(members, ItemOrderingConstraintKind::TypeImplAdjacency);
     }
 
@@ -518,6 +541,7 @@ fn unique_fn_indices_by_name(items: &[OrderingItem<'_>]) -> HashMap<String, usiz
     for name in ambiguous_fn_names {
         fn_indices_by_name.remove(&name);
     }
+
     fn_indices_by_name
 }
 
@@ -538,8 +562,10 @@ fn build_private_helper_call_graph(
                     })
                 })
                 .collect();
+
             callee_item_indices.sort_unstable();
             callee_item_indices.dedup();
+
             callee_item_indices
         })
         .collect()
@@ -619,6 +645,7 @@ fn merge_recursive_fn_blocks(
         }
 
         let mut recursive_item_indices = Vec::new();
+
         collect_reachable_component(
             item_index,
             &reverse_call_graph,
@@ -682,6 +709,7 @@ fn collect_reachable_component(
         let Some(visited_node) = visited.get_mut(item_index) else {
             continue;
         };
+
         *visited_node = true;
         component_items.push(item_index);
 
@@ -698,6 +726,7 @@ fn add_section_group_visibility_constraints(
 ) {
     // Prefer normal placement of later item groups before displacing an earlier group around macros.
     let mut ranked_blocks: Vec<_> = blocks.members.iter().enumerate().collect();
+
     ranked_blocks.sort_by_key(|(_, members)| {
         Reverse(
             members
@@ -731,6 +760,7 @@ fn add_section_group_visibility_constraints(
 
                     precedence_graph.add_precedence(before_block_index, after_block_index, kind, blocks);
                 }
+
                 continue;
             }
 
@@ -747,6 +777,7 @@ fn add_section_group_visibility_constraints(
                         blocks,
                     );
                 }
+
                 continue;
             }
 
@@ -782,6 +813,7 @@ fn add_section_group_visibility_constraints(
 fn item_group_sort_key(item: &OrderingItem<'_>) -> (usize, bool) {
     let test_module = matches!(item.ast, ItemAst::ModuleItem(Item::Mod(module))
         if module.content.is_none() && ast::is_test_module_declaration(module));
+
     (item_group_priority(item.metadata.group()), test_module)
 }
 

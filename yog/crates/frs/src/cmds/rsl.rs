@@ -21,6 +21,7 @@ mod input_files;
 mod mod_resolution;
 mod output;
 mod rules;
+mod rustfmt;
 mod source;
 
 /// Runs `frs rsl`.

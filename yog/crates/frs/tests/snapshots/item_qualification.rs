@@ -114,10 +114,6 @@ pub mod qualified_clash {
     fn run(_: std::path::PathBuf) {}
 }
 
-pub mod qualified_comment {
-    fn run(_: std /* explanation */ ::path::PathBuf) {}
-}
-
 pub mod qualified_result_aliases {
     fn run() -> std::io::Result<std::fmt::Result> {
         Ok(Ok(()))

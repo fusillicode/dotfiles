@@ -32,8 +32,10 @@ static RULES: &[&dyn Rule] = &[
     &CallQualificationRule,
     &ItemQualificationRule,
     &ItemOrderingRule,
-    &BlankLinesRule,
+    BLANK_LINES_RULE,
 ];
+
+pub(super) static BLANK_LINES_RULE: &dyn Rule = &BlankLinesRule;
 
 pub(super) trait Rule: Send + Sync {
     fn id(&self) -> &'static str;
@@ -48,6 +50,10 @@ pub(super) trait Rule: Send + Sync {
 pub(super) struct SelectedRules(Vec<&'static dyn Rule>);
 
 impl SelectedRules {
+    pub(super) fn structural(&self) -> impl Iterator<Item = &'static dyn Rule> + '_ {
+        self.iter().filter(|rule| rule.id() != BLANK_LINES_RULE.id())
+    }
+
     pub(super) fn iter(&self) -> impl Iterator<Item = &'static dyn Rule> + '_ {
         self.0.iter().copied()
     }

@@ -1,6 +1,7 @@
 ---
 source: crates/frs/tests/rsl_rewrite.rs
 expression: "&rewritten"
+input_file: crates/frs/tests/snapshots/import_aliasing.rs
 ---
 //! Source rewrites and conservative skips for import-aliasing.
 
@@ -12,6 +13,7 @@ pub mod alias_clash {
 
 pub mod alias_in_child {
     use std::fmt::Debug as DAliasInChild;
+
     mod child {
         fn run(_: &dyn super::DAliasInChild) {}
     }
@@ -34,11 +36,13 @@ pub mod alias_shadow {
 
 pub mod alias_to_external_child {
     use std::fmt::Debug as DAliasToExternalChild;
+
     mod child;
 }
 
 pub mod alias_to_nested_external_child {
     use std::fmt::Debug as DAliasToNestedExternalChild;
+
     mod child {
         mod leaf;
     }
@@ -69,10 +73,7 @@ pub mod module_alias {
 }
 
 pub mod nested_aliases_claim_same_name {
-    use root::{
-        first::{Thing},
-        second::{Thing as BNestedAliasesClaimSameName},
-    };
+    use root::{first::Thing, second::Thing as BNestedAliasesClaimSameName};
     fn run(_: Thing, _: BNestedAliasesClaimSameName) {}
 }
 
@@ -206,8 +207,8 @@ pub mod prelude_variant_capture {
 }
 
 pub mod capture_in_import_path {
-    use other::Option as OtherOption;
     use Option::Some;
+    use other::Option as OtherOption;
 
     fn run(_: OtherOption) {
         let _ = Some(1);

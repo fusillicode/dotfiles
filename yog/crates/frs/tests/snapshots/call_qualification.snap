@@ -1,6 +1,7 @@
 ---
 source: crates/frs/tests/rsl_rewrite.rs
 expression: "&rewritten"
+input_file: crates/frs/tests/snapshots/call_qualification.rs
 ---
 //! Source rewrites and conservative skips for call-qualification.
 
@@ -45,7 +46,10 @@ pub mod same_module_calls {
     }
 
     fn separate_namespaces() {
-        struct helper { value: u8 }
+        struct helper {
+            value: u8,
+        }
+
         helper::<u8>();
     }
 
@@ -131,7 +135,6 @@ pub mod written_attribute_uses {
 pub mod attribute_macro_calls {
     use std::fs;
     use std::mem;
-
 
     fn helper() {}
 
@@ -263,7 +266,6 @@ pub mod block_static {
 pub mod both_call_spellings {
     use std::fs;
 
-
     pub fn run() {
         let _ = fs::read_to_string("x");
         let _ = fs::read_to_string("x");
@@ -358,6 +360,7 @@ pub mod external_crate_and_function_import {
 
 pub mod external_crate_qualifier {
     use rootcause::report;
+
     mod child;
     fn run() {
         report("failure");
@@ -366,6 +369,7 @@ pub mod external_crate_qualifier {
 
 pub mod external_import_insertion {
     use std::mem::drop as discard;
+
     mod child;
     fn run() {
         discard(1);
@@ -373,8 +377,9 @@ pub mod external_import_insertion {
 }
 
 pub mod external_references {
-    use std::mem::drop as drop_external_references;
     use std::mem;
+    use std::mem::drop as drop_external_references;
+
     mod child;
     fn run() {
         drop_external_references(1);
@@ -420,9 +425,9 @@ pub mod import_path_dependency {
     use common::module_idx;
     pub fn run() -> bool {
         let idx = module_idx(0);
+
         module_idx::has_external_modules(idx)
     }
-
 
     pub mod common {
         pub fn module_idx(_: usize) -> usize {
@@ -440,7 +445,12 @@ pub mod initializer_uses_outer_binding {
     use std::mem;
 
     fn run() {
-        let discard = { mem::drop(1); |_: u8| () };
+        let discard = {
+            mem::drop(1);
+
+            |_: u8| ()
+        };
+
         discard(2);
     }
 }
@@ -495,7 +505,13 @@ pub mod let_chain_else {
     use std::mem;
 
     fn run() {
-        if let Some(discard) = None::<fn(u8)> && { discard(1); true } {
+        if let Some(discard) = None::<fn(u8)>
+            && {
+                discard(1);
+
+                true
+            }
+        {
             discard(2);
         } else {
             mem::drop(3);
@@ -548,6 +564,7 @@ pub mod macro_shadowed_remaining_reference {
 
     pub fn pointer() -> fn(String) {
         local_discard!();
+
         discard
     }
     pub fn run() {
@@ -570,7 +587,6 @@ pub mod match_guard_binding {
 pub mod module_import_replaces_function_binding {
     use std::fs;
     use std::mem;
-
 
     pub fn run() {
         mem::drop(String::new());
@@ -602,6 +618,7 @@ pub mod nested_block {
             mod mem {}
             discard(1);
         }
+
         mem::drop(2);
     }
 }
@@ -613,6 +630,7 @@ pub mod nested_item_function {
         fn nested() {
             mem::drop(1);
         }
+
         let discard = |_: u8| ();
         discard(2);
     }
@@ -630,7 +648,6 @@ pub mod opaque_attribute_reference {
 
 pub mod opaque_expansion {
     use std::mem;
-
 
     macro_rules! hidden {
         () => {{ 1usize }};
@@ -713,11 +730,8 @@ pub mod qualify_only_bare_calls {
 }
 
 pub mod remove_nested_group {
+    use std::fs::File;
     use std::mem;
-    use std::{
-
-        fs::File,
-    };
     fn run(_: File) {
         mem::drop(1);
         mem::size_of::<u8>();
@@ -726,7 +740,7 @@ pub mod remove_nested_group {
 
 pub mod retain_grouped_type {
     use std::fs;
-    use std::fs::{File};
+    use std::fs::File;
     fn run(_: File) {
         fs::read_to_string("x");
     }
@@ -734,13 +748,7 @@ pub mod retain_grouped_type {
 
 pub mod retain_nested_group_reference {
     use std::mem;
-    use std::{
-        mem::{
-             size_of,
-
-        },
-        fs::File,
-    };
+    use std::{fs::File, mem::size_of};
     fn run(_: File) {
         let f = size_of::<u8>;
         mem::drop(1);
@@ -753,7 +761,10 @@ pub mod same_spelling_in_type_namespace {
     use std::mem;
 
     fn run() {
-        struct discard { value: u8 }
+        struct discard {
+            value: u8,
+        }
+
         let value: discard = discard { value: 1 };
         mem::drop(value);
     }
@@ -773,9 +784,9 @@ pub mod shared_function_and_module {
     use common::module_idx;
     pub fn run() -> bool {
         let idx = common::module_idx(0);
+
         module_idx::has_external_modules(idx)
     }
-
 
     pub mod common {
         pub fn module_idx(_: usize) -> usize {
@@ -853,7 +864,9 @@ mod shortened_calls {
 
     pub mod inherited_macro {
         macro_rules! println {
-            () => { mod fs {} };
+            () => {
+                mod fs {}
+            };
         }
         mod child {
             use std::fs;
@@ -932,7 +945,9 @@ mod shortened_calls {
     pub mod qualified_standard_macro {
         use std::fs;
         macro_rules! println {
-            () => { mod fs {} };
+            () => {
+                mod fs {}
+            };
         }
         fn run() {
             std::println!("reading");
@@ -970,7 +985,9 @@ mod shortened_calls {
 
     pub mod shadowed_standard_macro {
         macro_rules! println {
-            () => { mod fs {} };
+            () => {
+                mod fs {}
+            };
         }
         fn run() {
             println!();
@@ -1004,6 +1021,7 @@ mod shortened_calls {
 
     pub mod shorten_with_external_module {
         use std::mem::drop;
+
         mod child;
         fn run() {
             drop(1);
@@ -1059,7 +1077,6 @@ pub mod type_declaration_and_function_import {
     pub fn run() {
         mem::drop(String::new());
     }
-
 
     pub mod discard {}
 }
@@ -1117,11 +1134,11 @@ pub mod conditional_target {
 }
 
 pub mod conditional_name_collision {
-    use std::mem;
-    #[cfg(unix)]
-    use other::fs;
     #[cfg(not(unix))]
     use another::fs;
+    #[cfg(unix)]
+    use other::fs;
+    use std::mem;
 
     fn run() {
         std::fs::read_to_string("x");

@@ -2,7 +2,7 @@ use crate::Alpha;
 use crate::Beta;
 #[cfg(test)]
 mod tests;
-mod helpers;
+mod utilities;
 
 use crate::Gamma; // Keep attached.
 // Public API.
@@ -14,12 +14,12 @@ pub mod api {
 fn assertions() {
     let value = read();
     assert_eq!(
-        value,
+        value, // Actual
         expected()
     );
     assert!(value > 0);
     debug_assert_ne!(
-        value,
+        value, // Actual
         2
     );
     insta::assert_snapshot!(value);
@@ -30,7 +30,7 @@ fn assertions() {
 
 fn after_assertion() {
     assert!(
-        ready()
+        ready() // Check readiness.
     );
     log!();
 }

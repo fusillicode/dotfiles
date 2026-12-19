@@ -8,16 +8,20 @@ Arguments:
                            With no files, select staged, unstaged, and untracked Rust files from Git.
 
 Options:
-  --mode write|report      Write safe fixes, or report without changing files (default: write).
+  --mode write|report      Write fixes, or inspect selected rules without running rustfmt (default: write).
   --new                    Select untracked and newly staged Rust files only. Excludes detected renames.
   --verbose                Print findings for changes that were not applied.
-  --rules ID[,ID...]       Run only these rules. Supply comma-separated rule IDs.
+  --rules ID[,ID...]       Select rules by comma-separated ID. Write mode always finishes with rustfmt and blank-lines.
                            May be repeated to select more rules.
   --help                   Show this help text.
   --                       Treat remaining arguments as file paths.
 
 With no file paths, rsl reads Git status for the whole enclosing repository, even when invoked from a subdirectory. It selects existing regular .rs files with uncommitted changes: staged, unstaged, and untracked.
 Files in untracked directories are included. Unchanged, deleted, ignored, conflicted, and symbolic-link files are skipped.
+Writes leave the Git index unchanged. For each selected file, rsl saves structural edits, runs rustfmt
+on disk without following child modules, then applies blank-lines. Earlier edits remain if a step fails.
+Rustfmt uses the Cargo target or package edition when available. Otherwise it chooses the edition.
+Rustfmt exclusions apply only to rustfmt. The selected rsl rules still run.
 
 Rules:
   path-anchoring           Replace self:: and super:: references with paths starting at crate:: when possible.
@@ -34,6 +38,7 @@ Exit status:
 Examples:
   frs rsl
   frs rsl --new
+  frs rsl --rules blank-lines -- src/lib.rs
   frs rsl src/main.rs src/lib.rs
   frs rsl --mode report --verbose src/main.rs
   frs rsl --rules item-ordering,path-anchoring src/main.rs

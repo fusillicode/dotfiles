@@ -45,6 +45,7 @@ impl ModuleGraph {
             structures: discovery.structures,
             ..Self::default()
         };
+
         let mut pending: Vec<(Option<ModuleParent>, ModuleResolution)> =
             discovery.roots.into_iter().rev().map(|root| (None, root)).collect();
 
@@ -54,6 +55,7 @@ impl ModuleGraph {
                     let id = graph.modules.len();
                     let crate_root = parent.map_or(id, |parent| parent.crate_root);
                     let addressable = description.placement.is_addressable();
+
                     let name = match description.placement {
                         ModulePlacement::Declared { name, .. } => name,
                         ModulePlacement::CrateRoot | ModulePlacement::Included => String::new(),
@@ -96,6 +98,7 @@ impl ModuleGraph {
         }
 
         let mut replacement = None;
+
         for module in self
             .modules
             .iter()
@@ -104,11 +107,13 @@ impl ModuleGraph {
             if self.unexpanded_roots.contains(&module.crate_root) {
                 return Err(ResolutionError::UnexpandedModules);
             }
+
             if !module.addressable {
                 return Err(ResolutionError::UnsupportedContext);
             }
 
             let mut ancestor = module;
+
             for _ in 0..parents {
                 ancestor = ancestor
                     .parent
@@ -117,13 +122,23 @@ impl ModuleGraph {
             }
 
             let path = self.absolute_path(ancestor);
+
             if replacement.as_ref().is_some_and(|previous| previous != &path) {
                 return Err(ResolutionError::ConflictingContexts);
             }
+
             replacement = Some(path);
         }
 
         replacement.ok_or(ResolutionError::UnknownModule)
+    }
+
+    pub(super) fn crate_roots(&self, file: &Path) -> impl Iterator<Item = &Path> {
+        self.modules
+            .iter()
+            .filter(move |module| module.file == file)
+            .filter_map(|module| self.modules.get(module.crate_root))
+            .map(|root| root.file.as_path())
     }
 
     pub(super) fn matches_structure(&self, file: &Path, parsed: &File) -> bool {
@@ -680,12 +695,14 @@ mod tests {
 
     fn discover(files: &[(&str, &str)], roots: &[&str]) -> ModuleGraph {
         let roots: Vec<_> = roots.iter().map(PathBuf::from).collect();
+
         ModuleGraph::discover(&roots, |path| {
             let text = files
                 .iter()
                 .find(|(name, _)| Path::new(name) == path)
                 .map(|(_, text)| (*text).to_owned())
                 .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+
             Ok(SourceFile {
                 path: path.to_owned(),
                 text,

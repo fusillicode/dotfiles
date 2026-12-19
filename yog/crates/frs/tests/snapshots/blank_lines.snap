@@ -1,13 +1,14 @@
 ---
 source: crates/frs/tests/rsl_rewrite.rs
 expression: "&rewritten"
+input_file: crates/frs/tests/snapshots/blank_lines.rs
 ---
 use crate::Alpha;
 use crate::Beta;
 
 #[cfg(test)]
 mod tests;
-mod helpers;
+mod utilities;
 
 use crate::Gamma; // Keep attached.
 
@@ -22,12 +23,12 @@ fn assertions() {
     let value = read();
 
     assert_eq!(
-        value,
+        value, // Actual
         expected()
     );
     assert!(value > 0);
     debug_assert_ne!(
-        value,
+        value, // Actual
         2
     );
     insta::assert_snapshot!(value);
@@ -38,7 +39,7 @@ fn assertions() {
 
 fn after_assertion() {
     assert!(
-        ready()
+        ready() // Check readiness.
     );
 
     log!();
@@ -95,9 +96,7 @@ impl Example {
             return None;
         }
 
-        let candidate = self
-            .lookup(x, y)
-            .await;
+        let candidate = self.lookup(x, y).await;
 
         let Some(value) = candidate else {
             return None;

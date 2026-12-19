@@ -1,4 +1,4 @@
-//! Write mode applies each rule once, then reports against the final immutable snapshot.
+//! Write mode applies structural rules, rustfmt and spacing, then reports on the final snapshot.
 //! Report mode only analyzes the supplied snapshot. Earlier plans and findings are never reused.
 
 use std::collections::HashMap;
@@ -17,7 +17,9 @@ use crate::cmds::rsl::mod_resolution::SourceFile;
 use crate::cmds::rsl::output::FileReport;
 use crate::cmds::rsl::output::RuleFinding;
 use crate::cmds::rsl::rules::Rule;
+use crate::cmds::rsl::rules::BLANK_LINES_RULE;
 use crate::cmds::rsl::rules::SelectedRules;
+use crate::cmds::rsl::rustfmt;
 
 pub(super) struct FileContext<'ast> {
     pub(super) path: &'ast Path,
@@ -36,7 +38,8 @@ pub(super) fn process_paths(
         .map(std::fs::canonicalize)
         .collect::<Result<_, _>>()
         .map_err(|error| report!("could not read Rust source").attach(error))?;
-    let mut project = ProjectContext::load(&canonical_paths, rules)?;
+
+    let mut project = ProjectContext::load(&canonical_paths, rules, mode)?;
     let mut visited = HashSet::new();
     let mut processed = Vec::new();
 
@@ -45,15 +48,17 @@ pub(super) fn process_paths(
             continue;
         }
 
-        let original = project
+        let mut source = project
             .sources
             .get(canonical)
             .cloned()
             .ok_or_else(|| report!("missing Rust source snapshot"))?;
-        let source = match mode {
-            Mode::Write => rewrite_source(canonical, &original, rules, &mut project)?,
-            Mode::Report => original,
-        };
+
+        if matches!(mode, Mode::Write) {
+            for rule in rules.structural() {
+                source = apply_rule(canonical, &source, rule, &mut project)?;
+            }
+        }
 
         processed.push(ProcessedFile {
             path: path.clone(),
@@ -62,35 +67,21 @@ pub(super) fn process_paths(
         });
     }
 
+    if matches!(mode, Mode::Write) {
+        project.ensure_unchanged()?;
+
+        for file in &mut processed {
+            file.format(&mut project)?;
+        }
+    }
+
     let mut reports = Vec::new();
+
     for file in &processed {
         reports.push(FileReport {
             path: file.path.clone(),
             findings: collect_findings(&file.canonical, &file.source, rules, &project.modules)?,
         });
-    }
-
-    let changed: Vec<_> = processed
-        .iter()
-        .filter(|file| project.original_sources.get(&file.canonical) != Some(&file.source))
-        .collect();
-    if !changed.is_empty() {
-        project.ensure_unchanged()?;
-    }
-
-    for file in changed {
-        // Verify the supplied path still names the source that was analyzed.
-        if fs::canonicalize(&file.path).ok().as_ref() != Some(&file.canonical) {
-            return Err(
-                report!("Rust source path changed during fixing").attach(format!("path={}", file.path.display()))
-            );
-        }
-
-        fs::write(&file.canonical, file.source.as_bytes()).map_err(|error| {
-            report!("could not write Rust source")
-                .attach(format!("path={}", file.path.display()))
-                .attach(error)
-        })?;
     }
 
     Ok(reports)
@@ -102,9 +93,45 @@ struct ProcessedFile {
     source: String,
 }
 
+impl ProcessedFile {
+    fn format(&mut self, project: &mut ProjectContext) -> rootcause::Result<()> {
+        let original = project
+            .original_sources
+            .get(&self.canonical)
+            .ok_or_else(|| report!("missing Rust source snapshot"))?;
+
+        self.save(original)?;
+        rustfmt::format(&self.canonical, project.edition(&self.canonical))?;
+
+        let formatted = fs::read_to_string(&self.canonical)?;
+        self.source = apply_rule(&self.canonical, &formatted, BLANK_LINES_RULE, project)?;
+
+        self.save(&formatted)
+    }
+
+    fn save(&self, expected: &str) -> rootcause::Result<()> {
+        if fs::canonicalize(&self.path).ok().as_ref() != Some(&self.canonical)
+            || fs::read_to_string(&self.canonical)?.as_str() != expected
+        {
+            return Err(report!("Rust source changed during fixing").attach(format!("path={}", self.path.display())));
+        }
+
+        if self.source != expected {
+            fs::write(&self.canonical, &self.source).map_err(|error| {
+                report!("could not write Rust source")
+                    .attach(format!("path={}", self.path.display()))
+                    .attach(error)
+            })?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Keep the graph and its input snapshots together; topology edits rebuild ancestry before reuse.
 struct ProjectContext {
     roots: Vec<PathBuf>,
+    editions: HashMap<PathBuf, String>,
     sources: HashMap<PathBuf, String>,
     original_sources: HashMap<PathBuf, String>,
     missing_sources: HashSet<PathBuf>,
@@ -112,7 +139,7 @@ struct ProjectContext {
 }
 
 impl ProjectContext {
-    fn load(paths: &[PathBuf], rules: &SelectedRules) -> rootcause::Result<Self> {
+    fn load(paths: &[PathBuf], rules: &SelectedRules, mode: Mode) -> rootcause::Result<Self> {
         let mut sources = HashMap::new();
 
         for path in paths {
@@ -126,28 +153,59 @@ impl ProjectContext {
             );
         }
 
-        let discovery = if rules.iter().any(Rule::needs_module_context) {
+        let needs_modules = rules.iter().any(Rule::needs_module_context);
+
+        let discovery = if needs_modules || matches!(mode, Mode::Write) {
             crate_roots::discover(paths)?
         } else {
             crate_roots::CrateRoots::default()
         };
+
         let mut missing_sources = HashSet::new();
-        let modules = discover_modules(&discovery.roots, &mut sources, &mut missing_sources)?;
+
+        let roots = if needs_modules || discovery.has_target_overrides {
+            discovery.roots
+        } else {
+            Vec::new()
+        };
+
+        let modules = discover_modules(&roots, &mut sources, &mut missing_sources)?;
 
         let mut original_sources = sources.clone();
+
         for manifest in discovery.manifests {
             let text = fs::read_to_string(&manifest)
                 .map_err(|error| report!("could not read Cargo manifest").attach(error))?;
+
             original_sources.insert(manifest, text);
         }
 
         Ok(Self {
-            roots: discovery.roots,
+            roots,
+            editions: discovery.editions,
             sources,
             original_sources,
             missing_sources,
             modules,
         })
+    }
+
+    fn edition(&self, path: &Path) -> Option<&str> {
+        if let Some(edition) = self.editions.get(path) {
+            return Some(edition);
+        }
+
+        let mut editions = self.modules.crate_roots(path).map(|root| self.editions.get(root));
+
+        if let Some(Some(edition)) = editions.next()
+            && editions.all(|other| other == Some(edition))
+        {
+            return Some(edition);
+        }
+
+        path.ancestors()
+            .skip(1)
+            .find_map(|candidate| self.editions.get(candidate).map(String::as_str))
     }
 
     fn update(&mut self, path: &Path, source: &str, parsed: &File) -> rootcause::Result<()> {
@@ -206,6 +264,7 @@ fn discover_modules(
         } else {
             let source = fs::read_to_string(&canonical)?;
             sources.insert(canonical.clone(), source.clone());
+
             source
         };
 
@@ -214,31 +273,21 @@ fn discover_modules(
     .map_err(|error| report!("could not discover Rust modules").attach(error))
 }
 
-fn rewrite_source(
-    path: &Path,
-    source: &str,
-    rules: &SelectedRules,
-    project: &mut ProjectContext,
-) -> rootcause::Result<String> {
-    let mut current = source.to_owned();
+fn apply_rule(path: &Path, source: &str, rule: &dyn Rule, project: &mut ProjectContext) -> rootcause::Result<String> {
+    let file = parse_source(path, source)?;
 
-    for rule in rules.iter() {
-        let file = parse_source(path, &current)?;
-        let ctx = FileContext {
-            path,
-            source: &current,
-            file: &file,
-            modules: &project.modules,
-        };
-        let plan = rule.analyze(&ctx)?;
-        let fixed = plan.apply_edits()?;
-        let parsed = parse_source(path, &fixed)?;
-        project.update(path, &fixed, &parsed)?;
+    let ctx = FileContext {
+        path,
+        source,
+        file: &file,
+        modules: &project.modules,
+    };
 
-        current = fixed;
-    }
+    let fixed = rule.analyze(&ctx)?.apply_edits()?;
+    let parsed = parse_source(path, &fixed)?;
+    project.update(path, &fixed, &parsed)?;
 
-    Ok(current)
+    Ok(fixed)
 }
 
 fn collect_findings(
@@ -248,16 +297,19 @@ fn collect_findings(
     modules: &ModuleGraph,
 ) -> rootcause::Result<Vec<RuleFinding>> {
     let file = parse_source(path, source)?;
+
     let ctx = FileContext {
         path,
         source,
         file: &file,
         modules,
     };
+
     let mut findings = Vec::new();
 
     for rule in rules.iter() {
         let plan = rule.analyze(&ctx)?;
+
         findings.extend(plan.into_findings().into_iter().map(|finding| RuleFinding {
             rule_id: rule.id(),
             finding,
@@ -292,6 +344,7 @@ mod tests {
             #[path = "child.rs"]
             mod renamed;
         "#;
+
         let parsed = syn::parse_file(source).unwrap();
         project.update(&root, source, &parsed).unwrap();
 
@@ -322,6 +375,7 @@ mod tests {
 
     fn project() -> (tempfile::TempDir, PathBuf, ProjectContext) {
         let directory = tempfile::tempdir().unwrap();
+
         std::fs::write(
             directory.path().join("Cargo.toml"),
             r#"
@@ -335,7 +389,9 @@ mod tests {
         "#,
         )
         .unwrap();
+
         let root = directory.path().join("lib.rs");
+
         std::fs::write(
             &root,
             r"
@@ -343,10 +399,11 @@ mod tests {
         ",
         )
         .unwrap();
+
         std::fs::write(directory.path().join("child.rs"), "").unwrap();
         let root = std::fs::canonicalize(root).unwrap();
         let rules = SelectedRules::try_from(vec!["path-anchoring".to_owned()]).unwrap();
-        let project = ProjectContext::load(std::slice::from_ref(&root), &rules).unwrap();
+        let project = ProjectContext::load(std::slice::from_ref(&root), &rules, Mode::Write).unwrap();
 
         (directory, root, project)
     }
