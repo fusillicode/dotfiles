@@ -29,7 +29,7 @@ mod path_anchoring_rule;
 static RULES: &[&dyn Rule] = &[
     &PathAnchoringRule,
     &ImportAliasingRule,
-    &CallQualificationRule,
+    &CallQualificationRule::Standalone,
     &ItemQualificationRule,
     &ItemOrderingRule,
     BLANK_LINES_RULE,
@@ -51,7 +51,22 @@ pub(super) struct SelectedRules(Vec<&'static dyn Rule>);
 
 impl SelectedRules {
     pub(super) fn structural(&self) -> impl Iterator<Item = &'static dyn Rule> + '_ {
-        self.iter().filter(|rule| rule.id() != BLANK_LINES_RULE.id())
+        let selected = |id| self.iter().any(|rule| rule.id() == id);
+        let calls = CallQualificationRule::Standalone.id();
+        let aliases = ImportAliasingRule.id();
+        let pair = selected(aliases) && selected(calls);
+
+        self.iter().filter_map(move |rule| {
+            if rule.id() == BLANK_LINES_RULE.id() || (pair && rule.id() == aliases) {
+                return None;
+            }
+
+            if pair && rule.id() == calls {
+                return Some(&CallQualificationRule::WithAliases as &dyn Rule);
+            }
+
+            Some(rule)
+        })
     }
 
     pub(super) fn iter(&self) -> impl Iterator<Item = &'static dyn Rule> + '_ {

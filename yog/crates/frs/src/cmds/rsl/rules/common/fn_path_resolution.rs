@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use syn::Path;
 
 use crate::cmds::rsl::engine::FileContext;
@@ -33,8 +35,14 @@ pub fn expected_fn_path(
     idx: &ModuleIdx<'_>,
     current_module: &[String],
     path: &Path,
+    aliases: &HashMap<String, String>,
 ) -> Option<FnCallSuggestion> {
-    let parts = path_resolution::path_parts(path)?;
+    let mut parts = path_resolution::path_parts(path)?;
+    let first = parts.first_mut()?;
+
+    if let Some(name) = aliases.get(first) {
+        first.clone_from(name);
+    }
 
     if path_resolution::is_non_fn_call_path(&parts) || path_resolution::is_associated_fn_path(&parts) {
         return None;
@@ -51,11 +59,11 @@ pub fn expected_fn_path(
         return None;
     }
 
-    let name = parts.last()?;
-
     if parts.len() == 1 {
-        // TODO: Resolve bare calls whose definitions are outside the current file.
-        return imported_fn_path(idx, current_module, name);
+        // Look up the original binding even when its spelling will change.
+        let name = path.segments.first()?.ident.to_string();
+
+        return imported_fn_path(idx, current_module, &name, aliases);
     }
 
     let qualified = fn_path_tail(&parts);
@@ -67,6 +75,7 @@ pub fn expected_fn_path(
     let expected_path = qualified
         .get(qualified.len().saturating_sub(2)..)
         .map(|parts| parts.join("::"))?;
+
     let fn_idx = parts.len().saturating_sub(1);
     let target_module = path_resolution::normalize_path(current_module, parts.get(..fn_idx).unwrap_or_default());
 
@@ -102,14 +111,24 @@ fn is_same_module_fn(ctx: &FileContext<'_>, idx: &ModuleIdx<'_>, current_module:
     }
 }
 
-fn imported_fn_path(idx: &ModuleIdx<'_>, current_module: &[String], name: &str) -> Option<FnCallSuggestion> {
+fn imported_fn_path(
+    idx: &ModuleIdx<'_>,
+    current_module: &[String],
+    name: &str,
+    aliases: &HashMap<String, String>,
+) -> Option<FnCallSuggestion> {
     let binding = import_resolution::imported_binding(idx, current_module, name)?;
     let source_path = &binding.path;
     let source_module = binding.source_path.get(..binding.source_path.len().saturating_sub(1))?;
 
     let fn_idx = source_path.len().saturating_sub(1);
     let target_module = source_path.get(..fn_idx)?;
-    let expected_path = if is_module_root(source_module) {
+
+    let expected_path = if let [module, function] = binding.source_path.as_slice()
+        && let Some(replacement) = aliases.get(module)
+    {
+        format!("{replacement}::{function}")
+    } else if is_module_root(source_module) {
         binding.source_path.join("::")
     } else {
         (source_path.len() >= 2)
@@ -134,9 +153,11 @@ fn module_access(
     target_module: &[String],
 ) -> Option<ModuleAccess> {
     let source_module_path = source_path.get(..source_path.len().saturating_sub(1))?;
+
     if is_module_root(source_module_path) {
         return Some(ModuleAccess::Anchored);
     }
+
     let module_name = target_module.last()?;
 
     if let Some(access) = available_module(idx, current_module, module_name, target_module) {
@@ -174,9 +195,11 @@ fn available_module(
     let scope = idx.info.get(current_module)?;
     let mut local_module = current_module.to_vec();
     local_module.push(module_name.to_owned());
+
     if scope.definitions.contains(module_name) && local_module == target_module && idx.modules.contains(&local_module) {
         return Some(ModuleAccess::Declared);
     }
+
     scope
         .imports
         .iter()
@@ -190,6 +213,7 @@ fn fn_path_tail(parts: &[String]) -> &[String] {
     while matches!(parts.get(first).map(String::as_str), Some("crate" | "self" | "super")) {
         first = first.saturating_add(1);
     }
+
     parts.get(first..).unwrap_or_default()
 }
 
@@ -215,6 +239,7 @@ fn local_fn(idx: &ModuleIdx<'_>, current_module: &[String], path: &Path) -> Opti
     if first_item > last_item {
         return None;
     }
+
     module_path.extend(parts.get(first_item..last_item)?.iter().cloned());
 
     if !module_idx::is_local_module_path(idx, &module_path) {
@@ -238,6 +263,7 @@ fn local_fn(idx: &ModuleIdx<'_>, current_module: &[String], path: &Path) -> Opti
     if scope.unknown_imports {
         return None;
     }
+
     None
 }
 
@@ -258,7 +284,9 @@ fn glob_imported_fn(idx: &ModuleIdx<'_>, scope: &ScopeInfo, name: &str) -> Optio
             // TODO: Resolve ambiguous names imported from multiple glob sources.
             return None;
         }
+
         candidate = Some(glob_module.clone());
     }
+
     candidate
 }

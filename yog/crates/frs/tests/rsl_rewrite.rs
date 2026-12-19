@@ -791,6 +791,75 @@ fn test_rsl_when_a_change_is_blocked_reports_its_exact_cause(
     assert_eq!(output.stderr, Vec::<u8>::new());
 }
 
+#[rstest::rstest]
+#[case::module_alias(
+    "use std::fs as files;\nuse files::read;\nfn load(){let _=read(\"a\");}",
+    "use std::fs;\n\nfn load() {\n    let _ = fs::read(\"a\");\n}\n"
+)]
+#[case::occupied_module_name(
+    "use std::fs as files;\nuse files::read;\nfn load(){let _=read(\"a\");}\nmod fs {}",
+    "use std::fs as files;\n\nfn load() {\n    let _ = files::read(\"a\");\n}\nmod fs {}\n"
+)]
+#[case::callback(
+    "use std::fs::read_to_string as read_file;\nuse std::io::read_to_string;\nfn run(){let _=[\"a\"].map(read_file);let _=read_to_string(&b\"\"[..]);}",
+    "use std::fs::read_to_string;\nuse std::io;\n\nfn run() {\n    let _ = [\"a\"].map(read_to_string);\n    let _ = io::read_to_string(&b\"\"[..]);\n}\n"
+)]
+#[case::uppercase_alias(
+    "use std::fs::read as Read;\nfn load(){let _=Read(\"a\");}",
+    "use std::fs;\n\nfn load() {\n    let _ = fs::read(\"a\");\n}\n"
+)]
+#[case::both_directions(
+    "use std::fs::read_to_string as ReadFile;\nuse std::io::read_to_string;\nfn run(){let _=ReadFile(\"file\");let _=read_to_string(&b\"\"[..]);}",
+    "use std::fs;\nuse std::io;\n\nfn run() {\n    let _ = fs::read_to_string(\"file\");\n    let _ = io::read_to_string(&b\"\"[..]);\n}\n"
+)]
+#[case::required_by_new_import(
+    "use std::sync as threads;\nuse threads::mpsc::channel;\nfn load(){let _=channel::<i32>();}",
+    "use std::sync as threads;\nuse threads::mpsc;\n\nfn load() {\n    let _ = mpsc::channel::<i32>();\n}\n"
+)]
+#[case::shadowed_call(
+    "use std::fs as files;\nuse files::read;\nfn load(){struct files;let _=read(\"a\");}",
+    "use files::read;\nuse std::fs as files;\nfn load() {\n    struct files;\n    let _ = read(\"a\");\n}\n"
+)]
+#[case::grouped_import(
+    "use std::fs as files;\nuse files::{read, write};\nfn load(){let _=read(\"a\");let _=write(\"a\", \"b\");}",
+    "use std::fs;\n\nfn load() {\n    let _ = fs::read(\"a\");\n    let _ = fs::write(\"a\", \"b\");\n}\n"
+)]
+#[case::cycle_keeps_only_the_conflicting_sites(
+    "use crate::outer::task::task as Task;\nuse std::fs::read as Read;\nfn run(){Task();let _=Read(\"a\");}\nmod outer{pub mod task{pub fn task(){}}}",
+    "use crate::outer::task::task as Task;\nuse std::fs;\n\nfn run() {\n    Task();\n    let _ = fs::read(\"a\");\n}\nmod outer {\n    pub mod task {\n        pub fn task() {}\n    }\n}\n"
+)]
+#[case::constructor(
+    "use std::option::Option::Some as make;\nfn run(){let _=make(3);}",
+    "use std::option::Option::Some;\nfn run() {\n    let _ = Some(3);\n}\n"
+)]
+#[case::macro_reference(
+    "use std::fs::read as Read;\nfn load(){let _=Read(\"a\");let _=stringify!(Read);}",
+    "use std::fs::read as Read;\nfn load() {\n    let _ = Read(\"a\");\n    let _ = stringify!(Read);\n}\n"
+)]
+#[case::exported_alias(
+    "pub use std::fs as files;\nuse files::read;\nfn load(){let _=read(\"a\");}",
+    "pub use std::fs as files;\n\nfn load() {\n    let _ = files::read(\"a\");\n}\n"
+)]
+fn test_rsl_when_aliases_and_calls_interact_finishes_in_one_write(
+    #[case] source: &str,
+    #[case] expected: &str,
+    #[values(&[] as &[&str], &["--rules", "import-aliasing,call-qualification"])] options: &[&str],
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("lib.rs");
+    fs::write(&path, source).unwrap();
+    fs::write(directory.path().join("rustfmt.toml"), "edition = '2024'\n").unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
+    command.arg("rsl").args(options).arg(&path);
+
+    for _ in 0..2 {
+        let output = command.output().unwrap();
+
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    }
+}
+
 #[test]
 fn test_rsl_when_reporting_multiple_rules_inspects_the_same_snapshot() {
     let directory = tempfile::tempdir().unwrap();

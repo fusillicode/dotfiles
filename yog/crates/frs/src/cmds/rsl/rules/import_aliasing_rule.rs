@@ -10,6 +10,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
+use proc_macro2::LineColumn;
 use proc_macro2::Span;
 use proc_macro2::TokenStream;
 use proc_macro2::TokenTree;
@@ -60,23 +61,34 @@ impl Rule for ImportAliasingRule {
         let idx = common::module_idx(ctx.file);
 
         for scope in &idx.scopes {
-            analyze_scope(&idx, scope, &mut plan)?;
+            for change in proposals(&idx, scope, &CallEffects::default(), &mut plan) {
+                change.add_to_plan(&mut plan)?;
+            }
         }
 
         Ok(plan)
     }
 }
 
-struct Change {
+#[derive(Default)]
+pub(super) struct CallEffects {
+    pub(super) removed: HashSet<LineColumn>,
+    pub(super) replaced: HashSet<LineColumn>,
+    pub(super) reserved: HashSet<String>,
+    pub(super) roots: HashSet<String>,
+}
+
+pub(super) struct Change {
+    pub(super) binding: LineColumn,
     span: Span,
-    alias: String,
-    original: String,
+    pub(super) alias: String,
+    pub(super) original: String,
     alias_suffix: Range<usize>,
     references: Vec<(Span, String)>,
 }
 
 impl Change {
-    fn add_to_plan(&self, plan: &mut RulePlan<'_>) -> rootcause::Result<()> {
+    pub(super) fn add_to_plan(&self, plan: &mut RulePlan<'_>) -> rootcause::Result<()> {
         plan.edits.replace(self.alias_suffix.clone(), String::new())?;
 
         for (span, replacement) in &self.references {
@@ -140,16 +152,29 @@ impl From<BlockReason> for FixBlockReason {
     }
 }
 
-fn analyze_scope(idx: &ModuleIdx<'_>, scope: &ModuleScope<'_>, plan: &mut RulePlan<'_>) -> rootcause::Result<()> {
+pub(super) fn proposals(
+    idx: &ModuleIdx<'_>,
+    scope: &ModuleScope<'_>,
+    calls: &CallEffects,
+    plan: &mut RulePlan<'_>,
+) -> Vec<Change> {
+    let mut changes = Vec::new();
+
     let Some(info) = idx.info.get(&scope.path) else {
-        return Ok(());
+        return changes;
     };
 
     let mut claimed: HashSet<_> = info
         .definitions
         .iter()
         .cloned()
-        .chain(info.imports.iter().map(|binding| binding.name.clone()))
+        .chain(calls.reserved.iter().cloned())
+        .chain(
+            info.imports
+                .iter()
+                .filter(|binding| !calls.removed.contains(&binding.span.start()))
+                .map(|binding| binding.name.clone()),
+        )
         .collect();
 
     let local = common::local_names(scope.items);
@@ -173,30 +198,10 @@ fn analyze_scope(idx: &ModuleIdx<'_>, scope: &ModuleScope<'_>, plan: &mut RulePl
             continue;
         }
 
-        let mut references = AliasReferences {
-            alias: &alias,
-            original: &original,
-            replacements: Vec::new(),
-            opaque: false,
-            captures_existing_name: false,
-        };
-
-        for item in scope.items {
-            references.visit_item(item);
-        }
+        let references = AliasReferences::collect(scope, &alias, &original, calls);
 
         let cross_module = idx.scopes.iter().filter(|other| other.path != scope.path).any(|other| {
-            let mut references = AliasReferences {
-                alias: &alias,
-                original: &original,
-                replacements: Vec::new(),
-                opaque: false,
-                captures_existing_name: false,
-            };
-
-            for item in other.items {
-                references.visit_item(item);
-            }
+            let references = AliasReferences::collect(other, &alias, &original, calls);
 
             !references.replacements.is_empty()
                 || references.opaque
@@ -223,7 +228,7 @@ fn analyze_scope(idx: &ModuleIdx<'_>, scope: &ModuleScope<'_>, plan: &mut RulePl
             Some(ImportError::NameConflict { name: original.clone() }.into())
         } else if cross_module {
             Some(BlockReason::CrossModuleReferences.into())
-        } else if references.opaque {
+        } else if references.opaque || calls.roots.contains(&alias) {
             Some(BlockReason::UnresolvedReferences.into())
         } else if module_idx::has_external_modules(scope.items) {
             Some(BlockReason::ExternalModules.into())
@@ -234,6 +239,7 @@ fn analyze_scope(idx: &ModuleIdx<'_>, scope: &ModuleScope<'_>, plan: &mut RulePl
         let replacements = references.replacements;
 
         let change = Change {
+            binding: rename.ident.span().start(),
             span: rename.rename.span(),
             alias,
             original,
@@ -253,11 +259,11 @@ fn analyze_scope(idx: &ModuleIdx<'_>, scope: &ModuleScope<'_>, plan: &mut RulePl
             continue;
         }
 
-        change.add_to_plan(plan)?;
-        claimed.insert(change.original);
+        claimed.insert(change.original.clone());
+        changes.push(change);
     }
 
-    Ok(())
+    changes
 }
 
 fn imports_scope_through_globs(idx: &ModuleIdx<'_>, importer: &ModuleScope<'_>, source: &[String]) -> bool {
@@ -339,6 +345,7 @@ fn collect_aliases<'ast>(
 }
 
 struct AliasReferences<'name> {
+    calls: &'name CallEffects,
     alias: &'name str,
     original: &'name str,
     replacements: Vec<(Span, String)>,
@@ -346,7 +353,24 @@ struct AliasReferences<'name> {
     captures_existing_name: bool,
 }
 
-impl AliasReferences<'_> {
+impl<'name> AliasReferences<'name> {
+    fn collect(scope: &ModuleScope<'_>, alias: &'name str, original: &'name str, calls: &'name CallEffects) -> Self {
+        let mut references = Self {
+            calls,
+            alias,
+            original,
+            replacements: Vec::new(),
+            opaque: false,
+            captures_existing_name: false,
+        };
+
+        for item in scope.items {
+            references.visit_item(item);
+        }
+
+        references
+    }
+
     fn tokens(&mut self, tokens: TokenStream) {
         let mut pending = vec![tokens];
 
@@ -383,6 +407,7 @@ impl<'ast> Visit<'ast> for AliasReferences<'_> {
     fn visit_path(&mut self, path: &'ast Path) {
         if let Some(first) = path.segments.first()
             && path.leading_colon.is_none()
+            && !self.calls.replaced.contains(&first.ident.span().start())
         {
             if first.ident == self.alias {
                 self.replacements.push((first.ident.span(), self.original.to_owned()));
@@ -435,6 +460,7 @@ impl<'ast> Visit<'ast> for AliasReferences<'_> {
         if bindings
             .bindings
             .iter()
+            .filter(|binding| !self.calls.removed.contains(&binding.span.start()))
             .any(|binding| binding.source_path.iter().any(|part| part == self.alias))
         {
             self.opaque = true;

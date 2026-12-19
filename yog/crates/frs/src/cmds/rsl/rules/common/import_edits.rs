@@ -110,6 +110,7 @@ impl ImportEdits {
         info: &ScopeInfo,
         analysis: &CallAnalysis<'_>,
         removed: &HashSet<usize>,
+        aliases: &HashMap<String, String>,
     ) -> Self {
         Self {
             bindings: info
@@ -117,7 +118,11 @@ impl ImportEdits {
                 .iter()
                 .enumerate()
                 .filter(|(index, _)| !removed.contains(index))
-                .map(|(_, binding)| (binding.name.clone(), binding.source_path.join("::")))
+                .map(|(_, binding)| {
+                    let name = aliases.get(&binding.name).unwrap_or(&binding.name);
+
+                    (name.clone(), binding.source_path.join("::"))
+                })
                 .collect(),
             reserved: LocalNames {
                 names: fn_call_analysis::module_type_names(scope.items),
@@ -135,9 +140,11 @@ impl ImportEdits {
         if self.unknown {
             return Err(ImportError::UnknownImports);
         }
+
         if self.reserved.has_unknown_bindings() {
             return Err(ImportError::UnknownBindings);
         }
+
         if self.reserved.contains(name) {
             return Err(ImportError::NameConflict { name: name.to_owned() });
         }
@@ -165,16 +172,24 @@ impl ImportEdits {
         scope: &ModuleScope<'_>,
     ) -> Result<(), ImportError> {
         let name = path.rsplit("::").next().unwrap_or(path);
+
         if self.bindings.get(name).is_some_and(|existing| existing == path) {
             return Ok(());
         }
+
         if module_idx::has_external_modules(scope.items) {
             return Err(ImportError::ExternalModuleReferences);
         }
+
         if self.capture_names.contains(name) {
             return Err(ImportError::ExistingReferences { name: name.to_owned() });
         }
+
         self.request(path)
+    }
+
+    pub(in crate::cmds::rsl::rules) fn additions(&self) -> impl Iterator<Item = &str> {
+        self.additions.iter().map(String::as_str)
     }
 
     pub(in crate::cmds::rsl::rules) fn apply(
@@ -189,6 +204,7 @@ impl ImportEdits {
 
         let spans: Vec<_> = scope.items.iter().map(Spanned::span).collect();
         let ranges = source::item_ranges_with_attached_comments(ctx.source, &spans, scope.body_start);
+
         let offset = ranges
             .first()
             .map_or_else(|| editor.offset(scope.body_start), |range| range.byte_range.start);
@@ -196,10 +212,12 @@ impl ImportEdits {
         let newline = if ctx.source.contains("\r\n") { "\r\n" } else { "\n" };
         let prefix = ctx.source.get(..offset).unwrap_or_default();
         let suffix = ctx.source.get(offset..).unwrap_or_default();
+
         let indentation = suffix
             .split(|character| !matches!(character, ' ' | '\t'))
             .next()
             .unwrap_or_default();
+
         let mut insertion = if prefix.is_empty() || prefix.ends_with('\n') {
             String::new()
         } else {
@@ -251,6 +269,7 @@ impl<'ast> Visit<'ast> for LocalNames {
                 .iter()
                 .map(|segment| segment.ident.to_string()),
         );
+
         if let Meta::List(meta) = &attribute.meta {
             self.names.extend(common::token_names(meta.tokens.clone()));
         }
@@ -284,6 +303,7 @@ impl<'ast> Visit<'ast> for LocalNames {
             if let Item::Use(item_use) = item {
                 let bindings = import_resolution::use_bindings(&item_use.tree, &[]);
                 self.unknown |= bindings.unknown;
+
                 self.names
                     .extend(bindings.bindings.into_iter().map(|binding| binding.name));
             }
@@ -304,6 +324,7 @@ impl<'ast> Visit<'ast> for LocalNames {
         {
             self.names.insert(root.ident.to_string());
         }
+
         self.names.extend(common::token_names(mac.tokens.clone()));
     }
 
