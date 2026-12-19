@@ -292,6 +292,67 @@ fn test_rsl_when_outside_cargo_uses_configured_edition_and_line_endings(#[case] 
     );
 }
 
+#[rstest::rstest]
+#[case::parent_alias(
+    "use super as parent;",
+    "parent::Thing",
+    "use crate as parent;\n    use parent::Thing;",
+    "Thing"
+)]
+#[case::root_alias(
+    "use crate as root;",
+    "root::Thing",
+    "use crate as root;\n    use root::Thing;",
+    "Thing"
+)]
+#[case::relative_import("use self::super::Thing;", "Thing", "use crate::Thing;", "Thing")]
+#[case::relative_path(
+    "use self::super as root;",
+    "self::super::Thing",
+    "use crate as root;",
+    "crate::Thing"
+)]
+#[case::grouped_parents(
+    "use self::{super as parent, super::Thing};",
+    "Thing",
+    "use self::{super as parent, super::Thing};",
+    "Thing"
+)]
+fn test_rsl_when_paths_reach_the_crate_root_preserves_required_aliases_and_anchors_paths(
+    #[case] import: &str,
+    #[case] ty: &str,
+    #[case] expected_import: &str,
+    #[case] expected_type: &str,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("lib.rs");
+
+    fs::write(
+        directory.path().join("Cargo.toml"),
+        "[package]\nname='sample'\nversion='0.1.0'\nedition='2024'\n[lib]\npath='lib.rs'\n[workspace]\n",
+    )
+    .unwrap();
+
+    fs::write(
+        &path,
+        format!("struct Thing; mod inner {{ {import} fn run(_: {ty}) {{}} }}"),
+    )
+    .unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .arg("rsl")
+        .arg(&path)
+        .output()
+        .unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+
+    let expected =
+        format!("struct Thing;\nmod inner {{\n    {expected_import}\n    fn run(_: {expected_type}) {{}}\n}}\n");
+
+    assert_eq!(fs::read_to_string(path).unwrap(), expected);
+}
+
 #[test]
 fn test_rsl_when_a_file_has_multiple_modules_only_anchors_agreed_paths() {
     let directory = tempfile::tempdir().unwrap();

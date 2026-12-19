@@ -4,7 +4,7 @@
 //! and use `PathBuf` wherever that import was used as `FilePath`.
 //!
 //! Keep the alias when removing it could cause a name conflict, change a name exposed to other code,
-//! or require changes that cannot be checked from this file. Imports named `_` stay unchanged.
+//! or require changes that cannot be checked from this file. Keep required aliases and imports named `_`.
 //! Also keep aliases mentioned in quoted text inside attributes or macros.
 
 use std::collections::HashSet;
@@ -56,6 +56,7 @@ impl Rule for ImportAliasingRule {
             edits: SourceEditor::new(ctx.source),
             findings: Vec::new(),
         };
+
         let idx = common::module_idx(ctx.file);
 
         for scope in &idx.scopes {
@@ -77,10 +78,13 @@ struct Change {
 impl Change {
     fn add_to_plan(&self, plan: &mut RulePlan<'_>) -> rootcause::Result<()> {
         plan.edits.replace(self.alias_suffix.clone(), String::new())?;
+
         for (span, replacement) in &self.references {
             plan.edits.replace_span(*span, replacement)?;
         }
+
         plan.record_fixable(self);
+
         Ok(())
     }
 }
@@ -147,6 +151,7 @@ fn analyze_scope(idx: &ModuleIdx<'_>, scope: &ModuleScope<'_>, plan: &mut RulePl
         .cloned()
         .chain(info.imports.iter().map(|binding| binding.name.clone()))
         .collect();
+
     let local = common::local_names(scope.items);
     let mut aliases = Vec::new();
 
@@ -164,7 +169,7 @@ fn analyze_scope(idx: &ModuleIdx<'_>, scope: &ModuleScope<'_>, plan: &mut RulePl
     {
         let alias = rename.rename.to_string();
 
-        if alias == "_" {
+        if alias == "_" || matches!(original.as_str(), "crate" | "self" | "super") {
             continue;
         }
 
@@ -203,7 +208,9 @@ fn analyze_scope(idx: &ModuleIdx<'_>, scope: &ModuleScope<'_>, plan: &mut RulePl
                 || local.contains(&original)
                 || local.contains(&alias)
                 || references.captures_existing_name);
+
         let exported = !matches!(import.vis, Visibility::Inherited);
+
         let reason = if exported && alias != original {
             Some(FixBlockReason::from(BlockReason::ExportedAlias))
         } else if common::has_conditional_attributes(&import.attrs) {
@@ -225,6 +232,7 @@ fn analyze_scope(idx: &ModuleIdx<'_>, scope: &ModuleScope<'_>, plan: &mut RulePl
         };
 
         let replacements = references.replacements;
+
         let change = Change {
             span: rename.rename.span(),
             alias,
@@ -239,6 +247,7 @@ fn analyze_scope(idx: &ModuleIdx<'_>, scope: &ModuleScope<'_>, plan: &mut RulePl
         }
 
         let text = plan.edits.source_range(change.alias_suffix.clone());
+
         if text.contains("/*") || text.contains("//") {
             plan.record_blocked(&change, common::comments_reason());
             continue;
@@ -403,6 +412,7 @@ impl<'ast> Visit<'ast> for AliasReferences<'_> {
                     .map_or_else(Span::call_site, |segment| segment.ident.span()),
                 format!("{}: {}", self.alias, self.original),
             ));
+
             return;
         }
 

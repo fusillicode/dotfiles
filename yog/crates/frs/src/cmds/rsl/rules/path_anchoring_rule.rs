@@ -43,6 +43,7 @@ impl Rule for PathAnchoringRule {
             edits: SourceEditor::new(ctx.source),
             findings: Vec::new(),
         };
+
         let mut visitor = RelativeModuleReferences {
             test_module: false,
             prefixes: Vec::new(),
@@ -53,6 +54,7 @@ impl Rule for PathAnchoringRule {
 
         for prefix in visitor.prefixes {
             let text = plan.edits.source_range(plan.edits.span_range(prefix.span));
+
             let change = Change {
                 span: prefix.span,
                 path: text,
@@ -165,8 +167,8 @@ impl RelativeModuleReferences {
             if let UseTree::Path(path) = current
                 && path.ident == "self"
             {
-                self.prefix(&[path.ident.span()], 0);
-                continue;
+                spans.push(path.ident.span());
+                current = &path.tree;
             }
 
             while let UseTree::Path(path) = current
@@ -178,6 +180,8 @@ impl RelativeModuleReferences {
             }
 
             match current {
+                // Anchoring the shared prefix would strand a `super` after an absolute path.
+                UseTree::Group(group) if !spans.is_empty() && group.items.iter().any(starts_with_super) => continue,
                 UseTree::Name(name) if name.ident == "super" => {
                     spans.push(name.ident.span());
                     parents = parents.saturating_add(1);
@@ -198,6 +202,16 @@ impl RelativeModuleReferences {
                 pending.extend(group.items.iter().rev());
             }
         }
+    }
+}
+
+fn starts_with_super(tree: &UseTree) -> bool {
+    match tree {
+        UseTree::Path(path) => path.ident == "super",
+        UseTree::Name(name) => name.ident == "super",
+        UseTree::Rename(rename) => rename.ident == "super",
+        UseTree::Group(group) => group.items.iter().any(starts_with_super),
+        UseTree::Glob(_) => false,
     }
 }
 
@@ -223,6 +237,7 @@ impl<'ast> Visit<'ast> for RelativeModuleReferences {
 
     fn visit_item_use(&mut self, item: &'ast ItemUse) {
         self.visit_visibility(&item.vis);
+
         let allowed = self.test_module
             && matches!(item.vis, Visibility::Inherited)
             && matches!(&item.tree, UseTree::Path(path) if path.ident == "super" && matches!(path.tree.as_ref(), UseTree::Glob(_)));
@@ -233,19 +248,24 @@ impl<'ast> Visit<'ast> for RelativeModuleReferences {
     }
 
     fn visit_path(&mut self, path: &'ast Path) {
-        if path.leading_colon.is_none()
-            && path.segments.len() > 1
-            && let Some(segment) = path.segments.first().filter(|segment| segment.ident == "self")
-        {
-            self.prefix(&[segment.ident.span()], 0);
-        } else if path.leading_colon.is_none() {
-            let spans: Vec<_> = path
-                .segments
-                .iter()
-                .take_while(|segment| segment.ident == "super")
-                .map(|segment| segment.ident.span())
-                .collect();
-            self.prefix(&spans, spans.len());
+        if path.leading_colon.is_none() {
+            let mut segments = path.segments.iter().peekable();
+            let mut spans = Vec::new();
+
+            if path.segments.len() > 1
+                && let Some(segment) = segments.next_if(|segment| segment.ident == "self")
+            {
+                spans.push(segment.ident.span());
+            }
+
+            let mut parents = 0_usize;
+
+            for segment in segments.take_while(|segment| segment.ident == "super") {
+                spans.push(segment.ident.span());
+                parents = parents.saturating_add(1);
+            }
+
+            self.prefix(&spans, parents);
         }
 
         visit::visit_path(self, path);
