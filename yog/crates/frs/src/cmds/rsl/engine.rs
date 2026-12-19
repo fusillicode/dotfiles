@@ -1,5 +1,15 @@
-//! Write mode applies structural rules, rustfmt and spacing, then reports on the final snapshot.
-//! Report mode only analyzes the supplied snapshot. Earlier plans and findings are never reused.
+//! Write mode applies structural rules in memory, then runs `rustfmt` and `blank-lines` on disk.
+//! Plan aliases and calls together because qualifying a call can free an alias.
+//! Report mode inspects the input without writing. Write mode reports on the final output.
+//!
+//! One pass can miss edits even with upfront formatting. The final `rustfmt` can expose a
+//! relative path. A child rewrite can free a parent alias. See `tests/rsl_rewrite.rs`.
+//!
+//! After changes, recheck structural rules across all selected files in memory.
+//! Reformat only files with new edits. Assume `rustfmt` and `blank-lines` are stable together.
+//!
+//! Stop when output is unchanged. To bound cycles, fail if structural edits remain after
+//! three formatting passes. Earlier writes stay on disk.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -48,17 +58,11 @@ pub(super) fn process_paths(
             continue;
         }
 
-        let mut source = project
+        let source = project
             .sources
             .get(canonical)
             .cloned()
             .ok_or_else(|| report!("missing Rust source snapshot"))?;
-
-        if matches!(mode, Mode::Write) {
-            for rule in rules.structural() {
-                source = apply_rule(canonical, &source, rule, &mut project)?;
-            }
-        }
 
         processed.push(ProcessedFile {
             path: path.clone(),
@@ -68,11 +72,7 @@ pub(super) fn process_paths(
     }
 
     if matches!(mode, Mode::Write) {
-        project.ensure_unchanged()?;
-
-        for file in &mut processed {
-            file.format(&mut project)?;
-        }
+        rewrite(&mut processed, rules, &mut project)?;
     }
 
     let mut reports = Vec::new();
@@ -87,6 +87,48 @@ pub(super) fn process_paths(
     Ok(reports)
 }
 
+fn rewrite(files: &mut [ProcessedFile], rules: &SelectedRules, project: &mut ProjectContext) -> rootcause::Result<()> {
+    const MAX_PASSES: usize = 3;
+
+    for pass in 0..=MAX_PASSES {
+        let mut pending = Vec::new();
+
+        for file in &mut *files {
+            file.apply_rules(rules.structural(), project)?;
+
+            if pass == 0 || project.disk_sources.get(&file.canonical) != Some(&file.source) {
+                pending.push(file);
+            }
+        }
+
+        if pending.is_empty() {
+            return Ok(());
+        }
+
+        if pass == MAX_PASSES {
+            return Err(
+                report!("rsl did not stabilize after {MAX_PASSES} passes").attach(format!(
+                    "paths={:?}",
+                    pending.iter().map(|file| &file.path).collect::<Vec<_>>()
+                )),
+            );
+        }
+
+        project.ensure_unchanged()?;
+        let mut changed = false;
+
+        for file in pending {
+            changed |= file.format(project)?;
+        }
+
+        if !changed || rules.structural().next().is_none() {
+            break;
+        }
+    }
+
+    Ok(())
+}
+
 struct ProcessedFile {
     path: PathBuf,
     canonical: PathBuf,
@@ -94,9 +136,40 @@ struct ProcessedFile {
 }
 
 impl ProcessedFile {
-    fn format(&mut self, project: &mut ProjectContext) -> rootcause::Result<()> {
+    fn apply_rules(
+        &mut self,
+        rules: impl Iterator<Item = &'static dyn Rule>,
+        project: &mut ProjectContext,
+    ) -> rootcause::Result<()> {
+        let mut parsed = parse_source(&self.canonical, &self.source)?;
+
+        if project.sources.get(&self.canonical) != Some(&self.source) {
+            project.update(&self.canonical, &self.source, &parsed)?;
+        }
+
+        for rule in rules {
+            let ctx = FileContext {
+                path: &self.canonical,
+                source: &self.source,
+                file: &parsed,
+                modules: &project.modules,
+            };
+
+            let next = rule.analyze(&ctx)?.apply_edits()?;
+
+            if next != self.source {
+                parsed = parse_source(&self.canonical, &next)?;
+                project.update(&self.canonical, &next, &parsed)?;
+                self.source = next;
+            }
+        }
+
+        Ok(())
+    }
+
+    fn format(&mut self, project: &mut ProjectContext) -> rootcause::Result<bool> {
         let original = project
-            .original_sources
+            .disk_sources
             .get(&self.canonical)
             .ok_or_else(|| report!("missing Rust source snapshot"))?;
 
@@ -104,9 +177,13 @@ impl ProcessedFile {
         rustfmt::format(&self.canonical, project.edition(&self.canonical))?;
 
         let formatted = fs::read_to_string(&self.canonical)?;
-        self.source = apply_rule(&self.canonical, &formatted, BLANK_LINES_RULE, project)?;
+        self.source.clone_from(&formatted);
+        self.apply_rules(std::iter::once(BLANK_LINES_RULE), project)?;
+        self.save(&formatted)?;
 
-        self.save(&formatted)
+        let previous = project.disk_sources.insert(self.canonical.clone(), self.source.clone());
+
+        Ok(previous.as_ref() != Some(&self.source))
     }
 
     fn save(&self, expected: &str) -> rootcause::Result<()> {
@@ -133,7 +210,7 @@ struct ProjectContext {
     roots: Vec<PathBuf>,
     editions: HashMap<PathBuf, String>,
     sources: HashMap<PathBuf, String>,
-    original_sources: HashMap<PathBuf, String>,
+    disk_sources: HashMap<PathBuf, String>,
     missing_sources: HashSet<PathBuf>,
     modules: ModuleGraph,
 }
@@ -171,20 +248,20 @@ impl ProjectContext {
 
         let modules = discover_modules(&roots, &mut sources, &mut missing_sources)?;
 
-        let mut original_sources = sources.clone();
+        let mut disk_sources = sources.clone();
 
         for manifest in discovery.manifests {
             let text = fs::read_to_string(&manifest)
                 .map_err(|error| report!("could not read Cargo manifest").attach(error))?;
 
-            original_sources.insert(manifest, text);
+            disk_sources.insert(manifest, text);
         }
 
         Ok(Self {
             roots,
             editions: discovery.editions,
             sources,
-            original_sources,
+            disk_sources,
             missing_sources,
             modules,
         })
@@ -216,9 +293,7 @@ impl ProjectContext {
             self.modules = discover_modules(&self.roots, &mut self.sources, &mut self.missing_sources)?;
 
             for (path, source) in &self.sources {
-                self.original_sources
-                    .entry(path.clone())
-                    .or_insert_with(|| source.clone());
+                self.disk_sources.entry(path.clone()).or_insert_with(|| source.clone());
             }
         }
 
@@ -226,7 +301,7 @@ impl ProjectContext {
     }
 
     fn ensure_unchanged(&self) -> rootcause::Result<()> {
-        for (path, original) in &self.original_sources {
+        for (path, original) in &self.disk_sources {
             if fs::read_to_string(path).ok().as_deref() != Some(original.as_str()) {
                 return Err(report!("Rust project changed during fixing").attach(format!("path={}", path.display())));
             }
@@ -271,23 +346,6 @@ fn discover_modules(
         Ok(SourceFile { path: canonical, text })
     })
     .map_err(|error| report!("could not discover Rust modules").attach(error))
-}
-
-fn apply_rule(path: &Path, source: &str, rule: &dyn Rule, project: &mut ProjectContext) -> rootcause::Result<String> {
-    let file = parse_source(path, source)?;
-
-    let ctx = FileContext {
-        path,
-        source,
-        file: &file,
-        modules: &project.modules,
-    };
-
-    let fixed = rule.analyze(&ctx)?.apply_edits()?;
-    let parsed = parse_source(path, &fixed)?;
-    project.update(path, &fixed, &parsed)?;
-
-    Ok(fixed)
 }
 
 fn collect_findings(

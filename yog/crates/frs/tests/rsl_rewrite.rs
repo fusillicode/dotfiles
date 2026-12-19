@@ -306,6 +306,7 @@ fn test_rsl_when_outside_cargo_uses_configured_edition_and_line_endings(#[case] 
     "Thing"
 )]
 #[case::relative_import("use self::super::Thing;", "Thing", "use crate::Thing;", "Thing")]
+#[case::rustfmt_ungroups_parent("use self::{super::Thing};", "Thing", "use crate::Thing;", "Thing")]
 #[case::relative_path(
     "use self::super as root;",
     "self::super::Thing",
@@ -351,6 +352,117 @@ fn test_rsl_when_paths_reach_the_crate_root_preserves_required_aliases_and_ancho
         format!("struct Thing;\nmod inner {{\n    {expected_import}\n    fn run(_: {expected_type}) {{}}\n}}\n");
 
     assert_eq!(fs::read_to_string(path).unwrap(), expected);
+}
+
+#[rstest::rstest]
+#[case::call_rewrite_leaves_a_single_grouped_parent_import(
+    r"pub struct Thing;
+mod inner {
+    use self::{super::Thing, utils::run};
+    fn check(_: Thing) {
+        run();
+    }
+    mod utils {
+        pub fn run() {}
+    }
+}
+",
+    r"pub struct Thing;
+mod inner {
+    use crate::Thing;
+    fn check(_: Thing) {
+        utils::run();
+    }
+    mod utils {
+        pub fn run() {}
+    }
+}
+"
+)]
+#[case::child_call_rewrite_frees_the_parent_alias(
+    r#"use std::fs::read_to_string as read;
+fn load() {
+    let _ = ["a"].map(read);
+}
+mod child {
+    use std::fs::read_to_string as read;
+    fn load() {
+        let _ = read("b");
+    }
+}
+"#,
+    r#"use std::fs::read_to_string;
+fn load() {
+    let _ = ["a"].map(read_to_string);
+}
+mod child {
+    use std::fs;
+
+    fn load() {
+        let _ = fs::read_to_string("b");
+    }
+}
+"#
+)]
+fn test_rsl_when_rewrites_expose_earlier_rules_stabilizes_in_one_invocation(
+    #[case] source: &str,
+    #[case] expected: &str,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let path = root.join("lib.rs");
+
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname='sample'\nversion='0.1.0'\nedition='2024'\n[lib]\npath='lib.rs'\n[workspace]\n",
+    )
+    .unwrap();
+
+    fs::write(root.join("rustfmt.toml"), "edition = '2024'\n").unwrap();
+    fs::write(&path, source).unwrap();
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
+    command.arg("rsl").arg(&path);
+
+    for _ in 0..2 {
+        let output = command.output().unwrap();
+
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    }
+}
+
+#[test]
+fn test_rsl_when_rustfmt_expands_try_qualifies_the_exposed_call_in_one_run() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("input.rs");
+
+    fs::write(
+        directory.path().join("rustfmt.toml"),
+        "edition = '2024'\nuse_try_shorthand = true\n",
+    )
+    .unwrap();
+
+    fs::write(
+        &path,
+        r#"fn load() -> std::io::Result<()> { let _ = r#try!(std::fs::read("a")); Ok(()) }"#,
+    )
+    .unwrap();
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
+    command.args(["rsl", "--rules", "call-qualification"]).arg(&path);
+
+    let first = command.output().unwrap();
+    let rewritten = fs::read_to_string(&path).unwrap();
+    let second = command.output().unwrap();
+
+    assert!(first.status.success(), "{first:?}");
+    assert!(second.status.success(), "{second:?}");
+    assert_eq!(
+        rewritten,
+        "use std::fs;\nfn load() -> std::io::Result<()> {\n    let _ = fs::read(\"a\")?;\n\n    Ok(())\n}\n"
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), rewritten);
 }
 
 #[test]

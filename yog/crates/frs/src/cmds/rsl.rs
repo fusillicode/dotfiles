@@ -30,7 +30,7 @@ mod source;
 ///
 /// # Errors
 ///
-/// Returns an error when arguments or Git selection are invalid, or a file cannot be read, parsed, or written.
+/// Returns an error if arguments or Git selection are invalid, file processing fails or edits do not stabilize.
 pub fn run(mut cli_args: Arguments, stdout: &mut impl Write, stderr: &mut impl Write) -> rootcause::Result<RslOutput> {
     if cli_args.contains("--help") {
         write!(stdout, "{}", crate::cmds::Help::Rsl.text())?;
