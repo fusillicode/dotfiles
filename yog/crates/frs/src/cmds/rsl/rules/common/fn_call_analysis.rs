@@ -61,6 +61,7 @@ use crate::cmds::rsl::rules::common::module_idx::ScopeInfo;
 pub fn analyze_calls<'ast>(scope: &ModuleScope<'ast>, idx: &ModuleIdx<'ast>) -> CallAnalysis<'ast> {
     let items = scope.items;
     let module_bindings = Bindings::items(items, &scope.path);
+
     let mut visitor = FnCallVisitor {
         idx,
         calls: Vec::new(),
@@ -73,9 +74,11 @@ pub fn analyze_calls<'ast>(scope: &ModuleScope<'ast>, idx: &ModuleIdx<'ast>) -> 
         path_namespace: Namespace::Type,
         conditional: false,
     };
+
     for item in items {
         visitor.visit_item(item);
     }
+
     CallAnalysis {
         calls: visitor.calls,
         references: visitor.references,
@@ -98,6 +101,27 @@ pub struct References {
     pub uncertain: HashSet<String>,
 }
 
+impl References {
+    fn account_for_child_import(&mut self, import: &ItemUse, known_imports: bool) {
+        let explicit = known_imports && !common::has_conditional_attributes(&import.attrs);
+        let bindings = import_resolution::use_bindings(&import.tree, &[]);
+
+        for binding in bindings.bindings {
+            if binding
+                .source_path
+                .first()
+                .is_some_and(|root| matches!(root.as_str(), "crate" | "self" | "super"))
+            {
+                // A child can re-export a parent import without calling it.
+                self.uncertain.extend(binding.source_path);
+            } else if explicit {
+                // Bare calls use the child's own import. Keep explicit paths and deeper references.
+                self.values.remove(&binding.name);
+            }
+        }
+    }
+}
+
 pub struct CallSite<'ast> {
     pub path: &'ast Path,
     pub conditional: bool,
@@ -114,6 +138,7 @@ impl CallSite<'_> {
         self.module_value
             || self.path.segments.first().is_some_and(|segment| {
                 let name = segment.ident.to_string();
+
                 self.scopes
                     .iter()
                     .any(|scope| scope.values.contains(&name) || scope.locals.contains(&name))
@@ -125,6 +150,7 @@ impl CallSite<'_> {
 
         let CallTarget::Module { path, access } = &suggestion.target else {
             let name = &suggestion.expected_path;
+
             if self
                 .scopes
                 .iter()
@@ -137,6 +163,7 @@ impl CallSite<'_> {
         };
 
         let name = suggestion.expected_path.split("::").next().unwrap_or_default();
+
         if let Some(binding) = self.scopes.iter().rev().find_map(|scope| scope.types.get(name)) {
             return match binding {
                 TypeBinding::Import(imported) if imported == path => Ok(CallTarget::Module {
@@ -148,9 +175,11 @@ impl CallSite<'_> {
                 }
             };
         }
+
         if info.unknown_imports && !matches!(access, ModuleAccess::Imported(_) | ModuleAccess::Declared) {
             return Err(ImportError::UnknownImports);
         }
+
         Ok(suggestion.target.clone())
     }
 
@@ -171,9 +200,11 @@ impl CallSite<'_> {
         if self.scopes.iter().any(|scope| scope.unknown) {
             return Err(ImportError::UnknownBindings);
         }
+
         if self.scopes.iter().any(|scope| scope.types.contains_key(name)) {
             return Err(ImportError::NameConflict { name: name.to_owned() });
         }
+
         Ok(())
     }
 
@@ -189,6 +220,7 @@ impl CallSite<'_> {
                 .map(|segment| segment.ident.to_string())
                 .unwrap_or_default()
         };
+
         self.check_module_name(&name)
     }
 }
@@ -211,19 +243,23 @@ struct Bindings {
 impl Bindings {
     fn declarations(items: &[Item]) -> Self {
         let mut bindings = Self::default();
+
         for item in items {
             if !matches!(item, Item::Use(import) if !super::has_conditional_attributes(&import.attrs)) {
                 bindings.add_item(item, &[]);
             }
         }
+
         bindings
     }
 
     fn items(items: &[Item], current_module: &[String]) -> Self {
         let mut bindings = Self::default();
+
         for item in items {
             bindings.add_item(item, current_module);
         }
+
         bindings
     }
 
@@ -231,8 +267,10 @@ impl Bindings {
         if let Item::ExternCrate(item) = item {
             let name = item.rename.as_ref().map_or(&item.ident, |(_, name)| name);
             self.types.insert(name.to_string(), TypeBinding::Declaration);
+
             return;
         }
+
         if let Item::ForeignMod(module) = item {
             for item in &module.items {
                 if let ForeignItem::Type(item) = item {
@@ -243,14 +281,19 @@ impl Bindings {
                     self.values.insert(item.ident.to_string());
                 }
             }
+
             return;
         }
+
         if let Some(name) = module_idx::item_name(item) {
             if matches!(item, Item::Fn(_) | Item::Const(_) | Item::Static(_)) {
                 self.values.insert(name);
+
                 return;
             }
+
             self.types.insert(name.clone(), TypeBinding::Declaration);
+
             if let Item::Struct(structure) = item
                 && !matches!(structure.fields, Fields::Named(_))
             {
@@ -265,12 +308,14 @@ impl Bindings {
         if let Item::Use(import) = item {
             let imported = import_resolution::use_bindings(&import.tree, current_module);
             self.unknown |= imported.unknown;
+
             for binding in imported.bindings {
                 let kind = if common::has_conditional_attributes(&import.attrs) {
                     TypeBinding::Declaration
                 } else {
                     TypeBinding::Import(binding.path)
                 };
+
                 self.types.insert(binding.name.clone(), kind);
                 self.values.insert(binding.name.clone());
             }
@@ -279,6 +324,7 @@ impl Bindings {
 
     fn parameters(inputs: &Punctuated<FnArg, Comma>, generics: &Generics) -> Self {
         let mut bindings = Self::generics(generics);
+
         for input in inputs {
             match input {
                 FnArg::Receiver(_) => {
@@ -287,11 +333,13 @@ impl Bindings {
                 FnArg::Typed(input) => add_pattern_bindings(&mut bindings.locals, &input.pat),
             }
         }
+
         bindings
     }
 
     fn generics(generics: &Generics) -> Self {
         let mut bindings = Self::default();
+
         for parameter in &generics.params {
             match parameter {
                 GenericParam::Type(parameter) => {
@@ -305,6 +353,7 @@ impl Bindings {
                 GenericParam::Lifetime(_) => {}
             }
         }
+
         bindings
     }
 }
@@ -338,12 +387,15 @@ impl<'ast> FnCallVisitor<'ast, '_> {
     fn record_reference(&mut self, name: String) {
         if self.conditional || self.scopes.iter().any(|scope| scope.unknown) {
             self.references.uncertain.insert(name);
+
             return;
         }
+
         let references = match self.path_namespace {
             Namespace::Value => &mut self.references.values,
             Namespace::Type => &mut self.references.types,
         };
+
         let count = references.entry(name).or_default();
         *count = count.saturating_add(1);
     }
@@ -379,10 +431,13 @@ impl<'ast> FnCallVisitor<'ast, '_> {
         {
             self.visit_condition(&binary.left);
             self.visit_condition(&binary.right);
+
             return;
         }
+
         if let Expr::Let(expression) = expression {
             self.visit_expr(&expression.expr);
+
             if let Some(scope) = self.scopes.last_mut() {
                 add_pattern_bindings(&mut scope.locals, &expression.pat);
             }
@@ -405,6 +460,7 @@ impl<'ast> Visit<'ast> for FnCallVisitor<'ast, '_> {
             && let Some(segment) = path.segments.first()
         {
             let name = segment.ident.to_string();
+
             if matches!(name.as_str(), "crate" | "self" | "super") {
                 for segment in &path.segments {
                     self.references.uncertain.insert(segment.ident.to_string());
@@ -412,10 +468,12 @@ impl<'ast> Visit<'ast> for FnCallVisitor<'ast, '_> {
             } else if !self.path_is_locally_bound(&name) {
                 self.record_reference(name.clone());
             }
+
             if path.segments.len() > 1 || matches!(self.path_namespace, Namespace::Type) {
                 self.record_free_type_name(name);
             }
         }
+
         visit::visit_path(self, path);
     }
 
@@ -443,6 +501,7 @@ impl<'ast> Visit<'ast> for FnCallVisitor<'ast, '_> {
         }
 
         let imported = import_resolution::use_bindings(&import.tree, &[]);
+
         // Import paths can themselves be captured, even when the import defines
         // a same-spelled local binding.
         for path in imported
@@ -456,6 +515,7 @@ impl<'ast> Visit<'ast> for FnCallVisitor<'ast, '_> {
             {
                 self.free_type_names.insert(root.clone());
                 let dependency = if root == "self" { path.get(1) } else { Some(root) };
+
                 if let Some(name) = dependency {
                     self.references.uncertain.insert(name.clone());
                 }
@@ -469,6 +529,7 @@ impl<'ast> Visit<'ast> for FnCallVisitor<'ast, '_> {
         } else {
             Namespace::Type
         };
+
         let outer = mem::replace(&mut self.path_namespace, namespace);
         visit::visit_expr_path(self, expression);
         self.path_namespace = outer;
@@ -490,11 +551,13 @@ impl<'ast> Visit<'ast> for FnCallVisitor<'ast, '_> {
                         .is_some_and(|segment| self.declarations.values.contains(&segment.ident.to_string())),
             });
         }
+
         visit::visit_expr_call(self, expression);
     }
 
     fn visit_block(&mut self, block: &'ast Block) {
         let mut bindings = Bindings::default();
+
         for statement in &block.stmts {
             if let Stmt::Item(item) = statement {
                 bindings.add_item(item, &self.current_module);
@@ -508,9 +571,11 @@ impl<'ast> Visit<'ast> for FnCallVisitor<'ast, '_> {
 
     fn visit_expr_closure(&mut self, closure: &'ast ExprClosure) {
         let mut bindings = Bindings::default();
+
         for input in &closure.inputs {
             add_pattern_bindings(&mut bindings.locals, input);
         }
+
         self.scopes.push(bindings);
         visit::visit_expr_closure(self, closure);
         let _ = self.scopes.pop();
@@ -528,6 +593,7 @@ impl<'ast> Visit<'ast> for FnCallVisitor<'ast, '_> {
         self.visit_condition(&expression.cond);
         self.visit_block(&expression.then_branch);
         let _ = self.scopes.pop();
+
         if let Some((_, branch)) = &expression.else_branch {
             self.visit_expr(branch);
         }
@@ -555,6 +621,7 @@ impl<'ast> Visit<'ast> for FnCallVisitor<'ast, '_> {
     fn visit_impl_item_fn(&mut self, item: &'ast ImplItemFn) {
         self.scopes
             .push(Bindings::parameters(&item.sig.inputs, &item.sig.generics));
+
         visit::visit_impl_item_fn(self, item);
         let _ = self.scopes.pop();
     }
@@ -564,6 +631,7 @@ impl<'ast> Visit<'ast> for FnCallVisitor<'ast, '_> {
         // it does not fall back to a same-named module import.
         self.scopes
             .push(Bindings::parameters(&item.sig.inputs, &item.sig.generics));
+
         visit::visit_item_fn(self, item);
         let _ = self.scopes.pop();
     }
@@ -571,10 +639,12 @@ impl<'ast> Visit<'ast> for FnCallVisitor<'ast, '_> {
     fn visit_local(&mut self, local: &'ast Local) {
         if let Some(init) = &local.init {
             self.visit_expr(&init.expr);
+
             if let Some((_, diverge)) = &init.diverge {
                 self.visit_expr(diverge);
             }
         }
+
         if let Some(scope) = self.scopes.last_mut() {
             add_pattern_bindings(&mut scope.locals, &local.pat);
         }
@@ -582,12 +652,14 @@ impl<'ast> Visit<'ast> for FnCallVisitor<'ast, '_> {
 
     fn visit_arm(&mut self, arm: &'ast Arm) {
         self.scopes.push(pattern_bindings(&arm.pat));
+
         if let Pat::Guard(pattern) = &arm.pat {
             self.visit_pat(&pattern.pat);
             self.visit_condition(&pattern.guard);
         } else {
             self.visit_pat(&arm.pat);
         }
+
         self.visit_expr(&arm.body);
         let _ = self.scopes.pop();
     }
@@ -595,6 +667,7 @@ impl<'ast> Visit<'ast> for FnCallVisitor<'ast, '_> {
     fn visit_trait_item_fn(&mut self, item: &'ast TraitItemFn) {
         self.scopes
             .push(Bindings::parameters(&item.sig.inputs, &item.sig.generics));
+
         visit::visit_trait_item_fn(self, item);
         let _ = self.scopes.pop();
     }
@@ -604,38 +677,33 @@ impl<'ast> Visit<'ast> for FnCallVisitor<'ast, '_> {
             self.visit_attribute(attribute);
         }
 
-        if let Some((brace, items)) = &module.content {
-            let mut path = self.current_module.clone();
-            path.push(module.ident.to_string());
-            let scope = ModuleScope {
-                path,
-                items,
-                body_start: brace.span.open().end(),
-            };
-            let analysis = analyze_calls(&scope, self.idx);
-            self.free_type_names.extend(analysis.free_type_names);
-            self.references.uncertain.extend(analysis.references.values.into_keys());
-            self.references.uncertain.extend(analysis.references.types.into_keys());
-            self.references.uncertain.extend(analysis.references.tokens);
-            self.references.uncertain.extend(analysis.references.uncertain);
-            // Child imports may re-export a private name without calling it.
-            for item in items {
-                if let Item::Use(import) = item {
-                    let bindings = import_resolution::use_bindings(&import.tree, &[]);
-                    for binding in bindings.bindings {
-                        if binding
-                            .source_path
-                            .first()
-                            .is_some_and(|root| matches!(root.as_str(), "crate" | "self" | "super"))
-                        {
-                            for name in binding.source_path {
-                                self.references.uncertain.insert(name);
-                            }
-                        }
-                    }
-                }
+        let Some((brace, items)) = &module.content else {
+            return;
+        };
+
+        let mut path = self.current_module.clone();
+        path.push(module.ident.to_string());
+
+        let scope = ModuleScope {
+            path,
+            items,
+            body_start: brace.span.open().end(),
+        };
+
+        let mut analysis = analyze_calls(&scope, self.idx);
+        let known_imports = self.idx.info.get(&scope.path).is_some_and(|info| !info.unknown_imports);
+
+        for item in items {
+            if let Item::Use(import) = item {
+                analysis.references.account_for_child_import(import, known_imports);
             }
         }
+
+        self.free_type_names.extend(analysis.free_type_names);
+        self.references.uncertain.extend(analysis.references.values.into_keys());
+        self.references.uncertain.extend(analysis.references.types.into_keys());
+        self.references.uncertain.extend(analysis.references.tokens);
+        self.references.uncertain.extend(analysis.references.uncertain);
     }
 
     // Follow the source-visible macro policy documented in common: record written
@@ -644,11 +712,13 @@ impl<'ast> Visit<'ast> for FnCallVisitor<'ast, '_> {
         for segment in &attribute.path().segments {
             self.references.tokens.insert(segment.ident.to_string());
         }
+
         if attribute.path().leading_colon.is_none()
             && let Some(root) = attribute.path().segments.first()
         {
             self.record_free_type_name(root.ident.to_string());
         }
+
         if let Meta::List(meta) = &attribute.meta {
             self.record_macro_tokens(meta.tokens.clone());
         }
@@ -660,6 +730,7 @@ impl<'ast> Visit<'ast> for FnCallVisitor<'ast, '_> {
         {
             self.record_free_type_name(root.ident.to_string());
         }
+
         self.record_macro_tokens(mac.tokens.clone());
     }
 }
@@ -667,6 +738,7 @@ impl<'ast> Visit<'ast> for FnCallVisitor<'ast, '_> {
 fn pattern_bindings(pattern: &Pat) -> Bindings {
     let mut bindings = Bindings::default();
     add_pattern_bindings(&mut bindings.locals, pattern);
+
     bindings
 }
 

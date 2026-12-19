@@ -860,6 +860,48 @@ fn test_rsl_when_aliases_and_calls_interact_finishes_in_one_write(
     }
 }
 
+#[rstest::rstest]
+#[case::independent(
+    "use std::fs::read;",
+    "use std::fs;\n\nfn load() {\n    let _ = fs::read(\"a\");\n}\n",
+    "    use std::fs;\n\n    fn load() {\n        let _ = fs::read(\"b\");\n    }\n"
+)]
+#[case::parent_import(
+    "use super::read;",
+    "use std::fs::read;\nfn load() {\n    let _ = read(\"a\");\n}\n",
+    "\n    fn load() {\n        let _ = super::read(\"b\");\n    }\n"
+)]
+#[case::parent_glob(
+    "use super::*;",
+    "use std::fs::read;\nfn load() {\n    let _ = read(\"a\");\n}\n",
+    "    use super::*;\n    fn load() {\n        let _ = read(\"b\");\n    }\n"
+)]
+fn test_rsl_when_parent_and_child_call_the_same_name_preserves_only_needed_imports(
+    #[case] child_import: &str,
+    #[case] parent: &str,
+    #[case] child: &str,
+    #[values(&[] as &[&str], &["--rules", "call-qualification"])] options: &[&str],
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("lib.rs");
+
+    let source = format!(
+        "use std::fs::read;\nfn load(){{let _=read(\"a\");}}\nmod child {{\n    {child_import}\n    fn load(){{let _=read(\"b\");}}\n}}"
+    );
+
+    fs::write(&path, source).unwrap();
+    let expected = format!("{parent}mod child {{\n{child}}}\n");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
+    command.arg("rsl").args(options).arg(&path);
+
+    for _ in 0..2 {
+        let output = command.output().unwrap();
+
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    }
+}
+
 #[test]
 fn test_rsl_when_reporting_multiple_rules_inspects_the_same_snapshot() {
     let directory = tempfile::tempdir().unwrap();
