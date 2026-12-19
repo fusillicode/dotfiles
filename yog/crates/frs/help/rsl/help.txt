@@ -18,10 +18,12 @@ Options:
 
 With no file paths, rsl reads Git status for the whole enclosing repository, even when invoked from a subdirectory. It selects existing regular .rs files with uncommitted changes: staged, unstaged, and untracked.
 Files in untracked directories are included. Unchanged, deleted, ignored, conflicted, and symbolic-link files are skipped.
-Writes leave the Git index unchanged. For each selected file, rsl saves structural edits, runs rustfmt
-on disk without following child modules, then applies blank-lines. After changes, rsl rechecks the
-selection and reformats only files with new structural edits. Earlier edits remain if a step fails.
+Writes leave the Git index unchanged. For each batch, rsl saves edits, runs rustfmt without following
+child modules, then applies blank-lines. After changes, rsl rechecks the selection and reformats only
+files with new edits. If rustfmt fails, the whole batch may retain unfinished edits.
 Rustfmt uses the Cargo target or package edition when available. Otherwise it chooses the edition.
+rsl loads workspace modules only when resolving paths or determining editions.
+If discovery fails, earlier writes remain on disk.
 Rustfmt exclusions apply only to rustfmt. The selected rsl rules still run.
 
 Rules:

@@ -31,31 +31,44 @@ pub enum ModuleAccess {
 }
 
 pub fn expected_fn_path(
-    ctx: &FileContext<'_>,
+    ctx: &mut FileContext<'_>,
     idx: &ModuleIdx<'_>,
     current_module: &[String],
     path: &Path,
     aliases: &HashMap<String, String>,
-) -> Option<FnCallSuggestion> {
-    let mut parts = path_resolution::path_parts(path)?;
-    let first = parts.first_mut()?;
+) -> rootcause::Result<Option<FnCallSuggestion>> {
+    let Some(mut parts) = path_resolution::path_parts(path) else {
+        return Ok(None);
+    };
 
-    if let Some(name) = aliases.get(first) {
+    if let Some(first) = parts.first_mut()
+        && let Some(name) = aliases.get(first)
+    {
         first.clone_from(name);
     }
 
     if path_resolution::is_non_fn_call_path(&parts) || path_resolution::is_associated_fn_path(&parts) {
-        return None;
+        return Ok(None);
     }
 
-    if is_same_module_fn(ctx, idx, current_module, &parts) {
-        return Some(FnCallSuggestion {
-            expected_path: parts.last()?.clone(),
+    if is_same_module_fn(ctx, idx, current_module, &parts)? {
+        return Ok(parts.pop().map(|expected_path| FnCallSuggestion {
+            expected_path,
             target: CallTarget::SameModule,
-        });
+        }));
     }
 
-    if local_fn(idx, current_module, path).is_some() && fn_path_tail(&parts).len() <= 2 {
+    Ok(qualified_fn_path(idx, current_module, path, aliases, &parts))
+}
+
+fn qualified_fn_path(
+    idx: &ModuleIdx<'_>,
+    current_module: &[String],
+    path: &Path,
+    aliases: &HashMap<String, String>,
+    parts: &[String],
+) -> Option<FnCallSuggestion> {
+    if local_fn(idx, current_module, path).is_some() && fn_path_tail(parts).len() <= 2 {
         return None;
     }
 
@@ -66,7 +79,7 @@ pub fn expected_fn_path(
         return imported_fn_path(idx, current_module, &name, aliases);
     }
 
-    let qualified = fn_path_tail(&parts);
+    let qualified = fn_path_tail(parts);
 
     if qualified.len() <= 2 {
         return None;
@@ -82,15 +95,20 @@ pub fn expected_fn_path(
     Some(FnCallSuggestion {
         expected_path,
         target: CallTarget::Module {
-            access: module_access(idx, current_module, &parts, &target_module)?,
+            access: module_access(idx, current_module, parts, &target_module)?,
             path: target_module,
         },
     })
 }
 
-fn is_same_module_fn(ctx: &FileContext<'_>, idx: &ModuleIdx<'_>, current_module: &[String], parts: &[String]) -> bool {
+fn is_same_module_fn(
+    ctx: &mut FileContext<'_>,
+    idx: &ModuleIdx<'_>,
+    current_module: &[String],
+    parts: &[String],
+) -> rootcause::Result<bool> {
     let Some((name, module)) = parts.split_last() else {
-        return false;
+        return Ok(false);
     };
 
     if !idx
@@ -98,17 +116,19 @@ fn is_same_module_fn(ctx: &FileContext<'_>, idx: &ModuleIdx<'_>, current_module:
         .get(current_module)
         .is_some_and(|scope| scope.fns.contains(name))
     {
-        return false;
+        return Ok(false);
     }
 
-    match module.first().map(String::as_str) {
+    let path = ctx.path;
+
+    Ok(match module.first().map(String::as_str) {
         Some("self") => module.len() == 1,
         Some("crate") => ctx
-            .modules
-            .anchor(ctx.path, current_module, 0)
+            .modules()?
+            .anchor(path, current_module, 0)
             .is_ok_and(|current| current == module.join("::")),
         Some(_) | None => false,
-    }
+    })
 }
 
 fn imported_fn_path(

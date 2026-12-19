@@ -17,6 +17,19 @@ pub(super) struct CrateRoots {
     pub(super) has_target_overrides: bool,
 }
 
+impl CrateRoots {
+    // Without ancestry, rustfmt must still get the same edition for every selected file.
+    pub(super) fn needs_ancestry_for_editions(&self, paths: &[PathBuf]) -> bool {
+        let first = self.editions.values().next();
+
+        self.has_target_overrides
+            || self.editions.values().any(|edition| Some(edition) != first)
+            || paths
+                .iter()
+                .any(|path| !path.ancestors().any(|ancestor| self.editions.contains_key(ancestor)))
+    }
+}
+
 pub(super) fn discover(paths: &[PathBuf]) -> rootcause::Result<CrateRoots> {
     let mut manifests = HashSet::new();
     let mut roots = Vec::new();
@@ -109,4 +122,33 @@ struct Package {
 struct Target {
     src_path: PathBuf,
     edition: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[rstest::rstest]
+    #[case::uniform("2024", "b/src/lib.rs", false)]
+    #[case::mixed("2021", "b/src/lib.rs", true)]
+    #[case::unowned("2024", "loose.rs", true)]
+    fn test_edition_lookup_when_selecting_multiple_files_requires_ancestry_only_if_uncertain(
+        #[case] edition: &str,
+        #[case] second: &str,
+        #[case] expected: bool,
+    ) {
+        let roots = CrateRoots {
+            editions: HashMap::from([
+                (PathBuf::from("a"), "2024".to_owned()),
+                (PathBuf::from("b"), edition.to_owned()),
+            ]),
+            ..CrateRoots::default()
+        };
+
+        let paths = [PathBuf::from("a/src/lib.rs"), PathBuf::from(second)];
+
+        let required = roots.needs_ancestry_for_editions(&paths);
+
+        assert_eq!(required, expected);
+    }
 }

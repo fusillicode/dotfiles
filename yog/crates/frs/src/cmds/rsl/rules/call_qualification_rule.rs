@@ -54,7 +54,7 @@ impl Rule for CallQualificationRule {
         true
     }
 
-    fn analyze<'source>(&self, ctx: &FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {
+    fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {
         let mut plan = RulePlan {
             edits: SourceEditor::new(ctx.source),
             findings: Vec::new(),
@@ -218,7 +218,7 @@ impl Decisions {
 }
 
 fn analyze_scope(
-    ctx: &FileContext<'_>,
+    ctx: &mut FileContext<'_>,
     idx: &ModuleIdx<'_>,
     scope: &ModuleScope<'_>,
     mode: &CallQualificationRule,
@@ -240,7 +240,7 @@ fn analyze_scope(
     let mut decisions = Decisions::default();
 
     if matches!(mode, CallQualificationRule::Standalone) {
-        return usage.propose(ctx, idx, &decisions, plan).emit(ctx, scope, info, plan);
+        return usage.propose(ctx, idx, &decisions, plan)?.emit(ctx, scope, info, plan);
     }
 
     let initial = import_aliasing_rule::proposals(idx, scope, &CallEffects::default(), plan);
@@ -251,13 +251,13 @@ fn analyze_scope(
             .iter()
             .any(|binding| binding.source_path.last() != Some(&binding.name))
     {
-        return usage.propose(ctx, idx, &decisions, plan).emit(ctx, scope, info, plan);
+        return usage.propose(ctx, idx, &decisions, plan)?.emit(ctx, scope, info, plan);
     }
 
     decisions.aliases = Decisions::names(&initial);
 
     loop {
-        let calls = usage.propose(ctx, idx, &decisions, plan);
+        let calls = usage.propose(ctx, idx, &decisions, plan)?;
         let effects = calls.effects(info);
         let mut aliases = import_aliasing_rule::proposals(idx, scope, &effects, plan);
         aliases.retain(|change| !decisions.frozen.contains(&change.binding));
@@ -286,14 +286,14 @@ struct ImportUsage<'scope, 'ast> {
 impl ImportUsage<'_, '_> {
     fn propose(
         &self,
-        ctx: &FileContext<'_>,
+        ctx: &mut FileContext<'_>,
         idx: &ModuleIdx<'_>,
         decisions: &Decisions,
         plan: &mut RulePlan<'_>,
-    ) -> CallPlan {
+    ) -> rootcause::Result<CallPlan> {
         let scope = self.scope;
         let info = self.info;
-        let mut rewrites = collect_rewrites(ctx, idx, scope, info, self.analysis, decisions, plan);
+        let mut rewrites = collect_rewrites(ctx, idx, scope, info, self.analysis, decisions, plan)?;
 
         // Rejected calls keep their original references. Recompute dependencies until
         // every retained rewrite and every import decision agree on the final scope.
@@ -325,11 +325,11 @@ impl ImportUsage<'_, '_> {
                 continue;
             }
 
-            return CallPlan {
+            return Ok(CallPlan {
                 rewrites,
                 removed,
                 imports,
-            };
+            });
         }
     }
 
@@ -427,14 +427,14 @@ impl ImportUsage<'_, '_> {
 }
 
 fn collect_rewrites(
-    ctx: &FileContext<'_>,
+    ctx: &mut FileContext<'_>,
     idx: &ModuleIdx<'_>,
     scope: &ModuleScope<'_>,
     info: &ScopeInfo,
     analysis: &CallAnalysis<'_>,
     decisions: &Decisions,
     plan: &mut RulePlan<'_>,
-) -> Vec<CallRewrite> {
+) -> rootcause::Result<Vec<CallRewrite>> {
     let mut rewrites = Vec::new();
 
     for call in &analysis.calls {
@@ -442,7 +442,7 @@ fn collect_rewrites(
             continue;
         }
 
-        let Some(suggestion) = common::expected_fn_path(ctx, idx, &scope.path, call.path, &decisions.aliases) else {
+        let Some(suggestion) = common::expected_fn_path(ctx, idx, &scope.path, call.path, &decisions.aliases)? else {
             continue;
         };
 
@@ -504,7 +504,7 @@ fn collect_rewrites(
         rewrites.push(CallRewrite { change, target, source });
     }
 
-    rewrites
+    Ok(rewrites)
 }
 
 fn import_usage_reason() -> FixBlockReason {

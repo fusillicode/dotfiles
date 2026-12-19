@@ -52,7 +52,7 @@ impl Rule for ImportAliasingRule {
         "import-aliasing"
     }
 
-    fn analyze<'source>(&self, ctx: &FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {
+    fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {
         let mut plan = RulePlan {
             edits: SourceEditor::new(ctx.source),
             findings: Vec::new(),

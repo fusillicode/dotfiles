@@ -29,6 +29,34 @@ fn repository_with_files(root: &Path, files: &[(&str, &str)]) -> rootcause::Resu
     Ok(repository)
 }
 
+#[cfg(unix)]
+#[test]
+fn test_rsl_when_new_paths_exceed_one_command_formats_every_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    Repository::init(root).unwrap();
+    let nested = root.join(vec!["x".repeat(180); 4].join("/"));
+    fs::create_dir_all(&nested).unwrap();
+
+    let files: Vec<_> = (0..1_400).map(|i| nested.join(format!("{i}.rs"))).collect();
+
+    for file in &files {
+        fs::write(file, "fn  run(){}\n").unwrap();
+    }
+
+    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .current_dir(root)
+        .args(["rsl", "--new", "--rules", "blank-lines"])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+
+    for file in files {
+        assert_eq!(fs::read_to_string(file).unwrap(), "fn run() {}\n");
+    }
+}
+
 #[test]
 fn test_rsl_when_new_selects_only_added_paths_and_keeps_staged_content() {
     let directory = tempfile::tempdir().unwrap();

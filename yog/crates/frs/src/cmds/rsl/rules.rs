@@ -44,13 +44,15 @@ pub(super) trait Rule: Send + Sync {
         false
     }
 
-    fn analyze<'source>(&self, ctx: &FileContext<'source>) -> rootcause::Result<RulePlan<'source>>;
+    // All rules share a mutable context so the first module lookup can load the graph
+    // without restarting analysis. The source and syntax tree stay read-only.
+    fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>>;
 }
 
 pub(super) struct SelectedRules(Vec<&'static dyn Rule>);
 
 impl SelectedRules {
-    pub(super) fn structural(&self) -> impl Iterator<Item = &'static dyn Rule> + '_ {
+    pub(super) fn before_rustfmt(&self) -> impl Iterator<Item = &'static dyn Rule> + '_ {
         let selected = |id| self.iter().any(|rule| rule.id() == id);
         let calls = CallQualificationRule::Standalone.id();
         let aliases = ImportAliasingRule.id();

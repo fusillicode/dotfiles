@@ -38,7 +38,7 @@ impl Rule for PathAnchoringRule {
         true
     }
 
-    fn analyze<'source>(&self, ctx: &FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {
+    fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {
         let mut plan = RulePlan {
             edits: SourceEditor::new(ctx.source),
             findings: Vec::new(),
@@ -65,7 +65,9 @@ impl Rule for PathAnchoringRule {
                 continue;
             }
 
-            match ctx.modules.anchor(ctx.path, &prefix.inline_modules, prefix.parents) {
+            let path = ctx.path;
+
+            match ctx.modules()?.anchor(path, &prefix.inline_modules, prefix.parents) {
                 Ok(replacement) => {
                     plan.edits.replace_span(prefix.span, replacement)?;
                     plan.record_fixable(&change);

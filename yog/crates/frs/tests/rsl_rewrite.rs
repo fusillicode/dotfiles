@@ -99,7 +99,7 @@ fn test_rsl_when_repeated_keeps_the_first_output(
 #[rstest::rstest]
 #[case::default(&[])]
 #[case::selected(&["--rules", "item-qualification"])]
-fn test_rsl_when_rewriting_applies_structural_rules_then_formats_and_spaces_once(#[case] options: &[&str]) {
+fn test_rsl_when_rewriting_applies_edits_then_formats_and_spaces_once(#[case] options: &[&str]) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("input.rs");
 
@@ -233,21 +233,64 @@ fn test_rsl_when_target_overrides_package_edition_formats_with_target_edition(#[
 }
 
 #[test]
-fn test_rsl_when_rustfmt_fails_keeps_structural_edits_on_disk() {
+fn test_rsl_when_targets_use_different_editions_formats_each_separately() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let lib = root.join("lib.rs");
+    let bin = root.join("main.rs");
+
+    fs::write(
+        root.join("Cargo.toml"),
+        r#"
+        [package]
+        name = "sample"
+        version = "0.1.0"
+        edition = "2024"
+        [lib]
+        path = "lib.rs"
+        edition = "2015"
+        [[bin]]
+        name = "app"
+        path = "main.rs"
+        [workspace]
+        "#,
+    )
+    .unwrap();
+
+    fs::write(&lib, "fn legacy(){}\n").unwrap();
+    fs::write(&bin, "async fn main(){}\n").unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .args(["rsl", "--rules", "blank-lines"])
+        .args([&lib, &bin])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fs::read_to_string(lib).unwrap(), "fn legacy() {}\n");
+    assert_eq!(fs::read_to_string(bin).unwrap(), "async fn main() {}\n");
+}
+
+#[test]
+fn test_rsl_when_rustfmt_fails_keeps_edits_for_the_whole_batch() {
     let directory = tempfile::tempdir().unwrap();
     let first = directory.path().join("first.rs");
     let nested = directory.path().join("nested");
     let second = nested.join("second.rs");
+    let third = nested.join("third.rs");
+    let last = directory.path().join("last.rs");
     let original = "fn  run(_: std::path::PathBuf){}\n";
     fs::create_dir(&nested).unwrap();
-    fs::write(&first, original).unwrap();
-    fs::write(&second, original).unwrap();
+
+    for path in [&first, &second, &third, &last] {
+        fs::write(path, original).unwrap();
+    }
+
     fs::write(nested.join("rustfmt.toml"), "max_width = 'invalid'\n").unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
         .args(["rsl", "--rules", "item-qualification"])
-        .arg(&first)
-        .arg(&second)
+        .args([&first, &second, &third, &last])
         .output()
         .unwrap();
 
@@ -257,10 +300,15 @@ fn test_rsl_when_rustfmt_fails_keeps_structural_edits_on_disk() {
         fs::read_to_string(first).unwrap(),
         "use std::path::PathBuf;\nfn run(_: PathBuf) {}\n"
     );
-    assert_eq!(
-        fs::read_to_string(second).unwrap(),
-        "use std::path::PathBuf;\nfn  run(_: PathBuf){}\n"
-    );
+
+    for path in [second, third] {
+        assert_eq!(
+            fs::read_to_string(path).unwrap(),
+            "use std::path::PathBuf;\nfn  run(_: PathBuf){}\n"
+        );
+    }
+
+    assert_eq!(fs::read_to_string(last).unwrap(), original);
 }
 
 #[rstest::rstest]
@@ -463,6 +511,82 @@ fn test_rsl_when_rustfmt_expands_try_qualifies_the_exposed_call_in_one_run() {
         "use std::fs;\nfn load() -> std::io::Result<()> {\n    let _ = fs::read(\"a\")?;\n\n    Ok(())\n}\n"
     );
     assert_eq!(fs::read_to_string(path).unwrap(), rewritten);
+}
+
+#[rstest::rstest]
+#[case::paths("path-anchoring", "use self::Child;")]
+#[case::calls("call-qualification", "fn run() { crate::run(); }")]
+fn test_rsl_when_an_unrelated_module_is_unreadable_only_fails_on_lookup(
+    #[case] rule: &str,
+    #[case] lookup: &str,
+    #[values("report", "write")] mode: &str,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let lib = root.join("lib.rs");
+
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname='sample'\nversion='0.1.0'\nedition='2024'\n[lib]\npath='lib.rs'\n[workspace]\n",
+    )
+    .unwrap();
+
+    // A directory in place of a module fails even when the test runs as root.
+    fs::create_dir(root.join("broken.rs")).unwrap();
+    fs::write(&lib, "mod broken;\n").unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
+    command.args(["rsl", "--mode", mode, "--rules", rule]).arg(&lib);
+
+    let without_lookup = command.output().unwrap();
+    let source = format!("mod broken;\n{lookup}\n");
+    fs::write(&lib, &source).unwrap();
+    let with_lookup = command.output().unwrap();
+
+    assert!(without_lookup.status.success(), "{without_lookup:?}");
+    assert!(!with_lookup.status.success(), "{with_lookup:?}");
+    assert!(String::from_utf8_lossy(&with_lookup.stderr).contains("could not discover Rust modules"));
+    assert_eq!(fs::read_to_string(lib).unwrap(), source);
+}
+
+#[test]
+fn test_rsl_when_packages_share_a_source_preserves_conflicting_paths() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+
+    fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nmembers=['a','b']\nresolver='3'\n",
+    )
+    .unwrap();
+
+    for package in ["a", "b"] {
+        let dir = root.join(package);
+        fs::create_dir(&dir).unwrap();
+
+        fs::write(
+            dir.join("Cargo.toml"),
+            format!("[package]\nname='{package}'\nversion='0.1.0'\nedition='2024'\n[lib]\npath='lib.rs'\n"),
+        )
+        .unwrap();
+    }
+
+    fs::write(root.join("a/lib.rs"), "#[path = \"shared.rs\"] mod first;").unwrap();
+    fs::write(root.join("b/lib.rs"), "#[path = \"../a/shared.rs\"] mod second;").unwrap();
+    let shared = root.join("a/shared.rs");
+    let source = "pub struct Child;\npub fn run(_: self::Child) {}\n";
+    fs::write(&shared, source).unwrap();
+
+    for mode in ["report", "write"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+            .args(["rsl", "--verbose", "--mode", mode, "--rules", "path-anchoring"])
+            .arg(&shared)
+            .output()
+            .unwrap();
+
+        assert!(output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("path-anchoring/conflicting-module-contexts"));
+        assert_eq!(fs::read_to_string(&shared).unwrap(), source);
+    }
 }
 
 #[test]
