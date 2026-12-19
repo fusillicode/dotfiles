@@ -13,37 +13,57 @@ use rootcause::report;
 
 pub(super) enum InputFiles {
     Explicit(Vec<PathBuf>),
-    Git,
+    Git(GitScope),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum GitScope {
+    All,
+    New,
 }
 
 impl InputFiles {
     pub(super) fn resolve(self) -> rootcause::Result<Vec<PathBuf>> {
         match self {
             Self::Explicit(paths) => Ok(paths),
-            Self::Git => git_paths(),
+            Self::Git(scope) => git_paths(scope),
         }
     }
 }
 
-fn git_paths() -> rootcause::Result<Vec<PathBuf>> {
+fn git_paths(scope: GitScope) -> rootcause::Result<Vec<PathBuf>> {
     let repository = Repository::discover(".").context("could not discover Git repository")?;
+
     let root = repository
         .workdir()
         .ok_or_else(|| report!("Git selection requires a working tree"))?;
+
     let mut options = StatusOptions::new();
+
     options
         .include_untracked(true)
         .recurse_untracked_dirs(true)
         .include_ignored(false)
+        .renames_head_to_index(scope == GitScope::New)
+        .renames_index_to_workdir(scope == GitScope::New)
         .update_index(false);
+
     let statuses = repository
         .statuses(Some(&mut options))
         .context("could not read Git status")?;
+
     let mut paths = Vec::new();
 
     for entry in &statuses {
         let status = entry.status();
+
         if status.contains(Status::CONFLICTED) {
+            continue;
+        }
+
+        if scope == GitScope::New
+            && (!status.intersects(Status::INDEX_NEW | Status::WT_NEW) || status.contains(Status::INDEX_DELETED))
+        {
             continue;
         }
 
@@ -51,15 +71,19 @@ fn git_paths() -> rootcause::Result<Vec<PathBuf>> {
         let Some(delta) = entry.index_to_workdir().or_else(|| entry.head_to_index()) else {
             continue;
         };
+
         let file = delta.new_file();
+
         let Some(relative) = file.path() else {
             continue;
         };
+
         if relative.extension().is_none_or(|extension| extension != "rs") {
             continue;
         }
 
         let path = root.join(relative);
+
         if is_regular_file(&path)? {
             paths.push(path);
         }
@@ -67,6 +91,7 @@ fn git_paths() -> rootcause::Result<Vec<PathBuf>> {
 
     paths.sort();
     paths.dedup();
+
     Ok(paths)
 }
 

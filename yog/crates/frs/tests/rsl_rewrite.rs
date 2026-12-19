@@ -400,6 +400,7 @@ fn test_rsl_when_writing_reports_only_findings_at_final_locations(#[case] option
 
 #[rstest::rstest]
 #[case::unknown(&["--mode", "unknown"])]
+#[case::new_with_paths(&["--new"])]
 #[case::missing(&["--mode"])]
 #[case::repeated(&["--mode", "write", "--mode", "report"])]
 fn test_rsl_when_the_mode_is_invalid_rejects_it_without_writing(#[case] options: &[&str]) {

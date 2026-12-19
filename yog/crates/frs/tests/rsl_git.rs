@@ -29,6 +29,39 @@ fn repository_with_files(root: &Path, files: &[(&str, &str)]) -> rootcause::Resu
     Ok(repository)
 }
 
+#[test]
+fn test_rsl_when_new_selects_only_added_paths_and_keeps_staged_content() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let repository = repository_with_files(root, &[("existing.rs", "fn old() {}\n"), ("old.rs", ORIGINAL)]).unwrap();
+    fs::rename(root.join("old.rs"), root.join("renamed.rs")).unwrap();
+    fs::write(root.join("added.rs"), "fn staged() {}\n").unwrap();
+    let mut index = repository.index().unwrap();
+    index.remove_path(Path::new("old.rs")).unwrap();
+    index.add_path(Path::new("renamed.rs")).unwrap();
+    index.add_path(Path::new("added.rs")).unwrap();
+    index.write().unwrap();
+    let index_before = fs::read(repository.path().join("index")).unwrap();
+    fs::create_dir(root.join("nested")).unwrap();
+
+    for file in ["existing.rs", "added.rs", "nested/untracked.rs"] {
+        fs::write(root.join(file), ORIGINAL).unwrap();
+    }
+
+    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .current_dir(root.join("nested"))
+        .args(["rsl", "--new"])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fs::read_to_string(root.join("existing.rs")).unwrap(), ORIGINAL);
+    assert_eq!(fs::read_to_string(root.join("renamed.rs")).unwrap(), ORIGINAL);
+    assert_eq!(fs::read_to_string(root.join("added.rs")).unwrap(), REWRITTEN);
+    assert_eq!(fs::read_to_string(root.join("nested/untracked.rs")).unwrap(), REWRITTEN);
+    assert_eq!(fs::read(repository.path().join("index")).unwrap(), index_before);
+}
+
 #[rstest::rstest]
 #[case::default_rules(&[])]
 #[case::selected_rule(&["--rules", "item-qualification"])]

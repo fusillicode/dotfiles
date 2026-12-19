@@ -8,6 +8,7 @@ use rootcause::Report;
 use rootcause::report;
 use ytil_sys::pico_args::Arguments;
 
+use crate::cmds::rsl::input_files::GitScope;
 use crate::cmds::rsl::input_files::InputFiles;
 pub use crate::cmds::rsl::output::RslOutput;
 use crate::cmds::rsl::rules::SelectedRules;
@@ -32,6 +33,7 @@ mod source;
 pub fn run(mut cli_args: Arguments, stdout: &mut impl Write, stderr: &mut impl Write) -> rootcause::Result<RslOutput> {
     if cli_args.contains("--help") {
         write!(stdout, "{}", crate::cmds::Help::Rsl.text())?;
+
         return Ok(RslOutput::default());
     }
 
@@ -39,11 +41,13 @@ pub fn run(mut cli_args: Arguments, stdout: &mut impl Write, stderr: &mut impl W
         Ok(opts) => opts,
         Err(error) => {
             writeln!(stderr, "{}", crate::cmds::Help::Rsl.text())?;
+
             return Err(error);
         }
     };
 
     let paths = opts.files.resolve()?;
+
     if paths.is_empty() {
         return Ok(RslOutput::default());
     }
@@ -106,6 +110,7 @@ impl TryFrom<Vec<OsString>> for RslOpts {
         let mut cli_args = Arguments::from_vec(before_separator);
         let mode = cli_args.opt_value_from_str("--mode")?.unwrap_or_default();
         let verbose = cli_args.contains("--verbose");
+        let new = cli_args.contains("--new");
         let mut rule_ids = Vec::new();
 
         while let Some(rule_list) = cli_args.opt_value_from_str::<_, String>("--rules")? {
@@ -118,12 +123,14 @@ impl TryFrom<Vec<OsString>> for RslOpts {
         if let Some(option) = paths.iter().find(|path| path.to_string_lossy().starts_with('-')) {
             return Err(report!("unknown rsl option").attach(format!("option={}", option.to_string_lossy())));
         }
+
         paths.extend(after_separator);
 
-        let files = if paths.is_empty() {
-            InputFiles::Git
-        } else {
-            InputFiles::Explicit(paths.into_iter().map(Into::into).collect())
+        let files = match (new, paths.is_empty()) {
+            (true, false) => return Err(report!("--new cannot be combined with file paths")),
+            (true, true) => InputFiles::Git(GitScope::New),
+            (false, true) => InputFiles::Git(GitScope::All),
+            (false, false) => InputFiles::Explicit(paths.into_iter().map(Into::into).collect()),
         };
 
         Ok(Self {

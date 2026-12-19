@@ -1,7 +1,7 @@
 Rewrite or inspect Rust files using personal source preferences.
 
 Usage:
-  frs rsl [--mode write|report] [--verbose] [--rules ID[,ID...]]... [--] [FILE...]
+  frs rsl [--mode write|report] [--verbose] [--rules ID[,ID...]]... [--new | [--] FILE...]
 
 Arguments:
   FILE                     Rust source file to inspect or rewrite. May be repeated.
@@ -9,6 +9,7 @@ Arguments:
 
 Options:
   --mode write|report      Write safe fixes, or report without changing files (default: write).
+  --new                    Select untracked and newly staged Rust files only. Excludes detected renames.
   --verbose                Print findings for changes that were not applied.
   --rules ID[,ID...]       Run only these rules. Supply comma-separated rule IDs.
                            May be repeated to select more rules.
@@ -32,6 +33,7 @@ Exit status:
 
 Examples:
   frs rsl
+  frs rsl --new
   frs rsl src/main.rs src/lib.rs
   frs rsl --mode report --verbose src/main.rs
   frs rsl --rules item-ordering,path-anchoring src/main.rs
