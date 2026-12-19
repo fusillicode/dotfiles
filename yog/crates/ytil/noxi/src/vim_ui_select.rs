@@ -50,10 +50,10 @@ where
     let vim_ui_select = lua
         .globals()
         .get_path::<Function>("vim.ui.select")
-        .map_err(|err| report!("cannot fetch vim.ui.select function from Lua globals").attach(err.to_string()))?;
+        .map_err(|err| report!("Cannot fetch vim.ui.select function from Lua globals").attach(err.to_string()))?;
 
     let opts_table = lua.create_table_from(opts.clone()).map_err(|err| {
-        report!("cannot create opts table")
+        report!("Cannot create opts table")
             .attach(format!("opts={opts:#?}"))
             .attach(err.to_string())
     })?;
@@ -79,7 +79,7 @@ where
             Ok(())
         })
         .map_err(|err| {
-            report!("cannot create vim.ui.select callback")
+            report!("Cannot create vim.ui.select callback")
                 .attach(format!("choices={choices:#?} opts={opts_table:#?}"))
                 .attach(err.to_string())
         })?;
@@ -89,7 +89,7 @@ where
     vim_ui_select
         .call::<()>((vim_ui_choices.clone(), opts_table.clone(), vim_ui_select_callback))
         .map_err(|err| {
-            report!("cannot call vim.ui.select")
+            report!("Cannot call vim.ui.select")
                 .attach(format!("choices={vim_ui_choices:#?} opts={opts_table:#?}"))
                 .attach(err.to_string())
         })?;

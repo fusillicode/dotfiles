@@ -22,7 +22,7 @@ pub fn run(dev_tools_dir: &Path, tool: &str, packages: &[&str]) -> rootcause::Re
         .status()
         .context("failed to spawn python3 venv")?
         .exit_ok()
-        .context("python3 venv creation failed")
+        .context("Failed to create a virtual environment with python3")
         .attach_with(|| format!("tool={tool}"))
         .attach_with(|| format!("venv_dir={}", dev_tools_repo_dir.join(".venv").display()))?;
 
@@ -41,7 +41,7 @@ pub fn run(dev_tools_dir: &Path, tool: &str, packages: &[&str]) -> rootcause::Re
         .status()
         .context("failed to spawn pip install")?
         .exit_ok()
-        .context("pip install failed")
+        .context("Failed to run pip install")
         .attach_with(|| format!("tool={tool}"))
         .attach_with(|| format!("packages={packages:?}"))?;
 

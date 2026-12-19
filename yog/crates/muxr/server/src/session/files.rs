@@ -26,7 +26,7 @@ pub fn prepare_session_dirs(paths: &SessionPaths) -> rootcause::Result<()> {
     let sessions_root = paths
         .root
         .parent()
-        .ok_or_else(|| report!("muxr session root has no parent"))?;
+        .ok_or_else(|| report!("Session root has no parent"))?;
 
     let logs_root = paths.logs_root()?;
     let socket_root = socket_root(paths)?;
@@ -72,14 +72,14 @@ fn remove_server_file(event: &str, path: &Path) {
 fn state_root(paths: &SessionPaths) -> rootcause::Result<&Path> {
     socket_root(paths)?
         .parent()
-        .ok_or_else(|| report!("muxr socket root has no parent"))
+        .ok_or_else(|| report!("Socket root has no parent"))
 }
 
 fn socket_root(paths: &SessionPaths) -> rootcause::Result<&Path> {
     paths
         .socket
         .parent()
-        .ok_or_else(|| report!("muxr socket path has no parent"))
+        .ok_or_else(|| report!("Socket path has no parent"))
 }
 
 #[cfg(test)]

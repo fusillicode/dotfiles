@@ -15,13 +15,13 @@ use crate::state::VERSION;
 impl SessionLayout {
     fn from_persisted(session: &SessionName, persisted: PersistedLayoutOwned) -> rootcause::Result<Self> {
         if persisted.version != VERSION {
-            return Err(report!("unsupported muxr layout metadata version")
+            return Err(report!("Unsupported muxr layout metadata version")
                 .attach(format!("expected={VERSION}"))
                 .attach(format!("actual={}", persisted.version)));
         }
 
         if persisted.session != *session {
-            return Err(report!("muxr layout metadata session mismatch")
+            return Err(report!("Layout metadata session mismatch")
                 .attach(format!("expected={session}"))
                 .attach(format!("actual={}", persisted.session)));
         }
@@ -120,7 +120,7 @@ mod tests {
         crate::state::persisted::tests::write_metadata(&paths, &layout)?;
 
         let loaded = crate::state::persisted::tests::load_metadata(&paths, &session)?
-            .ok_or_else(|| report!("expected muxr layout metadata to load"))?;
+            .ok_or_else(|| report!("Expected muxr layout metadata to load"))?;
 
         assert_that!(loaded.active_pane_id()?.to_string(), eq("pane-3"));
         assert_that!(
@@ -158,7 +158,7 @@ mod tests {
         crate::state::persisted::tests::write_metadata(&paths, &layout)?;
 
         let loaded = crate::state::persisted::tests::load_metadata(&paths, &session)?
-            .ok_or_else(|| report!("expected muxr layout metadata to load"))?;
+            .ok_or_else(|| report!("Expected muxr layout metadata to load"))?;
 
         assert_that!(
             state_test_helpers::layout_active_tab_pane_regions(&loaded, &TerminalSize::new(80, 24)?)?,

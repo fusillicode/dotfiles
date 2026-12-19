@@ -283,7 +283,7 @@ where
     };
 
     if frame.is_empty() {
-        return Err(report!("empty muxr transport frame"));
+        return Err(report!("Empty muxr transport frame"));
     }
 
     Ok(Some(frame.freeze()))
@@ -746,9 +746,9 @@ mod tests {
     fn test_server_listener_bind_when_socket_path_is_too_long_returns_clear_error() {
         let path = Path::new("/").join("x".repeat(200));
 
-        let error = ServerListener::bind(&path).map_or_else(|error| error, |_| report!("expected path length error"));
+        let error = ServerListener::bind(&path).map_or_else(|error| error, |_| report!("Expected path length error"));
 
-        assert_that!(error.to_string(), contains_substring("muxr socket path is too long"));
+        assert_that!(error.to_string(), contains_substring("Socket path is too long"));
     }
 
     struct PartialWriter {

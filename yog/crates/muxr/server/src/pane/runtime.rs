@@ -190,7 +190,7 @@ impl PaneRuntimes {
             .iter()
             .find(|pane| pane.id == pane_id)
             .map(|pane| pane.session.handle())
-            .ok_or_else(|| report!("muxr pane runtime is missing").attach(format!("pane_id={pane_id}")))
+            .ok_or_else(|| report!("Pane runtime is missing").attach(format!("pane_id={pane_id}")))
     }
 
     pub fn pane_ids(&self) -> Vec<PaneId> {
@@ -228,9 +228,7 @@ impl PaneRuntimes {
 
             if handle.exit_state() == crate::pty::PtyExitState::Exited {
                 let Some(exit_status) = handle.exit_status() else {
-                    return Err(
-                        report!("muxr exited pane is missing exit status").attach(format!("pane_id={}", pane.id))
-                    );
+                    return Err(report!("Exited pane is missing exit status").attach(format!("pane_id={}", pane.id)));
                 };
 
                 exited_panes.push((pane.id, exit_status));
@@ -343,7 +341,7 @@ pub fn spawn_pane_or_restore_layout(
     let cwd = layout
         .pane(pane_id)
         .map(|pane| pane.cwd.clone())
-        .ok_or_else(|| report!("muxr new pane is missing from server layout").attach(format!("pane_id={pane_id}")))?;
+        .ok_or_else(|| report!("New pane is missing from server layout").attach(format!("pane_id={pane_id}")))?;
 
     let spawn_result = runtimes.spawn_pane(pane_id, &cwd, config, terminal_size);
 
@@ -536,7 +534,7 @@ mod tests {
             }
 
             if started_at.elapsed() > Duration::from_secs(2) {
-                return Err(report!("timed out waiting for muxr runtime snapshot").attach(format!("needle={needle}")));
+                return Err(report!("Timed out waiting for muxr runtime snapshot").attach(format!("needle={needle}")));
             }
 
             thread::sleep(Duration::from_millis(10));

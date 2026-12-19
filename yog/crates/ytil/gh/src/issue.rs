@@ -34,11 +34,11 @@ impl CreatedIssue {
     fn new(title: &str, output: &str) -> rootcause::Result<Self> {
         let get_not_empty_field = |maybe_value: Option<&str>, field: &str| -> rootcause::Result<String> {
             maybe_value
-                .ok_or_else(|| report!("error building CreateIssueOutput"))
+                .ok_or_else(|| report!("Error building CreateIssueOutput"))
                 .attach_with(|| format!("missing={field:?} output={output:?}"))
                 .and_then(|s| {
                     if s.is_empty() {
-                        Err(report!("error building CreateIssueOutput")
+                        Err(report!("Error building CreateIssueOutput")
                             .attach(format!("empty={field:?} output={output:?}")))
                     } else {
                         Ok(s.trim_matches('/').to_string())
@@ -82,7 +82,7 @@ pub struct Author {
 /// - Title is empty or `gh issue create` fails.
 pub fn create(title: &str) -> rootcause::Result<CreatedIssue> {
     if title.is_empty() {
-        bail!("cannot create GitHub issue with empty title")
+        bail!("Cannot create GitHub issue with empty title")
     }
 
     let output = Command::new("gh")
@@ -121,7 +121,7 @@ pub fn develop(issue_number: &str, checkout: bool) -> rootcause::Result<DevelopO
     let branch_name = branch_ref
         .rsplit('/')
         .next()
-        .ok_or_else(|| report!("error extracting branch name from develop output"))
+        .ok_or_else(|| report!("Error extracting branch name from develop output"))
         .attach_with(|| format!("output={branch_ref:?}"))?
         .to_string();
 

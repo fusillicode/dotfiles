@@ -28,7 +28,7 @@ impl SessionTracing {
         tracing::info!(
             session = %session,
             log_path = %session_tracing.log_path.display(),
-            "muxr server tracing initialized"
+            "Initialized tracing for the muxr server"
         );
 
         Ok(session_tracing)
@@ -46,7 +46,7 @@ impl SessionTracing {
             paths.logs_root()?,
             log_path
                 .file_name()
-                .ok_or_else(|| rootcause::report!("muxr server log path has no file name"))?,
+                .ok_or_else(|| rootcause::report!("Server log path has no file name"))?,
         );
 
         let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
@@ -103,7 +103,7 @@ pub fn collect_test_log(
     match std::fs::read_to_string(&log_path) {
         Ok(log) => Ok(log),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(error) => Err(rootcause::report!("failed to read muxr test tracing log").attach(format!("error={error}"))),
+        Err(error) => Err(rootcause::report!("Failed to read muxr test tracing log").attach(format!("error={error}"))),
     }
 }
 
@@ -138,7 +138,7 @@ pub mod ack {
             event = "deleted",
             reason = reason.as_str(),
             summary = "muxr delete acknowledgement was not delivered",
-            "muxr delete acknowledgement was not delivered"
+            "Delete acknowledgement was not delivered"
         );
     }
 
@@ -148,7 +148,7 @@ pub mod ack {
             event = "detached",
             reason = reason.as_str(),
             summary = "muxr detach acknowledgement was not delivered",
-            "muxr detach acknowledgement was not delivered"
+            "Detach acknowledgement was not delivered"
         );
     }
 }
@@ -160,7 +160,7 @@ pub mod client {
             event = "finished_state_send",
             reason = reason,
             summary = "muxr client session failed to return session state",
-            "muxr client session failed to return session state"
+            "Client session failed to return session state"
         );
     }
 }
@@ -172,7 +172,7 @@ pub mod pty {
             event = "send_exit_wakeup",
             reason = reason,
             summary = "muxr pty exit wakeup was not queued",
-            "muxr pty exit wakeup was not queued"
+            "PTY exit wakeup was not queued"
         );
     }
 
@@ -182,7 +182,7 @@ pub mod pty {
             event = event,
             error = %error,
             summary = "muxr pty shutdown cleanup failed",
-            "muxr pty shutdown cleanup failed"
+            "PTY shutdown cleanup failed"
         );
     }
 
@@ -192,7 +192,7 @@ pub mod pty {
             event = event,
             error = %error,
             summary = "muxr pty reader stopped after recoverable processing error",
-            "muxr pty reader stopped after recoverable processing error"
+            "PTY reader stopped after recoverable processing error"
         );
     }
 
@@ -202,7 +202,7 @@ pub mod pty {
             event = event,
             error = %error,
             summary = "muxr pty writer stopped after recoverable processing error",
-            "muxr pty writer stopped after recoverable processing error"
+            "PTY writer stopped after recoverable processing error"
         );
     }
 }
@@ -219,7 +219,7 @@ pub mod scrollback {
             event = "restore_after_client_error",
             error = %error,
             summary = "muxr scrollback editor restore failed while handling client error",
-            "muxr scrollback editor restore failed while handling client error"
+            "Scrollback editor restore failed while handling client error"
         );
     }
 
@@ -231,7 +231,7 @@ pub mod scrollback {
                 path = %path.display(),
                 error = %error,
                 summary = "muxr scrollback cleanup failed",
-                "muxr scrollback cleanup failed"
+                "Scrollback cleanup failed"
             );
 
             return;
@@ -244,7 +244,7 @@ pub mod scrollback {
             path = %path.display(),
             error = %error,
             summary = "muxr scrollback cleanup failed",
-            "muxr scrollback cleanup failed"
+            "Scrollback cleanup failed"
         );
     }
 }
@@ -260,7 +260,7 @@ pub mod server {
             kind = "server_starting",
             socket_path = %paths.socket.display(),
             pid_path = %paths.pid.display(),
-            "muxr server starting"
+            "Starting the muxr server"
         );
     }
 
@@ -269,12 +269,16 @@ pub mod server {
             kind = "server_ready",
             socket_path = %paths.socket.display(),
             pid_path = %paths.pid.display(),
-            "muxr server ready"
+            "The muxr server is ready"
         );
     }
 
     pub fn shutdown(reason: &str) {
-        tracing::info!(kind = "server_shutdown", reason = reason, "muxr server shutdown");
+        tracing::info!(
+            kind = "server_shutdown",
+            reason = reason,
+            "Shutting down the muxr server"
+        );
     }
 
     pub fn error(error: &Report) {
@@ -282,7 +286,7 @@ pub mod server {
             kind = "server_error",
             error = %error,
             summary = "muxr server stopped with error",
-            "muxr server stopped with error"
+            "The muxr server stopped with an error"
         );
     }
 
@@ -293,7 +297,7 @@ pub mod server {
             path = %path.display(),
             error = %error,
             summary = "muxr server file cleanup failed",
-            "muxr server file cleanup failed"
+            "Server file cleanup failed"
         );
     }
 }
@@ -343,7 +347,7 @@ mod tests {
         let log_path = session_tracing.log_path.clone();
 
         tracing::dispatcher::with_default(&dispatch, || {
-            tracing::info!(session = %session, kind = "test_event", "muxr tracing test event");
+            tracing::info!(session = %session, kind = "test_event", "Tracing test event");
         });
 
         drop(dispatch);
@@ -351,7 +355,7 @@ mod tests {
 
         let log = fs::read_to_string(&log_path).context("failed to read muxr test tracing log")?;
         assert_that!(log_path.exists(), eq(true));
-        assert_that!(log, contains_substring("muxr tracing test event"));
+        assert_that!(log, contains_substring("Tracing test event"));
         assert_that!(log, contains_substring("kind=\"test_event\""));
         assert_that!(log.trim_start(), not(starts_with("{")));
         assert_that!(log, not(contains_substring("\u{1b}")));
@@ -374,9 +378,9 @@ mod tests {
             let _guard = span.enter();
             server::ready(&paths);
             server::shutdown("final_pane_exited");
-            server::error(&rootcause::report!("test server failure"));
+            server::error(&rootcause::report!("Test server failure"));
             client::state_handoff_failed("channel_full");
-            scrollback::restore_failed(&rootcause::report!("test restore failure"));
+            scrollback::restore_failed(&rootcause::report!("Test restore failure"));
             ack::delete_failed(ClientEventSendFailure::Timeout);
             ack::detach_failed(ClientEventSendFailure::SendFailed);
 
@@ -395,8 +399,8 @@ mod tests {
 
             pty::shutdown_failed("kill_child", std::io::Error::other("kill busy"));
             pty::exit_wakeup_not_queued("channel_full");
-            pty::reader_stopped_after_error("write_terminal_replies", rootcause::report!("reply failed"));
-            pty::writer_stopped_after_error("write_batch", rootcause::report!("write failed"));
+            pty::reader_stopped_after_error("write_terminal_replies", rootcause::report!("Reply failed"));
+            pty::writer_stopped_after_error("write_batch", rootcause::report!("Write failed"));
         });
 
         drop(dispatch);
@@ -409,13 +413,13 @@ mod tests {
         assert_that!(log, contains_substring("reason=\"final_pane_exited\""));
         assert_that!(log, contains_substring("kind=\"server_error\""));
         assert_that!(log, contains_substring("summary=\"muxr server stopped with error\""));
-        assert_that!(log, contains_substring("test server failure"));
+        assert_that!(log, contains_substring("Test server failure"));
         assert_that!(log, contains_substring("kind=\"client_session_state_handoff_failed\""));
         assert_that!(log, contains_substring("event=\"finished_state_send\""));
         assert_that!(log, contains_substring("reason=\"channel_full\""));
         assert_that!(log, contains_substring("kind=\"scrollback_editor_restore_failed\""));
         assert_that!(log, contains_substring("event=\"restore_after_client_error\""));
-        assert_that!(log, contains_substring("test restore failure"));
+        assert_that!(log, contains_substring("Test restore failure"));
         assert_that!(log, contains_substring("kind=\"delete_ack_send_failed\""));
         assert_that!(log, contains_substring("event=\"deleted\""));
         assert_that!(log, contains_substring("reason=\"timeout\""));
@@ -441,14 +445,14 @@ mod tests {
             log,
             contains_substring("summary=\"muxr pty reader stopped after recoverable processing error\"")
         );
-        assert_that!(log, contains_substring("reply failed"));
+        assert_that!(log, contains_substring("Reply failed"));
         assert_that!(log, contains_substring("kind=\"pty_writer_stopped_after_error\""));
         assert_that!(log, contains_substring("event=\"write_batch\""));
         assert_that!(
             log,
             contains_substring("summary=\"muxr pty writer stopped after recoverable processing error\"")
         );
-        assert_that!(log, contains_substring("write failed"));
+        assert_that!(log, contains_substring("Write failed"));
 
         Ok(())
     }

@@ -169,7 +169,7 @@ fn get_hl_single(ns_id: u32, hl_opts: &GetHighlightOpts) -> rootcause::Result<Hi
     get_hl(ns_id, hl_opts).and_then(|hl| match hl {
         GetHlInfos::Single(highlight_infos) => Ok(highlight_infos),
         GetHlInfos::Map(hl_infos) => Err(report!(
-            "multiple highlight infos returned | hl_infos={:#?} hl_opts={hl_opts:#?}",
+            "Multiple highlight infos returned | hl_infos={:#?} hl_opts={hl_opts:#?}",
             hl_infos.collect::<Vec<_>>()
         )),
     })
@@ -187,7 +187,7 @@ fn get_hl_multiple(
 ) -> rootcause::Result<Vec<(nvim_oxi::String, HighlightInfos)>> {
     get_hl(ns_id, hl_opts).and_then(|hl| match hl {
         GetHlInfos::Single(hl_info) => Err(report!(
-            "single highlight info returned | hl_info={hl_info:#?} hl_opts={hl_opts:#?}",
+            "Single highlight info returned | hl_info={hl_info:#?} hl_opts={hl_opts:#?}",
         )),
         GetHlInfos::Map(hl_infos) => Ok(hl_infos.into_iter().collect()),
     })

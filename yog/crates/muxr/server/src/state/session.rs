@@ -128,8 +128,7 @@ impl SessionLayout {
             .iter()
             .position(|tab| tab.id == self.active_tab)
             .ok_or_else(|| {
-                report!("muxr active tab is missing from server layout")
-                    .attach(format!("active_tab={}", self.active_tab))
+                report!("Active tab is missing from server layout").attach(format!("active_tab={}", self.active_tab))
             })
     }
 
@@ -138,8 +137,7 @@ impl SessionLayout {
             .iter()
             .find(|tab| tab.id == self.active_tab)
             .ok_or_else(|| {
-                report!("muxr active tab is missing from server layout")
-                    .attach(format!("active_tab={}", self.active_tab))
+                report!("Active tab is missing from server layout").attach(format!("active_tab={}", self.active_tab))
             })
     }
 
@@ -147,7 +145,7 @@ impl SessionLayout {
         let active_tab = self.active_tab;
 
         self.entries.iter_mut().find(|tab| tab.id == active_tab).ok_or_else(|| {
-            report!("muxr active tab is missing from server layout").attach(format!("active_tab={active_tab}"))
+            report!("Active tab is missing from server layout").attach(format!("active_tab={active_tab}"))
         })
     }
 
@@ -216,7 +214,7 @@ impl SessionLayout {
             }
         }
 
-        Err(report!("muxr pane is missing from server layout").attach(format!("pane_id={pane_id}")))
+        Err(report!("Pane is missing from server layout").attach(format!("pane_id={pane_id}")))
     }
 
     pub fn remove_tab_at(&mut self, tab_index: usize) -> rootcause::Result<()> {
@@ -232,7 +230,7 @@ impl SessionLayout {
             let next_tab = self
                 .entries
                 .get(next_tab_index)
-                .ok_or_else(|| report!("muxr next tab is missing after pane removal"))?;
+                .ok_or_else(|| report!("Next tab is missing after pane removal"))?;
 
             self.active_tab = next_tab.id;
         }
@@ -277,7 +275,7 @@ fn next_number(ids: impl Iterator<Item = u32>, kind: &str) -> rootcause::Result<
 
     max_number
         .checked_add(1)
-        .ok_or_else(|| report!("muxr layout id counter overflowed").attach(format!("kind={kind}")))
+        .ok_or_else(|| report!("Layout id counter overflowed").attach(format!("kind={kind}")))
 }
 
 fn for_each_pane_tree_id(tree: &PaneTree, visit: &mut impl FnMut(PaneId)) {
@@ -342,7 +340,7 @@ pub mod test_helpers {
             .tabs()
             .iter()
             .find(|tab| tab.id() == snapshot.active_tab())
-            .ok_or_else(|| report!("expected active tab in muxr test layout snapshot"))?;
+            .ok_or_else(|| report!("Expected active tab in muxr test layout snapshot"))?;
 
         Ok(active_tab.panes().iter().map(|pane| pane.id.to_string()).collect())
     }

@@ -160,7 +160,7 @@ fn build_deletion_plan(
         Agent::Codex => codex::build_deletion_plan(&session_root(home_dir, Agent::Codex), key, selected_path),
         Agent::Cursor => cursor::build_deletion_plan(&session_root(home_dir, Agent::Cursor), key, selected_path),
         Agent::Gemini | Agent::Opencode => {
-            Err(report!("session deletion is not supported").attach(format!("agent={}", key.agent())))
+            Err(report!("Session deletion is not supported").attach(format!("agent={}", key.agent())))
         }
     }
 }
@@ -214,7 +214,7 @@ mod tests {
 
         let result = delete_paths_in_order(&paths, |path| {
             if path == Path::new("child") {
-                Err(report!("child deletion failed"))
+                Err(report!("Child deletion failed"))
             } else {
                 deleted.push(path.to_path_buf());
 
@@ -222,7 +222,7 @@ mod tests {
             }
         });
 
-        assert_that!(result, err(displays_as(contains_substring("child deletion failed"))));
+        assert_that!(result, err(displays_as(contains_substring("Child deletion failed"))));
         assert_that!(deleted, eq(Vec::<PathBuf>::new()));
     }
 

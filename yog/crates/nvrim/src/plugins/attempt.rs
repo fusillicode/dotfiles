@@ -54,7 +54,7 @@ impl Scratch {
             Some(s) => s.to_string(),
             None => {
                 return Some(Err(
-                    report!("error missing file name in path").attach(format!("path={}", path.display()))
+                    report!("Error missing file name in path").attach(format!("path={}", path.display()))
                 ));
             }
         };
@@ -63,7 +63,7 @@ impl Scratch {
             Some(s) => s.to_string(),
             None => {
                 return Some(Err(
-                    report!("error missing file stem in path").attach(format!("path={}", path.display()))
+                    report!("Error missing file stem in path").attach(format!("path={}", path.display()))
                 ));
             }
         };
@@ -72,7 +72,7 @@ impl Scratch {
             Some(s) => s.to_string(),
             None => {
                 return Some(Err(
-                    report!("error missing extension in path").attach(format!("path={}", path.display()))
+                    report!("Error missing extension in path").attach(format!("path={}", path.display()))
                 ));
             }
         };

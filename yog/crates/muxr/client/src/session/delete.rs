@@ -84,7 +84,7 @@ fn delete_live_session(paths: &SessionPaths) -> rootcause::Result<()> {
 async fn delete_live_session_async(paths: &SessionPaths) -> rootcause::Result<()> {
     let mut connection = time::timeout(SESSION_PROBE_TIMEOUT, ClientConnection::connect(&paths.socket))
         .await
-        .map_err(|_| report!("timed out connecting live muxr session"))?
+        .map_err(|_| report!("Timed out connecting live muxr session"))?
         .context("failed to connect live muxr session")?;
 
     time::timeout(
@@ -92,20 +92,20 @@ async fn delete_live_session_async(paths: &SessionPaths) -> rootcause::Result<()
         connection.send_request(&ClientRequest::DeleteSession),
     )
     .await
-    .map_err(|_| report!("timed out sending muxr delete request"))?
+    .map_err(|_| report!("Timed out sending muxr delete request"))?
     .context("failed to send muxr delete request")?;
 
     match time::timeout(SESSION_DELETE_TIMEOUT, connection.recv_event())
         .await
-        .map_err(|_| report!("timed out waiting for muxr delete response"))?
+        .map_err(|_| report!("Timed out waiting for muxr delete response"))?
         .context("failed to read muxr delete response")?
     {
         Some(ServerEvent::Deleted) => Ok(()),
-        Some(ServerEvent::Error(error)) => Err(report!("muxr server rejected delete")
+        Some(ServerEvent::Error(error)) => Err(report!("Server rejected delete")
             .attach(format!("code={}", error.code()))
             .attach(format!("msg={}", error.msg()))),
-        Some(event) => Err(report!("unexpected muxr delete response").attach(format!("{event:?}"))),
-        None => Err(report!("muxr server closed before delete response")),
+        Some(event) => Err(report!("Unexpected muxr delete response").attach(format!("{event:?}"))),
+        None => Err(report!("Server closed before delete response")),
     }
 }
 
@@ -118,7 +118,7 @@ fn wait_for_session_files_removed(paths: &SessionPaths) -> rootcause::Result<()>
         }
 
         if started_at.elapsed() > SESSION_DELETE_TIMEOUT {
-            return Err(report!("timed out waiting for muxr session deletion")
+            return Err(report!("Timed out waiting for muxr session deletion")
                 .attach(format!("root={}", paths.root.display()))
                 .attach(format!("socket={}", paths.socket.display())));
         }
@@ -198,7 +198,7 @@ mod tests {
         let session: SessionName = "dead".parse()?;
         let paths = test_paths(root.path(), &session);
         fs::create_dir_all(&paths.root).context("failed to create session root")?;
-        let socket_parent = paths.socket.parent().ok_or_else(|| report!("expected socket parent"))?;
+        let socket_parent = paths.socket.parent().ok_or_else(|| report!("Expected socket parent"))?;
         fs::create_dir_all(socket_parent).context("failed to create socket parent")?;
         fs::write(&paths.socket, b"stale").context("failed to create stale socket")?;
 
@@ -233,7 +233,7 @@ mod tests {
         let session: SessionName = "vanished".parse()?;
         let paths = test_paths(root.path(), &session);
         fs::create_dir_all(&paths.root).context("failed to create session root")?;
-        let socket_parent = paths.socket.parent().ok_or_else(|| report!("expected socket parent"))?;
+        let socket_parent = paths.socket.parent().ok_or_else(|| report!("Expected socket parent"))?;
         fs::create_dir_all(socket_parent).context("failed to create socket parent")?;
         let socket = paths.socket.clone();
         let socket_for_server = paths.socket.clone();
@@ -246,7 +246,7 @@ mod tests {
                     let listener = muxr_transport::ServerListener::bind(&socket_for_server)?;
 
                     ready_tx.send(()).map_err(|error| {
-                        report!("failed to signal fake muxr server readiness").attach(format!("{error}"))
+                        report!("Failed to signal fake muxr server readiness").attach(format!("{error}"))
                     })?;
 
                     let mut connection = listener.accept().await?;
@@ -260,13 +260,13 @@ mod tests {
 
         ready_rx
             .recv_timeout(SESSION_PROBE_TIMEOUT)
-            .map_err(|error| report!("timed out waiting for fake muxr server").attach(format!("{error}")))?;
+            .map_err(|error| report!("Timed out waiting for fake muxr server").attach(format!("{error}")))?;
 
         let outcome = crate::session::delete::tests::delete_session_paths(&paths)?;
 
         server
             .join()
-            .map_err(|error| report!("fake muxr session thread panicked").attach(format!("{error:?}")))??;
+            .map_err(|error| report!("Fake muxr session thread panicked").attach(format!("{error:?}")))??;
 
         assert_that!(outcome, eq(SessionDeleteOutcome::LiveVanishedForced));
         assert_that!(paths.root.exists(), eq(false));

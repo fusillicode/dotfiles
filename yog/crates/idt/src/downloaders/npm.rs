@@ -31,7 +31,7 @@ pub fn run(dev_tools_dir: &Path, tool: &str, packages: &[&str]) -> rootcause::Re
         .status()
         .context("failed to spawn npm")?
         .exit_ok()
-        .context("npm install failed")
+        .context("Failed to run npm install")
         .attach_with(|| format!("tool={tool}"))
         .attach_with(|| format!("packages={packages:?}"))?;
 

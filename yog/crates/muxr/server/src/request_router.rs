@@ -1005,6 +1005,6 @@ mod tests {
     fn instant_after(instant: Instant, duration: Duration) -> rootcause::Result<Instant> {
         instant
             .checked_add(duration)
-            .ok_or_else(|| rootcause::report!("test instant overflowed"))
+            .ok_or_else(|| rootcause::report!("Test instant overflowed"))
     }
 }

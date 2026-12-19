@@ -36,14 +36,14 @@ impl SessionLayout {
             && self
                 .entries
                 .get(tab_index)
-                .ok_or_else(|| report!("muxr exited pane tab is missing"))?
+                .ok_or_else(|| report!("Exited pane tab is missing"))?
                 .pane_count()
                 == 1
         {
             let tab = self
                 .entries
                 .get_mut(tab_index)
-                .ok_or_else(|| report!("muxr final pane tab is missing"))?;
+                .ok_or_else(|| report!("Final pane tab is missing"))?;
 
             tab.mark_pane_process_exited(pane_id, exited_at, exit_status)?;
 
@@ -53,7 +53,7 @@ impl SessionLayout {
         if self
             .entries
             .get(tab_index)
-            .ok_or_else(|| report!("muxr exited pane tab is missing"))?
+            .ok_or_else(|| report!("Exited pane tab is missing"))?
             .pane_count()
             == 1
         {
@@ -65,7 +65,7 @@ impl SessionLayout {
         let tab = self
             .entries
             .get_mut(tab_index)
-            .ok_or_else(|| report!("muxr exited pane tab is missing"))?;
+            .ok_or_else(|| report!("Exited pane tab is missing"))?;
 
         let removed_active_pane = tab.active_pane == pane_id;
         let fallback_pane = tab.remove_pane(pane_id)?;
@@ -84,20 +84,20 @@ impl SessionLayout {
             && self
                 .entries
                 .get(active_tab_index)
-                .ok_or_else(|| report!("muxr active tab index is outside server layout"))?
+                .ok_or_else(|| report!("Active tab index is outside server layout"))?
                 .pane_count()
                 == 1;
 
         let active_pane = self
             .entries
             .get(active_tab_index)
-            .ok_or_else(|| report!("muxr active tab index is outside server layout"))?
+            .ok_or_else(|| report!("Active tab index is outside server layout"))?
             .active_pane;
 
         if final_pane {
             self.entries
                 .get_mut(active_tab_index)
-                .ok_or_else(|| report!("muxr active tab index is outside server layout"))?
+                .ok_or_else(|| report!("Active tab index is outside server layout"))?
                 .mark_pane_closed(active_pane, exited_at)?;
 
             return Ok(ClosePaneOutcome::Final { pane_id: active_pane });
@@ -106,7 +106,7 @@ impl SessionLayout {
         if self
             .entries
             .get(active_tab_index)
-            .ok_or_else(|| report!("muxr active tab index is outside server layout"))?
+            .ok_or_else(|| report!("Active tab index is outside server layout"))?
             .pane_count()
             == 1
         {
@@ -115,7 +115,7 @@ impl SessionLayout {
             let tab = self
                 .entries
                 .get_mut(active_tab_index)
-                .ok_or_else(|| report!("muxr active tab index is outside server layout"))?;
+                .ok_or_else(|| report!("Active tab index is outside server layout"))?;
 
             let fallback_pane = tab.remove_pane(active_pane)?;
             let _focused = tab.focus_pane(fallback_pane)?;
@@ -132,7 +132,7 @@ impl Tab {
 
     fn mark_pane_closed(&mut self, pane_id: PaneId, exited_at: u64) -> rootcause::Result<()> {
         let Some(pane) = self.pane_tree.pane_mut(pane_id) else {
-            return Err(report!("muxr pane is missing from server layout").attach(format!("pane_id={pane_id}")));
+            return Err(report!("Pane is missing from server layout").attach(format!("pane_id={pane_id}")));
         };
 
         pane.mark_closed(exited_at);
@@ -147,7 +147,7 @@ impl Tab {
         exit_status: PtyExitStatus,
     ) -> rootcause::Result<()> {
         let Some(pane) = self.pane_tree.pane_mut(pane_id) else {
-            return Err(report!("muxr pane is missing from server layout").attach(format!("pane_id={pane_id}")));
+            return Err(report!("Pane is missing from server layout").attach(format!("pane_id={pane_id}")));
         };
 
         pane.mark_process_exited(exited_at, exit_status);
@@ -159,7 +159,7 @@ impl Tab {
 impl PaneTree {
     fn remove_pane(&mut self, pane_id: PaneId) -> rootcause::Result<PaneId> {
         let Some(fallback_pane) = self.remove_pane_from_split(pane_id)? else {
-            return Err(report!("muxr pane is missing from server layout").attach(format!("pane_id={pane_id}")));
+            return Err(report!("Pane is missing from server layout").attach(format!("pane_id={pane_id}")));
         };
 
         Ok(fallback_pane)
@@ -168,7 +168,7 @@ impl PaneTree {
     fn remove_pane_from_split(&mut self, pane_id: PaneId) -> rootcause::Result<Option<PaneId>> {
         match self {
             Self::Pane(pane) if pane.id == pane_id => {
-                Err(report!("muxr cannot remove a pane without a sibling").attach(format!("pane_id={pane_id}")))
+                Err(report!("Cannot remove a pane without a sibling").attach(format!("pane_id={pane_id}")))
             }
             Self::Split { first, second, .. } if first.contains_pane(pane_id) => {
                 if first.pane_count() == 1 {
@@ -376,7 +376,7 @@ mod tests {
             }
 
             if started_at.elapsed() > SERVER_READY_TIMEOUT {
-                return Err(report!("timed out waiting for muxr test terminal title"));
+                return Err(report!("Timed out waiting for muxr test terminal title"));
             }
 
             thread::sleep(Duration::from_millis(10));
@@ -387,11 +387,11 @@ mod tests {
         assert_that!(outcome, eq(ClosePaneOutcome::Final { pane_id }));
 
         let persisted = crate::state::persisted::load_metadata(&config.paths, &config.session)?
-            .ok_or_else(|| report!("expected muxr layout metadata"))?;
+            .ok_or_else(|| report!("Expected muxr layout metadata"))?;
 
         let pane = persisted
             .pane(pane_id)
-            .ok_or_else(|| report!("expected persisted muxr pane").attach(format!("pane_id={pane_id}")))?;
+            .ok_or_else(|| report!("Expected persisted muxr pane").attach(format!("pane_id={pane_id}")))?;
 
         assert_that!(pane.cwd, eq("~"));
 

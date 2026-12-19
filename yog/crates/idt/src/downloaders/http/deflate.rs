@@ -156,7 +156,7 @@ fn extract_tar<R: Read>(
             }
         }
 
-        Err(rootcause::report!("entry not found in tar archive")).attach_with(|| format!("entry={dest_name}"))
+        Err(rootcause::report!("Entry not found in tar archive")).attach_with(|| format!("entry={dest_name}"))
     } else {
         archive
             .unpack(dest_dir)

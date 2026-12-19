@@ -59,7 +59,7 @@ pub fn get_enclosing_fn_name_of_position(file_path: &Path) -> Option<String> {
 /// - A filesystem operation (open/read/write/remove) fails.
 fn get_enclosing_fn_name_of_position_internal(file_path: &Path, position: Point) -> rootcause::Result<Option<String>> {
     if file_path.extension().is_none_or(|ext| ext != "rs") {
-        Err(report!("invalid file extension"))
+        Err(report!("Invalid file extension"))
             .attach_with(|| format!("path={} expected_ext=\"rs\"", file_path.display()))?;
     }
 
@@ -75,7 +75,7 @@ fn get_enclosing_fn_name_of_position_internal(file_path: &Path, position: Point)
 
     let src_tree = parser
         .parse(&src, None)
-        .ok_or_else(|| report!("error parsing Rust code"))
+        .ok_or_else(|| report!("Error parsing Rust code"))
         .attach_with(|| format!("path={}", file_path.display()))?;
 
     let node_at_position = src_tree.root_node().descendant_for_point_range(position, position);

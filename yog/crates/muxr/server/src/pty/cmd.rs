@@ -111,7 +111,7 @@ struct ShellProgram(PathBuf);
 impl ShellProgram {
     fn validate(program: &Path) -> rootcause::Result<()> {
         if program.as_os_str().is_empty() {
-            return Err(report!("invalid muxr shell cmd").attach("reason=program path must not be empty"));
+            return Err(report!("Invalid muxr shell cmd").attach("reason=program path must not be empty"));
         }
 
         Ok(())
@@ -132,24 +132,24 @@ fn resolved_cwd(cwd: &str) -> rootcause::Result<PathBuf> {
     let cwd = cwd.trim();
 
     if cwd.is_empty() {
-        return Err(report!("invalid muxr pane cwd").attach("reason=cwd must not be empty"));
+        return Err(report!("Invalid muxr pane cwd").attach("reason=cwd must not be empty"));
     }
 
     let path = if cwd == "~" {
         env::var_os("HOME")
             .map(PathBuf::from)
-            .ok_or_else(|| report!("invalid muxr pane cwd").attach("reason=HOME is not set"))?
+            .ok_or_else(|| report!("Invalid muxr pane cwd").attach("reason=HOME is not set"))?
     } else if let Some(rest) = cwd.strip_prefix("~/").filter(|rest| !rest.is_empty()) {
         env::var_os("HOME")
             .map(PathBuf::from)
-            .ok_or_else(|| report!("invalid muxr pane cwd").attach("reason=HOME is not set"))?
+            .ok_or_else(|| report!("Invalid muxr pane cwd").attach("reason=HOME is not set"))?
             .join(rest)
     } else {
         PathBuf::from(cwd)
     };
 
     if !path.is_dir() {
-        return Err(report!("invalid muxr pane cwd")
+        return Err(report!("Invalid muxr pane cwd")
             .attach("reason=path is not a directory")
             .attach(format!("cwd={cwd}"))
             .attach(format!("path={}", path.display())));

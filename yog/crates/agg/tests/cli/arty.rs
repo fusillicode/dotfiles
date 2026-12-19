@@ -186,7 +186,7 @@ fn test_arty_when_explicit_path_is_occupied_rejects_before_reading_stdin() {
 
     assert!(exited_with_stdin_open, "arty command waited for stdin to close");
     assert!(!output.status.success(), "{output:?}");
-    assert!(String::from_utf8_lossy(&output.stderr).contains("artifact path is occupied"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Artifact path is occupied"));
     assert_eq!(fs::read(&path).expect("read original"), b"original");
     assert_eq!(fs::read_dir(dir.path()).expect("read directory").count(), 1);
 }

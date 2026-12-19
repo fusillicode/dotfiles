@@ -100,7 +100,7 @@ pub fn unix_timestamp_millis() -> rootcause::Result<u64> {
         .context("failed to read system time for muxr layout metadata")?
         .as_millis();
 
-    Ok(u64::try_from(millis).context("muxr layout metadata timestamp overflowed")?)
+    Ok(u64::try_from(millis).context("Layout metadata timestamp overflowed")?)
 }
 
 /// Build metadata for panes spawned from the currently active pane.
@@ -116,7 +116,7 @@ pub fn active_pane_session_metadata(
         .pane(active_pane_id)
         .map(|pane| pane.cwd.clone())
         .ok_or_else(|| {
-            report!("muxr active pane is missing from server layout").attach(format!("pane_id={active_pane_id}"))
+            report!("Active pane is missing from server layout").attach(format!("pane_id={active_pane_id}"))
         })?;
 
     Ok(SessionMetadata {
@@ -316,7 +316,7 @@ fn handle_accepted_connection(
 ) -> rootcause::Result<()> {
     *accepted_connections = accepted_connections
         .checked_add(1)
-        .ok_or_else(|| report!("muxr accepted connection count overflowed"))?;
+        .ok_or_else(|| report!("Accepted connection count overflowed"))?;
 
     tasks::spawn_client_handshake_task(
         connection,
@@ -599,20 +599,20 @@ mod tests {
             connection.send_request(&attach_request(&session)?).await?;
 
             let Some(ServerEvent::Attached(attached)) = connection.recv_event().await? else {
-                return Err(report!("expected server attached response"));
+                return Err(report!("Expected server attached response"));
             };
 
             assert_that!(attached.layout.active_tab().to_string(), eq("tab-1"));
 
             let Some(tab) = attached.layout.tabs().first() else {
-                return Err(report!("expected one tab in layout snapshot"));
+                return Err(report!("Expected one tab in layout snapshot"));
             };
 
             assert_that!(tab.id().to_string(), eq("tab-1"));
             assert_that!(tab.active_pane().to_string(), eq("pane-1"));
 
             let Some(pane) = tab.panes().first() else {
-                return Err(report!("expected one pane in layout snapshot"));
+                return Err(report!("Expected one pane in layout snapshot"));
             };
 
             assert_that!(pane.id.to_string(), eq("pane-1"));
@@ -638,7 +638,7 @@ mod tests {
             second_client.send_request(&attach_request(&session)?).await?;
 
             let Some(ServerEvent::Error(error)) = second_client.recv_event().await? else {
-                return Err(report!("expected second attach rejection"));
+                return Err(report!("Expected second attach rejection"));
             };
 
             assert_that!(error, eq(ServerError::ClientAlreadyAttached));
@@ -696,7 +696,7 @@ mod tests {
                     let _cleanup_result = join_server_with_timeout(handle);
 
                     return Err(report!(
-                        "timed out waiting for muxr invalid-handshake task join before shell exit"
+                        "Timed out waiting for muxr invalid-handshake task join before shell exit"
                     ));
                 }
 
@@ -840,7 +840,7 @@ mod tests {
 
         let pane = layout
             .pane(pane_id)
-            .ok_or_else(|| report!("expected split pane to exist").attach(format!("pane_id={pane_id}")))?;
+            .ok_or_else(|| report!("Expected split pane to exist").attach(format!("pane_id={pane_id}")))?;
 
         assert_that!(pane.cwd, eq(active_cwd));
 
@@ -860,7 +860,7 @@ mod tests {
 
         let pane = layout
             .pane(pane_id)
-            .ok_or_else(|| report!("expected tab pane to exist").attach(format!("pane_id={pane_id}")))?;
+            .ok_or_else(|| report!("Expected tab pane to exist").attach(format!("pane_id={pane_id}")))?;
 
         assert_that!(pane.cwd, eq(active_cwd));
 
@@ -983,7 +983,7 @@ mod tests {
             let editor_tab = editor_layout
                 .tabs()
                 .first()
-                .ok_or_else(|| report!("expected scrollback editor tab"))?;
+                .ok_or_else(|| report!("Expected scrollback editor tab"))?;
 
             assert_that!(editor_tab.active_pane().to_string(), eq("pane-2"));
             read_until_render_contains(&mut client, b"before-editor").await?;
@@ -1003,7 +1003,7 @@ mod tests {
             let restored_tab = restored_layout
                 .tabs()
                 .first()
-                .ok_or_else(|| report!("expected restored tab"))?;
+                .ok_or_else(|| report!("Expected restored tab"))?;
 
             assert_that!(restored_tab.active_pane().to_string(), eq("pane-1"));
             assert_layout_metadata_panes(&paths, &[1], 1)?;
@@ -1062,7 +1062,7 @@ mod tests {
             let editor_tab = editor_layout
                 .tabs()
                 .first()
-                .ok_or_else(|| report!("expected scrollback editor tab"))?;
+                .ok_or_else(|| report!("Expected scrollback editor tab"))?;
 
             assert_that!(editor_tab.active_pane().to_string(), eq("pane-2"));
 
@@ -1080,7 +1080,7 @@ mod tests {
             let restored_tab = restored_layout
                 .tabs()
                 .first()
-                .ok_or_else(|| report!("expected restored tab"))?;
+                .ok_or_else(|| report!("Expected restored tab"))?;
 
             assert_that!(restored_tab.active_pane().to_string(), eq("pane-1"));
             read_until_render_contains_hex_bytes(&mut client, &["1b", "5b", "4f", "1b", "5b", "49"]).await?;
@@ -1132,7 +1132,7 @@ mod tests {
             let split_tab = split_layout
                 .tabs()
                 .first()
-                .ok_or_else(|| report!("expected split tab before scrollback editor"))?;
+                .ok_or_else(|| report!("Expected split tab before scrollback editor"))?;
 
             assert_that!(split_tab.active_pane().to_string(), eq("pane-2"));
 
@@ -1157,7 +1157,7 @@ mod tests {
             let editor_tab = editor_layout
                 .tabs()
                 .first()
-                .ok_or_else(|| report!("expected scrollback editor tab"))?;
+                .ok_or_else(|| report!("Expected scrollback editor tab"))?;
 
             assert_that!(editor_tab.active_pane().to_string(), eq("pane-3"));
             read_until_render_contains(&mut client, b"before-editor").await?;
@@ -1245,7 +1245,7 @@ mod tests {
             let editor_tab = editor_layout
                 .tabs()
                 .first()
-                .ok_or_else(|| report!("expected scrollback editor tab"))?;
+                .ok_or_else(|| report!("Expected scrollback editor tab"))?;
 
             assert_that!(editor_tab.active_pane().to_string(), eq("pane-2"));
 
@@ -1254,7 +1254,7 @@ mod tests {
             let restored_tab = restored_layout
                 .tabs()
                 .first()
-                .ok_or_else(|| report!("expected restored tab after editor exit"))?;
+                .ok_or_else(|| report!("Expected restored tab after editor exit"))?;
 
             assert_that!(restored_tab.active_pane().to_string(), eq("pane-1"));
             assert_that!(
@@ -1301,22 +1301,22 @@ mod tests {
             let layout = read_until_sidebar_layout(&mut client).await?;
 
             let Some(tab) = layout.tabs().first() else {
-                return Err(report!("expected muxr test layout tab"));
+                return Err(report!("Expected muxr test layout tab"));
             };
 
             let Some(pane) = tab.panes().first() else {
-                return Err(report!("expected muxr test layout pane"));
+                return Err(report!("Expected muxr test layout pane"));
             };
 
             assert_that!(pane.cwd, eq("~"));
             assert_that!(pane.cmd_label, eq(None));
 
             let persisted = crate::state::persisted::load_metadata(&paths, &session)?
-                .ok_or_else(|| report!("expected muxr layout metadata"))?;
+                .ok_or_else(|| report!("Expected muxr layout metadata"))?;
 
             let pane = persisted
                 .pane(PaneId::new(1)?)
-                .ok_or_else(|| report!("expected persisted muxr pane"))?;
+                .ok_or_else(|| report!("Expected persisted muxr pane"))?;
 
             assert_that!(pane.cwd, eq("~"));
 
@@ -1481,7 +1481,7 @@ mod tests {
             let tab = layout
                 .tabs()
                 .first()
-                .ok_or_else(|| report!("expected tab after split"))?;
+                .ok_or_else(|| report!("Expected tab after split"))?;
 
             assert_that!(tab.active_pane().to_string(), eq("pane-2"));
             assert_that!(
@@ -1536,7 +1536,7 @@ mod tests {
             let tab = layout
                 .tabs()
                 .first()
-                .ok_or_else(|| report!("expected tab after pane exit"))?;
+                .ok_or_else(|| report!("Expected tab after pane exit"))?;
 
             assert_that!(tab.active_pane().to_string(), eq("pane-1"));
             assert_that!(
@@ -1636,7 +1636,7 @@ mod tests {
             let tab = layout
                 .tabs()
                 .first()
-                .ok_or_else(|| report!("expected tab after inactive pane exit"))?;
+                .ok_or_else(|| report!("Expected tab after inactive pane exit"))?;
 
             assert_that!(tab.active_pane().to_string(), eq("pane-2"));
             assert_that!(
@@ -1732,7 +1732,7 @@ mod tests {
                         .context("failed to parse muxr test layout")?;
 
                 let Some(tabs) = layout["tabs"].as_array() else {
-                    return Err(report!("muxr test layout tabs are missing"));
+                    return Err(report!("Test layout tabs are missing"));
                 };
 
                 let actual_tabs = tabs
@@ -1740,7 +1740,7 @@ mod tests {
                     .map(|tab| {
                         tab["id"]
                             .as_u64()
-                            .ok_or_else(|| report!("muxr test layout tab id is missing"))
+                            .ok_or_else(|| report!("Test layout tab id is missing"))
                     })
                     .collect::<rootcause::Result<Vec<_>>>()?;
 
@@ -1755,7 +1755,7 @@ mod tests {
                 }
 
                 if started_at.elapsed() > SERVER_READY_TIMEOUT {
-                    return Err(report!("timed out waiting for muxr detached pane reap").attach(layout.to_string()));
+                    return Err(report!("Timed out waiting for muxr detached pane reap").attach(layout.to_string()));
                 }
 
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -1852,7 +1852,7 @@ mod tests {
             let tab = layout
                 .tabs()
                 .first()
-                .ok_or_else(|| report!("expected tab after split"))?;
+                .ok_or_else(|| report!("Expected tab after split"))?;
 
             assert_that!(tab.active_pane().to_string(), eq("pane-2"));
             read_until_render_contains(&mut client, b"line-79").await?;
@@ -2104,7 +2104,7 @@ mod tests {
             let tab = layout
                 .tabs()
                 .first()
-                .ok_or_else(|| report!("expected tab after close"))?;
+                .ok_or_else(|| report!("Expected tab after close"))?;
 
             assert_that!(tab.active_pane().to_string(), eq("pane-1"));
             assert_that!(
@@ -2187,7 +2187,7 @@ mod tests {
             drop(read_until_layout(&mut client).await?);
 
             let before_resize = crate::state::persisted::load_metadata(&paths, &session)?
-                .ok_or_else(|| report!("expected muxr layout metadata to load before resize"))?;
+                .ok_or_else(|| report!("Expected muxr layout metadata to load before resize"))?;
 
             let before_regions = layout_active_tab_pane_regions(&before_resize, &size)?;
 
@@ -2221,7 +2221,7 @@ mod tests {
             let tab = layout
                 .tabs()
                 .first()
-                .ok_or_else(|| report!("expected tab after resize"))?;
+                .ok_or_else(|| report!("Expected tab after resize"))?;
 
             assert_that!(tab.active_pane().to_string(), eq("pane-2"));
             assert_that!(
@@ -2230,7 +2230,7 @@ mod tests {
             );
 
             let persisted = crate::state::persisted::load_metadata(&paths, &session)?
-                .ok_or_else(|| report!("expected muxr layout metadata to load"))?;
+                .ok_or_else(|| report!("Expected muxr layout metadata to load"))?;
 
             let after_regions = layout_active_tab_pane_regions(&persisted, &size)?;
 
@@ -2327,7 +2327,7 @@ mod tests {
             connection.send_request(&attach_request(&session)?).await?;
 
             let Some(ServerEvent::Attached(_)) = connection.recv_event().await? else {
-                return Err(report!("expected server attached response"));
+                return Err(report!("Expected server attached response"));
             };
 
             let (mut reader, mut writer) = connection.split();
@@ -2378,7 +2378,7 @@ mod tests {
             connection.send_request(&attach_request(&session)?).await?;
 
             let Some(ServerEvent::Attached(_)) = connection.recv_event().await? else {
-                return Err(report!("expected server attached response"));
+                return Err(report!("Expected server attached response"));
             };
 
             read_connection_until_render_contains(&mut connection, b"x").await?;
@@ -2429,7 +2429,7 @@ mod tests {
 
             loop {
                 if started_at.elapsed() > SERVER_READY_TIMEOUT {
-                    return Err(report!("timed out waiting for muxr attached shell exit"));
+                    return Err(report!("Timed out waiting for muxr attached shell exit"));
                 }
 
                 let event = match tokio::time::timeout(Duration::from_millis(50), client.reader.recv_event()).await {
@@ -2442,7 +2442,7 @@ mod tests {
                 match event {
                     ServerEvent::Ping => client.writer.send_request(&ClientRequest::Pong).await?,
                     ServerEvent::Error(error) => {
-                        return Err(report!("muxr test server returned error").attach(format!("{error:?}")));
+                        return Err(report!("Test server returned error").attach(format!("{error:?}")));
                     }
                     ServerEvent::Detached => break,
                     ServerEvent::Attached(_)
@@ -2611,7 +2611,7 @@ mod tests {
         let event = connection.recv_event().await?;
 
         let Some(ServerEvent::Attached(attached)) = event else {
-            return Err(report!("expected server attached response").attach(format!("{event:?}")));
+            return Err(report!("Expected server attached response").attach(format!("{event:?}")));
         };
 
         let layout = attached.layout;
@@ -2662,8 +2662,8 @@ mod tests {
                     | ServerEvent::PaneRegions(_)
                     | ServerEvent::Render(_),
                 ) => {}
-                Some(event) => return Err(report!("expected detached event").attach(format!("{event:?}"))),
-                None => return Err(report!("expected detached event")),
+                Some(event) => return Err(report!("Expected detached event").attach(format!("{event:?}"))),
+                None => return Err(report!("Expected detached event")),
             }
         }
 
@@ -2675,7 +2675,7 @@ mod tests {
 
         while !handle.is_finished() {
             if started_at.elapsed() > SERVER_READY_TIMEOUT {
-                return Err(report!("timed out waiting for muxr test server exit"));
+                return Err(report!("Timed out waiting for muxr test server exit"));
             }
 
             thread::sleep(Duration::from_millis(10));
@@ -2687,7 +2687,7 @@ mod tests {
     fn join_server(handle: thread::JoinHandle<rootcause::Result<()>>) -> rootcause::Result<()> {
         handle
             .join()
-            .unwrap_or_else(|_| Err(report!("test muxr server thread panicked")))
+            .unwrap_or_else(|_| Err(report!("Test muxr server thread panicked")))
     }
 
     fn metadata(cmd_label: &str, started_at: u64) -> SessionMetadata {
@@ -2742,7 +2742,7 @@ mod tests {
 
     fn parent_path<'a>(path: &'a Path, label: &str) -> rootcause::Result<&'a Path> {
         path.parent()
-            .ok_or_else(|| report!("muxr test path has no parent").attach(format!("label={label}")))
+            .ok_or_else(|| report!("Test path has no parent").attach(format!("label={label}")))
     }
 
     fn assert_mode(path: &Path, expected_mode: u32) -> rootcause::Result<()> {
@@ -2770,7 +2770,7 @@ mod tests {
             }
 
             if started_at.elapsed() > SERVER_READY_TIMEOUT {
-                return Err(report!("timed out waiting for muxr test path").attach(path.display().to_string()));
+                return Err(report!("Timed out waiting for muxr test path").attach(path.display().to_string()));
             }
 
             thread::sleep(Duration::from_millis(10));
@@ -2793,7 +2793,7 @@ mod tests {
 
         loop {
             if started_at.elapsed() > SERVER_READY_TIMEOUT {
-                return Err(report!("timed out waiting for muxr layout update"));
+                return Err(report!("Timed out waiting for muxr layout update"));
             }
 
             let event = match tokio::time::timeout(Duration::from_millis(50), client.reader.recv_event()).await {
@@ -2809,7 +2809,7 @@ mod tests {
                     return Ok(layout);
                 }
                 ServerEvent::Error(error) => {
-                    return Err(report!("muxr test server returned error").attach(format!("{error:?}")));
+                    return Err(report!("Test server returned error").attach(format!("{error:?}")));
                 }
                 ServerEvent::Ping => client.writer.send_request(&ClientRequest::Pong).await?,
                 ServerEvent::PaneRegions(regions) => client.pane_regions = regions,
@@ -2853,7 +2853,7 @@ mod tests {
                     .collect::<Vec<_>>()
                     .join(", ");
 
-                return Err(report!("timed out waiting for muxr pane regions update")
+                return Err(report!("Timed out waiting for muxr pane regions update")
                     .attach(description.to_owned())
                     .attach(format!("latest={latest}")));
             }
@@ -2874,7 +2874,7 @@ mod tests {
                 }
                 ServerEvent::Layout(layout) => client.layout = layout,
                 ServerEvent::Error(error) => {
-                    return Err(report!("muxr test server returned error").attach(format!("{error:?}")));
+                    return Err(report!("Test server returned error").attach(format!("{error:?}")));
                 }
                 ServerEvent::Ping => client.writer.send_request(&ClientRequest::Pong).await?,
                 ServerEvent::Attached(_)
@@ -2898,7 +2898,7 @@ mod tests {
 
         loop {
             if started_at.elapsed() > SERVER_READY_TIMEOUT {
-                return Err(report!("timed out preparing muxr scroll state").attach(description.to_owned()));
+                return Err(report!("Timed out preparing muxr scroll state").attach(description.to_owned()));
             }
 
             let scrolled = scroll_pane_line(client, position, direction).await?;
@@ -2936,7 +2936,7 @@ mod tests {
 
         loop {
             if started_at.elapsed() > SERVER_READY_TIMEOUT {
-                return Err(report!("timed out waiting for muxr scroll line result"));
+                return Err(report!("Timed out waiting for muxr scroll line result"));
             }
 
             let event = match tokio::time::timeout(Duration::from_millis(50), client.reader.recv_event()).await {
@@ -2954,7 +2954,7 @@ mod tests {
                 ServerEvent::Layout(layout) => client.layout = layout,
                 ServerEvent::PaneRegions(regions) => client.pane_regions = regions,
                 ServerEvent::Error(error) => {
-                    return Err(report!("muxr test server returned error").attach(format!("{error:?}")));
+                    return Err(report!("Test server returned error").attach(format!("{error:?}")));
                 }
                 ServerEvent::Ping => client.writer.send_request(&ClientRequest::Pong).await?,
                 ServerEvent::Attached(_)
@@ -3000,7 +3000,7 @@ mod tests {
 
         loop {
             if started_at.elapsed() > SERVER_READY_TIMEOUT {
-                return Err(report!("timed out waiting for muxr sidebar layout update"));
+                return Err(report!("Timed out waiting for muxr sidebar layout update"));
             }
 
             let event = match tokio::time::timeout(Duration::from_millis(50), client.reader.recv_event()).await {
@@ -3016,7 +3016,7 @@ mod tests {
                     return Ok(layout);
                 }
                 ServerEvent::Error(error) => {
-                    return Err(report!("muxr test server returned error").attach(format!("{error:?}")));
+                    return Err(report!("Test server returned error").attach(format!("{error:?}")));
                 }
                 ServerEvent::Ping => client.writer.send_request(&ClientRequest::Pong).await?,
                 ServerEvent::Layout(layout) => client.layout = layout,
@@ -3038,7 +3038,7 @@ mod tests {
 
         loop {
             if started_at.elapsed() > SERVER_READY_TIMEOUT {
-                return Err(report!("timed out waiting for muxr rendered pty output").attach(rendered));
+                return Err(report!("Timed out waiting for muxr rendered pty output").attach(rendered));
             }
 
             let event = match tokio::time::timeout(Duration::from_millis(50), client.reader.recv_event()).await {
@@ -3059,7 +3059,7 @@ mod tests {
                 }
                 ServerEvent::Ping => client.writer.send_request(&ClientRequest::Pong).await?,
                 ServerEvent::Error(error) => {
-                    return Err(report!("muxr test server returned error").attach(format!("{error:?}")));
+                    return Err(report!("Test server returned error").attach(format!("{error:?}")));
                 }
                 ServerEvent::Attached(_)
                 | ServerEvent::Deleted
@@ -3080,7 +3080,7 @@ mod tests {
 
         loop {
             if started_at.elapsed() > SERVER_READY_TIMEOUT {
-                return Err(report!("timed out waiting for muxr rendered hex bytes").attach(rendered));
+                return Err(report!("Timed out waiting for muxr rendered hex bytes").attach(rendered));
             }
 
             let event = match tokio::time::timeout(Duration::from_millis(50), client.reader.recv_event()).await {
@@ -3102,7 +3102,7 @@ mod tests {
                 }
                 ServerEvent::Ping => client.writer.send_request(&ClientRequest::Pong).await?,
                 ServerEvent::Error(error) => {
-                    return Err(report!("muxr test server returned error").attach(format!("{error:?}")));
+                    return Err(report!("Test server returned error").attach(format!("{error:?}")));
                 }
                 ServerEvent::Attached(_)
                 | ServerEvent::Deleted
@@ -3121,7 +3121,7 @@ mod tests {
 
         loop {
             if started_at.elapsed() > SERVER_READY_TIMEOUT {
-                return Err(report!("timed out waiting for muxr rendered pty output").attach(rendered));
+                return Err(report!("Timed out waiting for muxr rendered pty output").attach(rendered));
             }
 
             let event = match tokio::time::timeout(Duration::from_millis(50), reader.recv_event()).await {
@@ -3139,7 +3139,7 @@ mod tests {
                     }
                 }
                 ServerEvent::Error(error) => {
-                    return Err(report!("muxr test server returned error").attach(format!("{error:?}")));
+                    return Err(report!("Test server returned error").attach(format!("{error:?}")));
                 }
                 ServerEvent::Attached(_)
                 | ServerEvent::Deleted
@@ -3164,7 +3164,7 @@ mod tests {
 
         loop {
             if started_at.elapsed() > SERVER_READY_TIMEOUT {
-                return Err(report!("timed out waiting for muxr rendered pty output").attach(rendered));
+                return Err(report!("Timed out waiting for muxr rendered pty output").attach(rendered));
             }
 
             match tokio::time::timeout(Duration::from_millis(50), connection.recv_event()).await {
@@ -3177,7 +3177,7 @@ mod tests {
                 }
                 Ok(Ok(Some(ServerEvent::Ping))) => connection.send_request(&ClientRequest::Pong).await?,
                 Ok(Ok(Some(ServerEvent::Error(error)))) => {
-                    return Err(report!("muxr test server returned error").attach(format!("{error:?}")));
+                    return Err(report!("Test server returned error").attach(format!("{error:?}")));
                 }
                 Ok(Ok(
                     Some(
@@ -3203,14 +3203,14 @@ mod tests {
 
         loop {
             if started_at.elapsed() > SERVER_READY_TIMEOUT {
-                return Err(report!("timed out waiting for muxr detach ack"));
+                return Err(report!("Timed out waiting for muxr detach ack"));
             }
 
             match tokio::time::timeout(Duration::from_millis(50), connection.recv_event()).await {
                 Ok(Ok(Some(ServerEvent::Detached))) => return Ok(()),
                 Ok(Ok(Some(ServerEvent::Ping))) => connection.send_request(&ClientRequest::Pong).await?,
                 Ok(Ok(Some(ServerEvent::Error(error)))) => {
-                    return Err(report!("muxr test server returned error").attach(format!("{error:?}")));
+                    return Err(report!("Test server returned error").attach(format!("{error:?}")));
                 }
                 Ok(Ok(
                     Some(
@@ -3249,7 +3249,7 @@ mod tests {
             .regions()
             .iter()
             .find(|region| region.id().to_string() == pane_id)
-            .ok_or_else(|| report!("expected muxr test pane region").attach(format!("pane_id={pane_id}")))
+            .ok_or_else(|| report!("Expected muxr test pane region").attach(format!("pane_id={pane_id}")))
     }
 
     fn pane_position(regions: &PaneRegionsSnapshot, pane_id: &str) -> rootcause::Result<ClientMousePosition> {
@@ -3297,7 +3297,7 @@ mod tests {
                 .context("failed to parse muxr test layout metadata")?;
 
         let Some(tabs) = layout["tabs"].as_array() else {
-            return Err(report!("muxr test layout metadata tabs are missing"));
+            return Err(report!("Test layout metadata tabs are missing"));
         };
 
         let actual_tabs = tabs
@@ -3305,7 +3305,7 @@ mod tests {
             .map(|tab| {
                 tab["id"]
                     .as_u64()
-                    .ok_or_else(|| report!("muxr test layout metadata tab id is missing"))
+                    .ok_or_else(|| report!("Test layout metadata tab id is missing"))
             })
             .collect::<rootcause::Result<Vec<_>>>()?;
 
@@ -3360,7 +3360,7 @@ mod tests {
         match node["kind"].as_str() {
             Some("pane") => {
                 let Some(id) = node["id"].as_u64() else {
-                    return Err(report!("muxr test layout metadata pane id is missing"));
+                    return Err(report!("Test layout metadata pane id is missing"));
                 };
 
                 ids.push(id);
@@ -3372,10 +3372,8 @@ mod tests {
 
                 collect_json_pane_tree_pane_ids(&node["second"], ids)
             }
-            Some(kind) => {
-                Err(report!("muxr test layout metadata pane tree kind is invalid").attach(format!("kind={kind}")))
-            }
-            None => Err(report!("muxr test layout metadata pane tree kind is missing")),
+            Some(kind) => Err(report!("Test layout metadata pane tree kind is invalid").attach(format!("kind={kind}"))),
+            None => Err(report!("Test layout metadata pane tree kind is missing")),
         }
     }
 

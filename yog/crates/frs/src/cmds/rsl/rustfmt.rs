@@ -44,16 +44,6 @@ impl Scopes {
     }
 }
 
-fn parse_overrides(list: &str) -> Option<Vec<PathBuf>> {
-    if list.trim() == "no overrides" {
-        return Some(Vec::new());
-    }
-
-    list.lines()
-        .map(|line| line.split_once('\t').map(|(directory, _)| PathBuf::from(directory)))
-        .collect()
-}
-
 // Git selection can exceed the OS argument limit before rustfmt even starts.
 // Budget each argument at the longest path plus its separator, leaving room for flags and the environment.
 pub(super) fn batch_capacity<'a>(paths: impl Iterator<Item = &'a Path>) -> usize {
@@ -69,7 +59,7 @@ pub(super) fn format<'a>(mut paths: impl Iterator<Item = &'a Path>, edition: Opt
         return Ok(());
     };
 
-    let directory = path.parent().ok_or_else(|| report!("missing Rust source directory"))?;
+    let directory = path.parent().ok_or_else(|| report!("Missing Rust source directory"))?;
     let mut command = Command::new("rustfmt");
     command.current_dir(directory).args(["--config", "skip_children=true"]);
 
@@ -78,18 +68,28 @@ pub(super) fn format<'a>(mut paths: impl Iterator<Item = &'a Path>, edition: Opt
     }
 
     let status = command.arg(path).args(paths).status().map_err(|error| {
-        report!("could not start rustfmt")
+        report!("Could not start rustfmt")
             .attach(format!("batch starts at {}", path.display()))
             .attach(error)
     })?;
 
     if !status.success() {
-        return Err(report!("rustfmt failed")
+        return Err(report!("Failed to format code with rustfmt")
             .attach(format!("batch starts at {}", path.display()))
             .attach(status));
     }
 
     Ok(())
+}
+
+fn parse_overrides(list: &str) -> Option<Vec<PathBuf>> {
+    if list.trim() == "no overrides" {
+        return Some(Vec::new());
+    }
+
+    list.lines()
+        .map(|line| line.split_once('\t').map(|(directory, _)| PathBuf::from(directory)))
+        .collect()
 }
 
 #[cfg(test)]

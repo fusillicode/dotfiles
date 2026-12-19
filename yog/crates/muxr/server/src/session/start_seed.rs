@@ -29,7 +29,7 @@ impl SessionStartSeed {
         let persisted_layout = persisted::load_metadata(&config.paths, &config.session)?;
 
         match (persisted_layout, config.external_layout.as_deref()) {
-            (Some(_), Some(layout_path)) => Err(report!("muxr external layout can only seed a new session")
+            (Some(_), Some(layout_path)) => Err(report!("External layout can only seed a new session")
                 .attach(format!("layout={}", layout_path.display()))
                 .attach(format!("session={}", config.session))),
             (Some(layout), None) => Ok(Self {
@@ -68,12 +68,13 @@ impl SessionStartSeed {
             let tab_id = TabId::new(layout_id(tab_index, "tab")?)?;
             let pane_id = PaneId::new(layout_id(tab_index, "pane")?)?;
 
-            let external_pane = external_tab.panes().first().ok_or_else(|| {
-                report!("muxr external layout tab has no panes").attach(format!("tab_index={tab_index}"))
-            })?;
+            let external_pane = external_tab
+                .panes()
+                .first()
+                .ok_or_else(|| report!("External layout tab has no panes").attach(format!("tab_index={tab_index}")))?;
 
             if external_tab.panes().len() > 1 {
-                return Err(report!("muxr external layout tab has unsupported multiple panes")
+                return Err(report!("External layout tab has unsupported multiple panes")
                     .attach(format!("tab_index={tab_index}")));
             }
 
@@ -105,7 +106,7 @@ impl SessionStartSeed {
         let active_tab = tabs
             .first()
             .map(|tab| tab.id)
-            .ok_or_else(|| report!("muxr external layout has no tabs"))?;
+            .ok_or_else(|| report!("External layout has no tabs"))?;
 
         let layout = SessionLayout {
             active_tab,
@@ -121,13 +122,13 @@ impl SessionStartSeed {
 
 fn load_external_layout(path: &Path) -> rootcause::Result<ExternalSessionLayout> {
     let bytes = fs::read(path).map_err(|error| {
-        report!("failed to read muxr external layout")
+        report!("Failed to read muxr external layout")
             .attach(format!("path={}", path.display()))
             .attach(format!("error={error}"))
     })?;
 
     let layout: ExternalSessionLayout = serde_json::from_slice(&bytes).map_err(|error| {
-        report!("failed to parse muxr external layout")
+        report!("Failed to parse muxr external layout")
             .attach(format!("path={}", path.display()))
             .attach(format!("error={error}"))
     })?;
@@ -148,9 +149,9 @@ fn pane_startup_cmd(external_pane: &ExternalLayoutPane, default_shell_cmd: &Shel
 fn layout_id(index: usize, kind: &str) -> rootcause::Result<u32> {
     let number = index
         .checked_add(1)
-        .ok_or_else(|| report!("muxr external layout {kind} index overflowed"))?;
+        .ok_or_else(|| report!("External layout {kind} index overflowed"))?;
 
-    u32::try_from(number).map_err(|_| report!("muxr external layout {kind} index overflowed"))
+    u32::try_from(number).map_err(|_| report!("External layout {kind} index overflowed"))
 }
 
 #[cfg(test)]

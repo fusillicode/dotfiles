@@ -39,17 +39,17 @@ impl TryFrom<Vec<OsString>> for Opts {
     fn try_from(args: Vec<OsString>) -> Result<Self, Self::Error> {
         let [src_dir, agents] = args.as_slice() else {
             return Err(report!(
-                "agg syncha requires a source dir and a comma-separated agent list"
+                "Pass a source directory and a comma-separated agent list to agg syncha"
             ));
         };
 
         if src_dir.is_empty() {
-            return Err(report!("agg syncha requires a non-empty source dir"));
+            return Err(report!("Pass a nonempty source directory to agg syncha"));
         }
 
         let agents = agents
             .to_str()
-            .ok_or_else(|| report!("agg syncha agent list must be valid UTF-8"))?
+            .ok_or_else(|| report!("The agent list for agg syncha must be valid UTF-8"))?
             .split(',')
             .map(Agent::from_name)
             .collect::<Result<Vec<_>, _>>()?;
@@ -67,7 +67,9 @@ pub fn run(options: &Opts, home: &Path, stdout: &mut impl Write, stderr: &mut im
         .attach_with(|| format!("src_dir={}", options.src_dir.display()))?;
 
     if !src_dir.is_dir() {
-        return Err(report!("agg syncha source must be a directory").attach(format!("src_dir={}", src_dir.display())));
+        return Err(
+            report!("The source for agg syncha must be a directory").attach(format!("src_dir={}", src_dir.display()))
+        );
     }
 
     let agents_md = AgentsMd::read_from(&src_dir)?;

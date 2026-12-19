@@ -78,7 +78,7 @@ impl TryFrom<Vec<String>> for Cmd {
         }
 
         if args.first().is_some_and(|arg| arg == "ci") {
-            let command = ci::cmd_from_args(&args)?.ok_or_else(|| report!("missing evoke ci command"))?;
+            let command = ci::cmd_from_args(&args)?.ok_or_else(|| report!("Missing evoke ci command"))?;
 
             return Ok(Self::Ci(command));
         }

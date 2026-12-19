@@ -259,7 +259,7 @@ impl SessionRuntime {
     fn take_state_for_attach(&mut self) -> rootcause::Result<SessionRuntimeState> {
         self.state
             .take()
-            .ok_or_else(|| rootcause::report!("muxr session runtime state is already attached"))
+            .ok_or_else(|| rootcause::report!("Session runtime state is already attached"))
     }
 
     fn handle_attach_request(&self, config: &ServerConfig, attach_request: AttachRequest) -> SessionHandshakeOutcome {
@@ -280,7 +280,7 @@ impl SessionRuntime {
     fn state_ref(&self) -> rootcause::Result<&SessionRuntimeState> {
         self.state
             .as_ref()
-            .ok_or_else(|| rootcause::report!("muxr session runtime state is attached"))
+            .ok_or_else(|| rootcause::report!("Session runtime state is attached"))
     }
 }
 
@@ -374,7 +374,7 @@ mod tests {
                 completion_sender
                     .send(SessionClientTaskMessage::Finished(blocked_state))
                     .await
-                    .map_err(|_| report!("failed to pre-fill client-session completion channel"))?;
+                    .map_err(|_| report!("Failed to pre-fill client-session completion channel"))?;
 
                 let task_runtime = session_runtime
                     .client_session_task_runtime(completion_sender, Arc::new(DeleteSessions::default()))?;
@@ -412,14 +412,14 @@ mod tests {
 
         loop {
             if started_at.elapsed() > Duration::from_secs(2) {
-                return Err(report!("timed out waiting for muxr detach ack"));
+                return Err(report!("Timed out waiting for muxr detach ack"));
             }
 
             match tokio::time::timeout(Duration::from_millis(50), connection.recv_event()).await {
                 Ok(Ok(Some(ServerEvent::Detached))) => return Ok(()),
                 Ok(Ok(Some(ServerEvent::Ping))) => connection.send_request(&ClientRequest::Pong).await?,
                 Ok(Ok(Some(ServerEvent::Error(error)))) => {
-                    return Err(report!("muxr test server returned error").attach(format!("{error:?}")));
+                    return Err(report!("Test server returned error").attach(format!("{error:?}")));
                 }
                 Ok(Ok(Some(
                     ServerEvent::Attached(_)
@@ -433,7 +433,7 @@ mod tests {
                 )))
                 | Err(_) => {}
                 Ok(Err(error)) => return Err(error),
-                Ok(Ok(None)) => return Err(report!("expected detached event")),
+                Ok(Ok(None)) => return Err(report!("Expected detached event")),
             }
         }
     }

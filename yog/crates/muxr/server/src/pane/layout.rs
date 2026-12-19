@@ -134,9 +134,10 @@ impl PaneLayout {
     }
 
     fn regions_added_since(&self, start: usize) -> rootcause::Result<Vec<PaneRegion>> {
-        self.regions.get(start..).map(<[PaneRegion]>::to_vec).ok_or_else(|| {
-            report!("muxr pane layout region start outside region list").attach(format!("start={start}"))
-        })
+        self.regions
+            .get(start..)
+            .map(<[PaneRegion]>::to_vec)
+            .ok_or_else(|| report!("Pane layout region start outside region list").attach(format!("start={start}")))
     }
 
     fn append_tree(&mut self, pane_tree: &PaneTree, area: PaneArea) -> rootcause::Result<()> {
@@ -173,7 +174,7 @@ impl PaneLayout {
             .size
             .rows
             .checked_sub(1)
-            .ok_or_else(|| report!("muxr terminal is too small for horizontal pane border"))?;
+            .ok_or_else(|| report!("Terminal is too small for horizontal pane border"))?;
 
         if content_rows < 2 {
             self.append_collapsed_split(first, second, area);
@@ -187,14 +188,14 @@ impl PaneLayout {
             .origin
             .row
             .checked_add(first_rows)
-            .ok_or_else(|| report!("muxr pane border row overflowed"))?;
+            .ok_or_else(|| report!("Pane border row overflowed"))?;
 
         let second_row = area
             .origin
             .row
             .checked_add(first_rows)
             .and_then(|value| value.checked_add(1))
-            .ok_or_else(|| report!("muxr pane split row overflowed"))?;
+            .ok_or_else(|| report!("Pane split row overflowed"))?;
 
         let first_area = PaneArea {
             origin: area.origin,
@@ -242,7 +243,7 @@ impl PaneLayout {
             .size
             .cols
             .checked_sub(1)
-            .ok_or_else(|| report!("muxr terminal is too small for vertical pane border"))?;
+            .ok_or_else(|| report!("Terminal is too small for vertical pane border"))?;
 
         if content_cols < 2 {
             self.append_collapsed_split(first, second, area);
@@ -256,14 +257,14 @@ impl PaneLayout {
             .origin
             .col
             .checked_add(first_cols)
-            .ok_or_else(|| report!("muxr pane border col overflowed"))?;
+            .ok_or_else(|| report!("Pane border col overflowed"))?;
 
         let second_col = area
             .origin
             .col
             .checked_add(first_cols)
             .and_then(|value| value.checked_add(1))
-            .ok_or_else(|| report!("muxr pane split col overflowed"))?;
+            .ok_or_else(|| report!("Pane split col overflowed"))?;
 
         let first_area = PaneArea {
             origin: area.origin,
@@ -421,14 +422,14 @@ mod tests {
             .find(|border| {
                 (border.axis(), border.col(), border.row(), border.len()) == (PaneBorderAxis::Horizontal, 41, 12, 39)
             })
-            .ok_or_else(|| report!("expected nested horizontal split border"))?;
+            .ok_or_else(|| report!("Expected nested horizontal split border"))?;
 
         let vertical_border = borders
             .iter()
             .find(|border| {
                 (border.axis(), border.col(), border.row(), border.len()) == (PaneBorderAxis::Vertical, 40, 0, 24)
             })
-            .ok_or_else(|| report!("expected nested vertical split border"))?;
+            .ok_or_else(|| report!("Expected nested vertical split border"))?;
 
         assert_that!(
             horizontal_border.ownership(PanePosition { row: 12, col: 41 }, PaneId::new(2)?),

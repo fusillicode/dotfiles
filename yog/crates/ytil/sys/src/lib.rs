@@ -35,7 +35,7 @@ pub fn run(f: impl FnOnce() -> rootcause::Result<()>) {
 pub fn join<T>(join_handle: JoinHandle<rootcause::Result<T>>) -> Result<T, Report> {
     join_handle
         .join()
-        .map_err(|err| report!("error joining handle").attach(format!("error={err:#?}")))?
+        .map_err(|err| report!("Error joining handle").attach(format!("error={err:#?}")))?
 }
 
 /// Opens the given argument using the system's default app (`open` on macOS).
@@ -90,13 +90,13 @@ impl FromStr for SysInfo {
 
         let os = os_arch
             .next()
-            .ok_or_else(|| report!("error missing os part in uname output"))
+            .ok_or_else(|| report!("Error missing os part in uname output"))
             .attach_with(|| format!("output={output:?}"))
             .and_then(Os::from_str)?;
 
         let arch = os_arch
             .next()
-            .ok_or_else(|| report!("error missing arch part in uname output"))
+            .ok_or_else(|| report!("Error missing arch part in uname output"))
             .attach_with(|| format!("output={output:?}"))
             .and_then(Arch::from_str)?;
 
@@ -117,7 +117,7 @@ impl FromStr for Os {
         match value.to_lowercase().as_str() {
             "darwin" => Ok(Self::MacOs),
             "linux" => Ok(Self::Linux),
-            normalized_value => Err(report!("error unknown normalized os value")
+            normalized_value => Err(report!("Error unknown normalized os value")
                 .attach(format!("normalized_value={normalized_value:?} value={value:?}"))),
         }
     }
@@ -136,7 +136,7 @@ impl FromStr for Arch {
         match value.to_lowercase().as_str() {
             "x86_64" => Ok(Self::X86),
             "arm64" => Ok(Self::Arm),
-            normalized_value => Err(report!("error unknown normalized arch value")
+            normalized_value => Err(report!("Error unknown normalized arch value")
                 .attach(format!("value={value:?} normalized_value={normalized_value:?}"))),
         }
     }
@@ -163,7 +163,7 @@ mod tests {
     fn test_arch_from_str_when_unknown_input_returns_error_with_message() {
         assert_that!(
             Arch::from_str("unknown").map(|_| ()),
-            err(displays_as(contains_substring("error unknown normalized arch value")))
+            err(displays_as(contains_substring("Error unknown normalized arch value")))
         );
     }
 
@@ -183,7 +183,7 @@ mod tests {
 
         assert_that!(
             (result).map(|_| ()),
-            err(displays_as(contains_substring("error unknown normalized os value")))
+            err(displays_as(contains_substring("Error unknown normalized os value")))
         );
     }
 }

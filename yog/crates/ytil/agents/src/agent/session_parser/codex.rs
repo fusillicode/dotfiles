@@ -152,7 +152,7 @@ pub(crate) fn parse_metadata_for_deletion(
         }
     }
 
-    Err(report!("no Codex session_meta record found").attach(format!("session_name={session_name}")))
+    Err(report!("No Codex session_meta record found").attach(format!("session_name={session_name}")))
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

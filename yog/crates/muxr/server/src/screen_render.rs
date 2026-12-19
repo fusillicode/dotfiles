@@ -652,7 +652,7 @@ mod tests {
             .tabs()
             .first()
             .and_then(|tab| tab.panes().first())
-            .ok_or_else(|| report!("expected pane snapshot"))?;
+            .ok_or_else(|| report!("Expected pane snapshot"))?;
 
         assert_that!(pane.cmd_label, eq(Some("cx".to_owned())));
 
@@ -768,7 +768,7 @@ mod tests {
             }
 
             if started_at.elapsed() > Duration::from_secs(2) {
-                return Err(report!("timed out waiting for muxr runtime snapshot").attach(rendered));
+                return Err(report!("Timed out waiting for muxr runtime snapshot").attach(rendered));
             }
 
             thread::sleep(Duration::from_millis(10));

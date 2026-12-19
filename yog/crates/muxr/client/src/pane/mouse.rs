@@ -314,7 +314,7 @@ mod tests {
             let decoded_release = decoder.decode(b"\x1b[<8;10;5m");
 
             let [crate::input::DecodedInput::Mouse(release)] = decoded_release.as_slice() else {
-                return Err(report!("expected decoded Alt-left release"));
+                return Err(report!("Expected decoded Alt-left release"));
             };
 
             assert_that!(
@@ -614,17 +614,20 @@ mod tests {
 
             tokio::select! {
                 result = &mut handle => {
-                    return Err(report!("muxr wheel request did not wait for queue space").attach(format!("{result:?}")));
+                    return Err(report!("Wheel request did not wait for queue space").attach(format!("{result:?}")));
                 }
                 () = tokio::time::sleep(std::time::Duration::from_millis(50)) => {}
             }
 
             assert_that!(input_receiver.recv().await, eq(Some(ClientRequest::Pong)));
             assert_that!(handle.await?, eq(ClientInputSend::Accepted));
-            assert_that!(input_receiver.recv().await, eq(Some(ClientRequest::Mouse(ClientMouseEvent {
+            assert_that!(
+                input_receiver.recv().await,
+                eq(Some(ClientRequest::Mouse(ClientMouseEvent {
                     position: ClientMousePosition { row: 0, col: 1 },
                     ..event
-                }))));
+                })))
+            );
 
             Ok(())
         })

@@ -113,11 +113,11 @@ async fn test_pty_event_bridge_forwards_events_in_order_and_stops_when_async_rec
 
     bridge_done_receiver
         .recv_timeout(Duration::from_secs(1))
-        .map_err(|error| report!("muxr pty event bridge did not stop after async receiver drop").attach(error))?;
+        .map_err(|error| report!("PTY event bridge did not stop after async receiver drop").attach(error))?;
 
     bridge_handle
         .join()
-        .map_err(|_| report!("muxr pty event bridge test thread panicked"))?;
+        .map_err(|_| report!("PTY event bridge test thread panicked"))?;
 
     Ok(())
 }
@@ -572,7 +572,7 @@ async fn test_handle_client_message_when_close_pane_focuses_unseen_fallback_mark
         .panes()
         .find(|(pane_id, _pane)| *pane_id == fallback_pane_id)
         .map(|(_pane_id, pane)| pane)
-        .ok_or_else(|| rootcause::report!("expected fallback pane tracked state"))?;
+        .ok_or_else(|| rootcause::report!("Expected fallback pane tracked state"))?;
 
     test_that::assert_that!(
         (
@@ -860,7 +860,7 @@ async fn test_run_client_session_when_request_arrives_near_quiet_deadline_handle
 
     let then = Instant::now()
         .checked_sub(Duration::from_millis(2_950))
-        .ok_or_else(|| rootcause::report!("test instant underflowed"))?;
+        .ok_or_else(|| rootcause::report!("Test instant underflowed"))?;
 
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     pane_tracked_processes.observe_runtime_pane_cmds(config.user_config.as_ref(), &runtimes, &[pane_id], then)?;
@@ -951,7 +951,7 @@ async fn test_run_client_session_when_pty_output_arrives_before_quiet_deadline_k
 
     let then = Instant::now()
         .checked_sub(Duration::from_millis(3_050))
-        .ok_or_else(|| rootcause::report!("test instant underflowed"))?;
+        .ok_or_else(|| rootcause::report!("Test instant underflowed"))?;
 
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     pane_tracked_processes.observe_pane_cmd(config.user_config.as_ref(), pane_id, &fg_tracked_process("cat"), then);
@@ -996,7 +996,7 @@ async fn test_run_client_session_when_pty_output_arrives_before_quiet_deadline_k
     async_pty_sender
         .send(SessionPaneOutputMessage::PaneOutputReady)
         .await
-        .map_err(|error| rootcause::report!("failed to queue muxr test pty event").attach(format!("{error}")))?;
+        .map_err(|error| rootcause::report!("Failed to queue muxr test pty event").attach(format!("{error}")))?;
 
     let mut sink_guards = Vec::new();
 
@@ -1061,7 +1061,7 @@ async fn test_run_client_session_when_request_defers_quiet_drains_queued_output_
 
     let then = Instant::now()
         .checked_sub(Duration::from_millis(3_050))
-        .ok_or_else(|| rootcause::report!("test instant underflowed"))?;
+        .ok_or_else(|| rootcause::report!("Test instant underflowed"))?;
 
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     pane_tracked_processes.observe_pane_cmd(config.user_config.as_ref(), pane_id, &fg_tracked_process("cat"), then);
@@ -1110,7 +1110,7 @@ async fn test_run_client_session_when_request_defers_quiet_drains_queued_output_
     async_pty_sender
         .send(SessionPaneOutputMessage::PaneOutputReady)
         .await
-        .map_err(|error| rootcause::report!("failed to queue muxr test pty event").attach(format!("{error}")))?;
+        .map_err(|error| rootcause::report!("Failed to queue muxr test pty event").attach(format!("{error}")))?;
 
     let mut sink_guards = Vec::new();
 
@@ -1152,7 +1152,7 @@ async fn test_run_client_session_when_request_defers_quiet_drains_queued_output_
                     );
                 }
                 Some(_) => {}
-                None => return Err(rootcause::report!("expected muxr detach event")),
+                None => return Err(rootcause::report!("Expected muxr detach event")),
             }
         }
 
@@ -1195,7 +1195,7 @@ async fn test_run_client_session_when_batch_limit_precedes_queued_output_at_quie
 
     let then = Instant::now()
         .checked_sub(Duration::from_millis(3_050))
-        .ok_or_else(|| rootcause::report!("test instant underflowed"))?;
+        .ok_or_else(|| rootcause::report!("Test instant underflowed"))?;
 
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     pane_tracked_processes.observe_pane_cmd(config.user_config.as_ref(), pane_id, &fg_tracked_process("cat"), then);
@@ -1241,13 +1241,13 @@ async fn test_run_client_session_when_batch_limit_precedes_queued_output_at_quie
         async_pty_sender
             .send(SessionPaneOutputMessage::PaneExited)
             .await
-            .map_err(|error| rootcause::report!("failed to queue muxr test pty event").attach(format!("{error}")))?;
+            .map_err(|error| rootcause::report!("Failed to queue muxr test pty event").attach(format!("{error}")))?;
     }
 
     async_pty_sender
         .send(SessionPaneOutputMessage::PaneOutputReady)
         .await
-        .map_err(|error| rootcause::report!("failed to queue muxr test pty event").attach(format!("{error}")))?;
+        .map_err(|error| rootcause::report!("Failed to queue muxr test pty event").attach(format!("{error}")))?;
 
     let mut sink_guards = Vec::new();
 
@@ -1323,7 +1323,7 @@ async fn test_drain_queued_output_before_quiet_when_batch_limit_precedes_output_
 
     let then = Instant::now()
         .checked_sub(Duration::from_millis(3_050))
-        .ok_or_else(|| rootcause::report!("test instant underflowed"))?;
+        .ok_or_else(|| rootcause::report!("Test instant underflowed"))?;
 
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     pane_tracked_processes.observe_pane_cmd(config.user_config.as_ref(), pane_id, &fg_tracked_process("cat"), then);
@@ -1364,18 +1364,18 @@ async fn test_drain_queued_output_before_quiet_when_batch_limit_precedes_output_
         async_pty_sender
             .send(SessionPaneOutputMessage::PaneExited)
             .await
-            .map_err(|error| rootcause::report!("failed to queue muxr test pty event").attach(format!("{error}")))?;
+            .map_err(|error| rootcause::report!("Failed to queue muxr test pty event").attach(format!("{error}")))?;
     }
 
     async_pty_sender
         .send(SessionPaneOutputMessage::PaneExited)
         .await
-        .map_err(|error| rootcause::report!("failed to queue muxr test pty event").attach(format!("{error}")))?;
+        .map_err(|error| rootcause::report!("Failed to queue muxr test pty event").attach(format!("{error}")))?;
 
     async_pty_sender
         .send(SessionPaneOutputMessage::PaneOutputReady)
         .await
-        .map_err(|error| rootcause::report!("failed to queue muxr test pty event").attach(format!("{error}")))?;
+        .map_err(|error| rootcause::report!("Failed to queue muxr test pty event").attach(format!("{error}")))?;
 
     let mut sink_guards = Vec::new();
 
@@ -1456,7 +1456,7 @@ async fn test_handle_pane_output_message_when_output_arrives_after_quiet_deadlin
 
     let then = Instant::now()
         .checked_sub(Duration::from_millis(3_050))
-        .ok_or_else(|| rootcause::report!("test instant underflowed"))?;
+        .ok_or_else(|| rootcause::report!("Test instant underflowed"))?;
 
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
 
@@ -1662,7 +1662,7 @@ async fn test_open_file_request_when_right_pane_is_not_nvim_splits_right() -> ro
             pane_id: source_pane_id,
             path: path
                 .to_str()
-                .ok_or_else(|| rootcause::report!("temporary test file path is not UTF-8"))?
+                .ok_or_else(|| rootcause::report!("Temporary test file path is not UTF-8"))?
                 .to_owned(),
             line: None,
             column: None,
@@ -1761,7 +1761,7 @@ async fn test_open_file_request_when_source_is_fullscreen_preserves_hidden_sibli
 
     let path = path
         .to_str()
-        .ok_or_else(|| rootcause::report!("temporary test file path is not UTF-8"))?;
+        .ok_or_else(|| rootcause::report!("Temporary test file path is not UTF-8"))?;
 
     let keep_attached = crate::request_router::handle_client_message(
         SessionClientMessage::Request(ClientRequest::OpenFile {
@@ -1813,7 +1813,7 @@ impl TrackedCatRuntimeFixture {
         let last_line = text
             .lines()
             .next_back()
-            .ok_or_else(|| rootcause::report!("expected status text"))?;
+            .ok_or_else(|| rootcause::report!("Expected status text"))?;
 
         wait_for_runtime_snapshot_contains(&self.runtimes, self.pane_id, last_line)
     }
@@ -1827,11 +1827,11 @@ async fn recv_pty_bridge_event(
     tokio::time::timeout(Duration::from_secs(1), async_pty_receiver.recv())
         .await
         .map_err(|error| {
-            report!("timed out waiting for muxr pty bridge event")
+            report!("Timed out waiting for muxr pty bridge event")
                 .attach(error)
                 .attach(label.to_owned())
         })?
-        .ok_or_else(|| report!("muxr pty event bridge closed before receiving event").attach(label.to_owned()))
+        .ok_or_else(|| report!("PTY event bridge closed before receiving event").attach(label.to_owned()))
 }
 
 async fn assert_prompt_submit_marks_seen_tracked_process_busy(request: ClientRequest) -> rootcause::Result<()> {
@@ -1930,7 +1930,7 @@ async fn assert_prompt_submit_marks_seen_tracked_process_busy(request: ClientReq
 
     let Some(ServerEvent::SidebarLayout(layout_snapshot)) = recv_test_event(&mut client_reader).await? else {
         return Err(rootcause::report!(
-            "expected muxr prompt submit tracked-process layout update"
+            "Expected muxr prompt submit tracked-process layout update"
         ));
     };
 
@@ -1978,7 +1978,7 @@ async fn assert_focused_may_echo_request_precedes_quiet_deadline_extends_busy(
 
     let then = Instant::now()
         .checked_sub(Duration::from_millis(60))
-        .ok_or_else(|| rootcause::report!("test instant underflowed"))?;
+        .ok_or_else(|| rootcause::report!("Test instant underflowed"))?;
 
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     pane_tracked_processes.observe_pane_cmd(config.user_config.as_ref(), pane_id, &fg_tracked_process("cat"), then);
@@ -2170,7 +2170,7 @@ async fn assert_mouse_request_precedes_quiet_deadline_extends_busy(
 
     let then = Instant::now()
         .checked_sub(Duration::from_millis(60))
-        .ok_or_else(|| rootcause::report!("test instant underflowed"))?;
+        .ok_or_else(|| rootcause::report!("Test instant underflowed"))?;
 
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     pane_tracked_processes.observe_pane_cmd(config.user_config.as_ref(), pane_id, &fg_tracked_process("cat"), then);
@@ -2477,7 +2477,7 @@ async fn open_file_request_without_nvim(
             pane_id: source_pane_id,
             path: path
                 .to_str()
-                .ok_or_else(|| rootcause::report!("temporary test file path is not UTF-8"))?
+                .ok_or_else(|| rootcause::report!("Temporary test file path is not UTF-8"))?
                 .to_owned(),
             line,
             column,
@@ -2570,7 +2570,7 @@ fn tracked_cat_runtime_fixture() -> rootcause::Result<TrackedCatRuntimeFixture> 
 
 fn utf8_path(path: &std::path::Path) -> rootcause::Result<&str> {
     path.to_str()
-        .ok_or_else(|| rootcause::report!("muxr test path is not UTF-8"))
+        .ok_or_else(|| rootcause::report!("Test path is not UTF-8"))
 }
 
 fn pane_position(
@@ -2582,7 +2582,7 @@ fn pane_position(
         .pane_regions(terminal_size)?
         .into_iter()
         .find(|region| region.id == pane_id)
-        .ok_or_else(|| rootcause::report!("muxr test pane region is missing").attach(format!("pane_id={pane_id}")))?;
+        .ok_or_else(|| rootcause::report!("Test pane region is missing").attach(format!("pane_id={pane_id}")))?;
 
     Ok(ClientMousePosition {
         row: region.area.origin.row,
@@ -2618,7 +2618,7 @@ async fn recv_test_event(reader: &mut ClientEventReader) -> rootcause::Result<Op
     tokio::time::timeout(Duration::from_secs(1), reader.recv_event())
         .await
         .map_err(|error| {
-            rootcause::report!("timed out waiting for muxr test client event").attach(format!("{error}"))
+            rootcause::report!("Timed out waiting for muxr test client event").attach(format!("{error}"))
         })?
 }
 
@@ -2645,9 +2645,7 @@ async fn recv_until_pong_and_sidebar_state(
             }
             Some(_event) => {}
             None => {
-                return Err(rootcause::report!(
-                    "muxr test client disconnected before expected events"
-                ));
+                return Err(rootcause::report!("Test client disconnected before expected events"));
             }
         }
     }
@@ -2668,13 +2666,13 @@ async fn recv_until_pong_rejecting_sidebar_state(
 
                 if state == rejected_state {
                     return Err(
-                        rootcause::report!("unexpected muxr tracked-process sidebar state before pong")
+                        rootcause::report!("Unexpected muxr tracked-process sidebar state before pong")
                             .attach(format!("pane_id={pane_id} state={state:?}")),
                     );
                 }
             }
             Some(_event) => {}
-            None => return Err(rootcause::report!("muxr test client disconnected before pong")),
+            None => return Err(rootcause::report!("Test client disconnected before pong")),
         }
     }
 }
@@ -2684,7 +2682,7 @@ async fn recv_until_detached(reader: &mut ClientEventReader) -> rootcause::Resul
         match recv_test_event(reader).await? {
             Some(ServerEvent::Detached) => return Ok(()),
             Some(_event) => {}
-            None => return Err(rootcause::report!("muxr test client disconnected before detach")),
+            None => return Err(rootcause::report!("Test client disconnected before detach")),
         }
     }
 }
@@ -2720,7 +2718,7 @@ fn tracked_process_state(layout_snapshot: &LayoutSnapshot, pane_id: PaneId) -> r
         .flat_map(muxr_core::TabSnapshot::panes)
         .find(|pane| pane.id == pane_id)
         .map(|pane| pane.tracked_process_state)
-        .ok_or_else(|| rootcause::report!("expected muxr pane snapshot").attach(format!("pane_id={pane_id}")))
+        .ok_or_else(|| rootcause::report!("Expected muxr pane snapshot").attach(format!("pane_id={pane_id}")))
 }
 
 fn tracked_process_snapshot_state(
@@ -2732,7 +2730,7 @@ fn tracked_process_snapshot_state(
         .find(|(snapshot_pane_id, _pane)| *snapshot_pane_id == pane_id)
         .map(|(_pane_id, pane)| pane.state())
         .ok_or_else(|| {
-            rootcause::report!("expected muxr tracked process snapshot").attach(format!("pane_id={pane_id}"))
+            rootcause::report!("Expected muxr tracked process snapshot").attach(format!("pane_id={pane_id}"))
         })
 }
 
@@ -2742,14 +2740,14 @@ fn tracked_process_snapshot_label(snapshot: &PaneTrackedProcessSnapshot, pane_id
         .find(|(snapshot_pane_id, _pane)| *snapshot_pane_id == pane_id)
         .map(|(_pane_id, pane)| pane.label())
         .ok_or_else(|| {
-            rootcause::report!("expected muxr tracked process snapshot").attach(format!("pane_id={pane_id}"))
+            rootcause::report!("Expected muxr tracked process snapshot").attach(format!("pane_id={pane_id}"))
         })
 }
 
 fn instant_after(instant: Instant, duration: Duration) -> rootcause::Result<Instant> {
     instant
         .checked_add(duration)
-        .ok_or_else(|| rootcause::report!("test instant overflowed"))
+        .ok_or_else(|| rootcause::report!("Test instant overflowed"))
 }
 
 fn wait_for_pane_exit(runtimes: &PaneRuntimes, pane_id: PaneId) -> rootcause::Result<()> {
@@ -2758,7 +2756,7 @@ fn wait_for_pane_exit(runtimes: &PaneRuntimes, pane_id: PaneId) -> rootcause::Re
     while runtimes.handle(pane_id)?.exit_state() == crate::pty::PtyExitState::Running {
         if started_at.elapsed() > Duration::from_secs(2) {
             return Err(
-                rootcause::report!("timed out waiting for muxr test pane exit").attach(format!("pane_id={pane_id}"))
+                rootcause::report!("Timed out waiting for muxr test pane exit").attach(format!("pane_id={pane_id}"))
             );
         }
 
@@ -2786,7 +2784,7 @@ fn wait_for_runtime_fg_cmd(runtimes: &PaneRuntimes, pane_id: PaneId, expected: &
 
         if remaining.is_zero() {
             return Err(
-                rootcause::report!("timed out waiting for muxr runtime fg cmd").attach(format!("expected={expected}"))
+                rootcause::report!("Timed out waiting for muxr runtime fg cmd").attach(format!("expected={expected}"))
             );
         }
 
@@ -2810,7 +2808,7 @@ fn wait_for_runtime_snapshot_contains(runtimes: &PaneRuntimes, pane_id: PaneId, 
 
         if remaining.is_zero() {
             return Err(
-                rootcause::report!("timed out waiting for muxr runtime snapshot").attach(format!("needle={needle}"))
+                rootcause::report!("Timed out waiting for muxr runtime snapshot").attach(format!("needle={needle}"))
             );
         }
 

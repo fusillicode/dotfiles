@@ -43,7 +43,7 @@ impl RenderBaseline {
         rows: Vec<RenderRowSpan>,
     ) -> rootcause::Result<Self> {
         let seq = RenderSequence::try_new(seq)
-            .map_err(|_| report!("invalid muxr render baseline").attach("reason=seq must be nonzero"))?;
+            .map_err(|_| report!("Invalid muxr render baseline").attach("reason=seq must be nonzero"))?;
 
         let baseline = Self {
             cursor,
@@ -96,7 +96,7 @@ impl RenderBaseline {
 
     fn validate_full_rows(size: &TerminalSize, rows: &[RenderRowSpan]) -> rootcause::Result<()> {
         if rows.len() != usize::from(size.rows()) {
-            return Err(report!("invalid muxr render baseline")
+            return Err(report!("Invalid muxr render baseline")
                 .attach("reason=row count must match frame height")
                 .attach(format!("expected={}", size.rows()))
                 .attach(format!("actual={}", rows.len())));
@@ -106,7 +106,7 @@ impl RenderBaseline {
             row.validate(size.rows(), size.cols())?;
 
             if row.row != expected_row || row.col != 0 || row.width()? != size.cols() {
-                return Err(report!("invalid muxr render baseline")
+                return Err(report!("Invalid muxr render baseline")
                     .attach("reason=baseline rows must be full-width and ordered")
                     .attach(format!("expected_row={expected_row}"))
                     .attach(format!("actual_row={}", row.row)));
@@ -173,10 +173,10 @@ impl RenderDiff {
         let raw_base_seq = base_seq;
 
         let base_seq = RenderSequence::try_new(base_seq)
-            .map_err(|_| report!("invalid muxr render diff").attach("reason=base_seq must be nonzero"))?;
+            .map_err(|_| report!("Invalid muxr render diff").attach("reason=base_seq must be nonzero"))?;
 
         let seq = RenderSequence::try_new(seq).map_err(|_| {
-            report!("invalid muxr render diff")
+            report!("Invalid muxr render diff")
                 .attach("reason=seq must advance base_seq")
                 .attach(format!("base_seq={raw_base_seq}"))
                 .attach(format!("seq={seq}"))
@@ -239,7 +239,7 @@ impl RenderDiff {
 
     fn validate(&self) -> rootcause::Result<()> {
         if self.seq <= self.base_seq {
-            return Err(report!("invalid muxr render diff")
+            return Err(report!("Invalid muxr render diff")
                 .attach("reason=seq must advance base_seq")
                 .attach(format!("base_seq={}", self.base_seq()))
                 .attach(format!("seq={}", self.seq())));
@@ -286,7 +286,7 @@ impl RenderCursor {
         }
 
         if self.row >= rows || self.col >= cols {
-            return Err(report!("invalid muxr render cursor")
+            return Err(report!("Invalid muxr render cursor")
                 .attach(format!("row={}", self.row))
                 .attach(format!("col={}", self.col))
                 .attach(format!("rows={rows}"))
@@ -389,7 +389,7 @@ impl RenderRowSpan {
     pub fn width(&self) -> rootcause::Result<u16> {
         let width = self.cells.len();
 
-        Ok(u16::try_from(width).context("muxr render row span width overflowed")?)
+        Ok(u16::try_from(width).context("Render row span width overflowed")?)
     }
 
     fn validate(&self, rows: u16, cols: u16) -> rootcause::Result<()> {
@@ -397,11 +397,11 @@ impl RenderRowSpan {
         let width = self.width()?;
 
         let Some(end_col) = self.col.checked_add(width) else {
-            return Err(report!("invalid muxr render row span").attach("reason=column range overflowed"));
+            return Err(report!("Invalid muxr render row span").attach("reason=column range overflowed"));
         };
 
         if self.row >= rows || self.col >= cols || end_col > cols {
-            return Err(report!("invalid muxr render row span")
+            return Err(report!("Invalid muxr render row span")
                 .attach(format!("row={}", self.row))
                 .attach(format!("col={}", self.col))
                 .attach(format!("width={width}"))
@@ -414,7 +414,7 @@ impl RenderRowSpan {
 
     fn validate_cells(&self) -> rootcause::Result<()> {
         if self.cells.is_empty() {
-            return Err(report!("invalid muxr render row span").attach("reason=cells must not be empty"));
+            return Err(report!("Invalid muxr render row span").attach("reason=cells must not be empty"));
         }
 
         self.validate_wide_cells()
@@ -784,7 +784,7 @@ pub(super) enum RenderHyperlinkPresence {
 }
 
 fn invalid_wide_cell_sequence(reason: &'static str, index: usize) -> rootcause::Report {
-    report!("invalid muxr render row span")
+    report!("Invalid muxr render row span")
         .attach("reason=invalid wide-cell sequence")
         .attach(reason)
         .attach(format!("cell_index={index}"))
@@ -825,11 +825,11 @@ struct SharedRenderUri(String);
 impl SharedRenderUri {
     fn validate(uri: &str) -> rootcause::Result<()> {
         if uri.is_empty() {
-            return Err(report!("invalid muxr render hyperlink").attach("reason=uri must be nonempty"));
+            return Err(report!("Invalid muxr render hyperlink").attach("reason=uri must be nonempty"));
         }
 
         if uri.chars().any(char::is_control) {
-            return Err(report!("invalid muxr render hyperlink").attach("reason=uri must not contain control chars"));
+            return Err(report!("Invalid muxr render hyperlink").attach("reason=uri must not contain control chars"));
         }
 
         Ok(())

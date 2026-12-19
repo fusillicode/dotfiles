@@ -48,7 +48,7 @@ impl FromStr for ServerLogTimestamp {
 
     fn from_str(raw: &str) -> Result<Self, Self::Err> {
         Self::try_new(raw).map_err(|_| {
-            report!("invalid muxr server log timestamp")
+            report!("Invalid muxr server log timestamp")
                 .attach(format!("timestamp={raw:?}"))
                 .attach("reason=expected YYYYMMDDHHMMSS")
         })
@@ -72,26 +72,26 @@ impl SessionName {
 
     fn validate(raw: &str) -> rootcause::Result<()> {
         if raw.is_empty() {
-            return Err(report!("invalid muxr session name")
+            return Err(report!("Invalid muxr session name")
                 .attach(format!("name={raw:?}"))
                 .attach("reason=empty names are not allowed"));
         }
 
         if matches!(raw, "." | "..") {
-            return Err(report!("invalid muxr session name")
+            return Err(report!("Invalid muxr session name")
                 .attach(format!("name={raw:?}"))
                 .attach("reason=reserved names are not allowed"));
         }
 
         if raw.starts_with('-') {
             // Names are CLI operands too; leading '-' is reserved for flags before the value reaches filesystem paths.
-            return Err(report!("invalid muxr session name")
+            return Err(report!("Invalid muxr session name")
                 .attach(format!("name={raw:?}"))
                 .attach("reason=names must not start with -"));
         }
 
         if raw.len() > 64 {
-            return Err(report!("invalid muxr session name")
+            return Err(report!("Invalid muxr session name")
                 .attach(format!("name={raw:?}"))
                 .attach("reason=names longer than 64 bytes are not allowed"));
         }
@@ -100,7 +100,7 @@ impl SessionName {
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.'))
         {
-            return Err(report!("invalid muxr session name")
+            return Err(report!("Invalid muxr session name")
                 .attach(format!("name={raw:?}"))
                 .attach("reason=only ASCII alphanumeric, _, -, and . are allowed"));
         }
@@ -166,7 +166,7 @@ impl SessionPaths {
     /// # Errors
     /// - `HOME` is unavailable in the current environment.
     pub fn sessions_root_from_home() -> rootcause::Result<PathBuf> {
-        let home = env::var_os("HOME").ok_or_else(|| report!("missing HOME env for muxr state root"))?;
+        let home = env::var_os("HOME").ok_or_else(|| report!("Missing HOME env for muxr state root"))?;
 
         Ok(Self::sessions_root_from_home_path(PathBuf::from(home)))
     }
@@ -183,7 +183,7 @@ impl SessionPaths {
     /// - `HOME` is unavailable in the current environment.
     /// - The derived Unix socket path is too long for the platform socket address.
     pub fn from_home(session: &SessionName) -> rootcause::Result<Self> {
-        let home = env::var_os("HOME").ok_or_else(|| report!("missing HOME env for muxr state root"))?;
+        let home = env::var_os("HOME").ok_or_else(|| report!("Missing HOME env for muxr state root"))?;
 
         Self::from_home_path(PathBuf::from(home), session)
     }
@@ -196,7 +196,7 @@ impl SessionPaths {
     pub fn from_sessions_root_path(sessions_root: &Path, session: &SessionName) -> rootcause::Result<Self> {
         let state_root = sessions_root
             .parent()
-            .ok_or_else(|| report!("muxr sessions root has no parent"))?;
+            .ok_or_else(|| report!("Sessions root has no parent"))?;
 
         Self::from_state_root_path(state_root, session)
     }
@@ -264,7 +264,7 @@ impl SessionPaths {
         self.root
             .parent()
             .and_then(Path::parent)
-            .ok_or_else(|| report!("muxr session root has no state parent"))
+            .ok_or_else(|| report!("Session root has no state parent"))
     }
 }
 
@@ -281,7 +281,7 @@ impl SocketPath<'_> {
         let bytes = path.as_os_str().as_encoded_bytes().len();
 
         if bytes > SOCKET_PATH_MAX_BYTES {
-            return Err(report!("muxr socket path is too long")
+            return Err(report!("Socket path is too long")
                 .attach(format!("limit={SOCKET_PATH_MAX_BYTES}"))
                 .attach(format!("actual={bytes}"))
                 .attach(format!("path={}", path.display())));
@@ -357,7 +357,7 @@ mod tests {
 
         assert_that!(
             error.format_current_context().to_string(),
-            eq("invalid muxr session name")
+            eq("Invalid muxr session name")
         );
         assert_that!(format!("{error:#}"), contains_substring(format!("name={raw:?}")));
     }
@@ -402,7 +402,7 @@ mod tests {
 
         assert_that!(
             error.format_current_context().to_string(),
-            eq("invalid muxr server log timestamp")
+            eq("Invalid muxr server log timestamp")
         );
         assert_that!(format!("{error:#}"), contains_substring(format!("timestamp={raw:?}")));
     }
@@ -525,7 +525,7 @@ mod tests {
 
         let error = SessionPaths::from_home_path(home, &session).expect_err("expected socket path length error");
 
-        assert_that!(error.to_string(), contains_substring("muxr socket path is too long"));
+        assert_that!(error.to_string(), contains_substring("Socket path is too long"));
 
         Ok(())
     }

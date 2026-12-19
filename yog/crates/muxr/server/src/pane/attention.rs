@@ -35,9 +35,7 @@ impl SessionLayout {
         let active_pane = self.active_pane_id()?;
 
         let Some(pane) = self.pane_mut(active_pane) else {
-            return Err(
-                report!("muxr active pane is missing from server layout").attach(format!("pane_id={active_pane}"))
-            );
+            return Err(report!("Active pane is missing from server layout").attach(format!("pane_id={active_pane}")));
         };
 
         Ok(pane.acknowledge_attention())
@@ -112,7 +110,7 @@ mod tests {
         let pane_id = PaneId::new(1)?;
 
         let Some(pane) = layout.pane_mut(pane_id) else {
-            return Err(report!("expected pane"));
+            return Err(report!("Expected pane"));
         };
 
         pane.attention_state = PaneAttentionState::NeedsAttention;
@@ -128,7 +126,7 @@ mod tests {
         let pane_id = PaneId::new(1)?;
 
         let Some(pane) = layout.pane_mut(pane_id) else {
-            return Err(report!("expected pane"));
+            return Err(report!("Expected pane"));
         };
 
         pane.attention_state = PaneAttentionState::NeedsAttention;

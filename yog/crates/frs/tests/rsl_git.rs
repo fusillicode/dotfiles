@@ -293,7 +293,7 @@ fn test_rsl_when_git_flag_is_supplied_rejects_it_without_writing() {
     assert!(!output.status.success(), "{output:?}");
     assert_eq!(output.stdout, Vec::<u8>::new());
     let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.contains("unknown rsl option"), "{stderr}");
+    assert!(stderr.contains("Unknown rsl option"), "{stderr}");
     assert_eq!(fs::read_to_string(directory.path().join("input.rs")).unwrap(), ORIGINAL);
 }
 

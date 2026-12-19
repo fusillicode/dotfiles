@@ -29,7 +29,7 @@ impl SessionLayout {
 
         let insert_index = tab_index
             .checked_add(1)
-            .ok_or_else(|| report!("muxr tab insert index overflowed"))?;
+            .ok_or_else(|| report!("Tab insert index overflowed"))?;
 
         self.entries.insert(
             insert_index,

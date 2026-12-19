@@ -236,7 +236,7 @@ impl SessionLayout {
             .pane_tree
             .pane_mut(active_pane)
             .ok_or_else(|| {
-                report!("muxr active pane is missing from server layout").attach(format!("pane_id={active_pane}"))
+                report!("Active pane is missing from server layout").attach(format!("pane_id={active_pane}"))
             })?
             .focus_seq;
 
@@ -252,9 +252,7 @@ impl SessionLayout {
         };
 
         if tab.pane_tree.replace_pane(active_pane, editor_pane)? == PaneReplacement::Missing {
-            return Err(
-                report!("muxr active pane is missing from server layout").attach(format!("pane_id={active_pane}"))
-            );
+            return Err(report!("Active pane is missing from server layout").attach(format!("pane_id={active_pane}")));
         }
 
         tab.active_pane = editor_pane_id;
@@ -305,7 +303,7 @@ fn open(
     let original_pane = layout
         .pane(original_pane_id)
         .ok_or_else(|| {
-            report!("muxr active pane is missing from server layout").attach(format!("pane_id={original_pane_id}"))
+            report!("Active pane is missing from server layout").attach(format!("pane_id={original_pane_id}"))
         })?
         .clone();
 
@@ -387,7 +385,7 @@ fn restore(
         .entries
         .into_iter()
         .find(|tab| tab.id == original_tab_id)
-        .ok_or_else(|| report!("muxr original scrollback editor tab is missing"))?;
+        .ok_or_else(|| report!("Original scrollback editor tab is missing"))?;
 
     let current_active_tab = layout.active_tab;
 
@@ -422,7 +420,7 @@ fn active_pane_editor_size(
         .iter()
         .find(|region| region.id == active_pane)
         .ok_or_else(|| {
-            report!("muxr active pane is missing from visible layout").attach(format!("pane_id={active_pane}"))
+            report!("Active pane is missing from visible layout").attach(format!("pane_id={active_pane}"))
         })?;
 
     TerminalSize::new(active_region.area.size.cols, active_region.area.size.rows)
@@ -806,7 +804,7 @@ mod tests {
             .paths
             .layout
             .parent()
-            .ok_or_else(|| report!("expected test layout path parent"))?;
+            .ok_or_else(|| report!("Expected test layout path parent"))?;
 
         fs::create_dir_all(layout_dir).context("failed to create test layout directory")?;
         let mut fullscreen = PaneFullscreen::default();
@@ -878,7 +876,7 @@ mod tests {
             .panes()
             .find(|(pane_id, _pane)| *pane_id == hidden_original_pane_id)
             .map(|(_pane_id, pane)| pane)
-            .ok_or_else(|| report!("expected hidden original pane tracked state"))?;
+            .ok_or_else(|| report!("Expected hidden original pane tracked state"))?;
 
         assert_that!(hidden_original.state(), eq(TrackedProcessState::Busy));
 
@@ -935,7 +933,7 @@ mod tests {
             }
 
             if started_at.elapsed() > Duration::from_secs(2) {
-                return Err(report!("timed out waiting for muxr runtime snapshot").attach(rendered));
+                return Err(report!("Timed out waiting for muxr runtime snapshot").attach(rendered));
             }
 
             thread::sleep(Duration::from_millis(10));
@@ -953,6 +951,6 @@ mod tests {
     fn instant_after(instant: Instant, duration: Duration) -> rootcause::Result<Instant> {
         instant
             .checked_add(duration)
-            .ok_or_else(|| report!("test instant overflowed"))
+            .ok_or_else(|| report!("Test instant overflowed"))
     }
 }

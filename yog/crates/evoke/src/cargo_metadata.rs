@@ -19,7 +19,7 @@ impl Metadata {
             .current_dir(workspace_root);
 
         let output = command.output().context("failed to spawn cargo metadata")?;
-        output.status.exit_ok().context("cargo metadata failed")?;
+        output.status.exit_ok().context("Failed to run cargo metadata")?;
 
         Self::from_slice(&output.stdout)
     }

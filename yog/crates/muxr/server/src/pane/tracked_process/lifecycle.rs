@@ -186,7 +186,7 @@ impl PaneTrackedProcessLifecycle {
         self.quiet_activity_at(focus_state)
             .checked_add(self.tracked_process.quiet_threshold)
             .map(Some)
-            .ok_or_else(|| rootcause::report!("muxr tracked-process quiet deadline overflowed"))
+            .ok_or_else(|| rootcause::report!("Tracked-process quiet deadline overflowed"))
     }
 
     pub(super) const fn label(&self) -> &'static str {

@@ -97,7 +97,7 @@ impl AgentSubagentFile {
         let dir = self
             .destination
             .parent()
-            .ok_or_else(|| report!("generated subagent has no dir"))?;
+            .ok_or_else(|| report!("Generated subagent has no dir"))?;
 
         if let Some(outcome) = common::prepare_dir(dir, "subagent", None)? {
             return Ok(outcome);
@@ -155,7 +155,7 @@ fn prepare_subagent_files(
     let generic_subagent = GenericSubagent::parse(&contents).attach("invalid subagent definition")?;
 
     if subagent_names.contains(&generic_subagent.name) {
-        return Err(report!("duplicate subagent name").attach(format!("name={}", generic_subagent.name)));
+        return Err(report!("Duplicate subagent name").attach(format!("name={}", generic_subagent.name)));
     }
 
     let mut agent_subagent_files = Vec::new();
@@ -224,7 +224,7 @@ impl GenericSubagent {
         let mut lines = contents.split_inclusive('\n');
 
         if lines.next().map(str::trim_end) != Some("---") {
-            return Err(report!("subagent must start with YAML frontmatter delimited by ---"));
+            return Err(report!("Subagent must start with YAML frontmatter delimited by ---"));
         }
 
         let mut yaml = String::new();
@@ -240,7 +240,7 @@ impl GenericSubagent {
         }
 
         if !closed {
-            return Err(report!("subagent frontmatter is missing its closing ---"));
+            return Err(report!("Subagent frontmatter is missing its closing ---"));
         }
 
         let frontmatter: SubagentFrontmatter = serde_saphyr::from_str(&yaml)?;
@@ -259,12 +259,12 @@ impl GenericSubagent {
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_'))
         {
             return Err(report!(
-                "subagent name must start with a lowercase letter or digit and contain only a-z, 0-9, - or _"
+                "Subagent name must start with a lowercase letter or digit and contain only a-z, 0-9, - or _"
             ));
         }
 
         if frontmatter.description.trim().is_empty() || instructions.trim().is_empty() {
-            return Err(report!("subagent description and instructions must not be empty"));
+            return Err(report!("Subagent description and instructions must not be empty"));
         }
 
         let mut agents = BBTreeMap::new();
@@ -337,7 +337,7 @@ fn validate_agent_settings(agent: Agent, settings: &Map<String, Value>) -> rootc
             "name" | "description" | "developer_instructions" | "vendors"
         ) || reserved_fields_for_agent(agent).contains(&key.as_str())
         {
-            return Err(report!("vendor settings cannot replace shared subagent fields")
+            return Err(report!("Vendor settings cannot replace shared subagent fields")
                 .attach(format!("vendor={} field={key}", agent.name())));
         }
     }

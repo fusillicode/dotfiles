@@ -136,13 +136,13 @@ fn canonicalize_selected_path(root: &Path, selected_path: &Path) -> rootcause::R
         .attach_with(|| format!("path={}", selected_path.display()))?;
 
     if !selected_path.starts_with(root) {
-        return Err(report!("selected Codex session path is outside the session store")
+        return Err(report!("Selected Codex session path is outside the session store")
             .attach(format!("path={}", selected_path.display()))
             .attach(format!("root={}", root.display())));
     }
 
     if !selected_path.is_file() || selected_path.extension().is_none_or(|extension| extension != "jsonl") {
-        return Err(report!("selected Codex session path is not a JSONL file")
+        return Err(report!("Selected Codex session path is not a JSONL file")
             .attach(format!("path={}", selected_path.display())));
     }
 
@@ -155,7 +155,7 @@ fn validate_selected_path(
     selected_path: &Path,
 ) -> rootcause::Result<()> {
     let Some(matches) = sessions.get(key.id()) else {
-        return Err(report!("selected Codex session path does not match the session id")
+        return Err(report!("Selected Codex session path does not match the session id")
             .attach(format!("path={}", selected_path.display()))
             .attach(format!("session_id={}", key.id())));
     };
@@ -163,7 +163,7 @@ fn validate_selected_path(
     if matches.iter().any(|session| session.path == selected_path) {
         Ok(())
     } else {
-        Err(report!("selected Codex session path does not match the session id")
+        Err(report!("Selected Codex session path does not match the session id")
             .attach(format!("path={}", selected_path.display()))
             .attach(format!("session_id={}", key.id())))
     }
@@ -195,7 +195,7 @@ fn collect_descendant_paths(
         }
 
         if !visiting.insert(current_id) {
-            return Err(report!("cyclic Codex session parent graph").attach(format!("session_id={current_id}")));
+            return Err(report!("Cyclic Codex session parent graph").attach(format!("session_id={current_id}")));
         }
 
         unique_session(current_id, sessions)?;
@@ -216,12 +216,12 @@ fn unique_session<'a>(
     sessions: &'a HashMap<String, Vec<DeletionSession>>,
 ) -> rootcause::Result<&'a DeletionSession> {
     let Some(matches) = sessions.get(session_id) else {
-        return Err(report!("selected Codex session was not found in the session store")
+        return Err(report!("Selected Codex session was not found in the session store")
             .attach(format!("session_id={session_id}")));
     };
 
     let [session] = matches.as_slice() else {
-        return Err(report!("duplicate Codex session ID in readable descendant closure")
+        return Err(report!("Duplicate Codex session ID in readable descendant closure")
             .attach(format!("session_id={session_id}")));
     };
 
@@ -293,7 +293,7 @@ mod tests {
         assert_that!(
             result,
             err(displays_as(contains_substring(
-                "selected Codex session path does not match the session id"
+                "Selected Codex session path does not match the session id"
             )))
         );
     }
@@ -339,7 +339,7 @@ mod tests {
 
         assert_that!(
             result,
-            err(displays_as(contains_substring("duplicate Codex session ID")))
+            err(displays_as(contains_substring("Duplicate Codex session ID")))
         );
     }
 
@@ -356,7 +356,7 @@ mod tests {
 
         assert_that!(
             result,
-            err(displays_as(contains_substring("cyclic Codex session parent graph")))
+            err(displays_as(contains_substring("Cyclic Codex session parent graph")))
         );
     }
 

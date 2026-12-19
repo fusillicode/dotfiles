@@ -92,7 +92,7 @@ impl StdoutSender {
         state.queued_bytes = state
             .queued_bytes
             .checked_add(transaction.len())
-            .ok_or_else(|| report!("muxr client stdout queued byte count overflowed"))?;
+            .ok_or_else(|| report!("Client stdout queued byte count overflowed"))?;
 
         state.output.push_back(OutputCmd::Render(transaction));
         drop(state);
@@ -131,10 +131,10 @@ fn reserve_queued_bytes(state: &State, additional_bytes: usize) -> rootcause::Re
     let next = state
         .queued_bytes
         .checked_add(additional_bytes)
-        .ok_or_else(|| report!("muxr client stdout queued byte count overflowed"))?;
+        .ok_or_else(|| report!("Client stdout queued byte count overflowed"))?;
 
     if next > QUEUED_TRANSACTION_BYTE_LIMIT {
-        return Err(report!("muxr client stdout queued byte budget is exhausted"));
+        return Err(report!("Client stdout queued byte budget is exhausted"));
     }
 
     Ok(())
@@ -142,11 +142,11 @@ fn reserve_queued_bytes(state: &State, additional_bytes: usize) -> rootcause::Re
 
 fn ensure_open(state: &State) -> rootcause::Result<()> {
     if let Some(error) = &state.failed {
-        return Err(report!("muxr client stdout worker failed").attach(error.clone()));
+        return Err(report!("Client stdout worker failed").attach(error.clone()));
     }
 
     if state.closed {
-        return Err(report!("muxr client stdout worker is closed"));
+        return Err(report!("Client stdout worker is closed"));
     }
 
     Ok(())
@@ -156,7 +156,7 @@ fn lock_state(shared: &Shared) -> rootcause::Result<MutexGuard<'_, State>> {
     shared
         .state
         .lock()
-        .map_err(|_| report!("muxr stdout worker state poisoned"))
+        .map_err(|_| report!("Standard output worker state poisoned"))
 }
 
 fn run(shared: &Shared, stdout: &mut impl Write, failure_sender: Sender<String>) {
@@ -293,7 +293,7 @@ mod tests {
 
         handle
             .join()
-            .map_err(|_| report!("muxr stdout blocking-writer test thread panicked"))?;
+            .map_err(|_| report!("Standard output blocking-writer test thread panicked"))?;
 
         assert_that!(completed_receiver.try_recv(), eq(Ok(())));
 
@@ -346,11 +346,11 @@ mod tests {
         fn flush(&mut self) -> std::io::Result<()> {
             self.flush_started_sender
                 .send(())
-                .map_err(|_| std::io::Error::other("muxr stdout flush observer disconnected"))?;
+                .map_err(|_| std::io::Error::other("Standard output flush observer disconnected"))?;
 
             self.flush_release_receiver
                 .recv()
-                .map_err(|_| std::io::Error::other("muxr stdout flush release disconnected"))
+                .map_err(|_| std::io::Error::other("Standard output flush release disconnected"))
         }
     }
 

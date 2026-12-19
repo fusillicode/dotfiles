@@ -61,7 +61,7 @@ impl Cmd {
         match args {
             [] => Ok(Self::Sessions),
             [command, rest @ ..] if command == "start" => Self::parse_start(rest),
-            [command, ..] => Err(report!("unknown muxr cmd {command:?}")),
+            [command, ..] => Err(report!("Unknown muxr cmd {command:?}")),
         }
     }
 
@@ -76,7 +76,7 @@ impl Cmd {
                 external_layout: Some(PathBuf::from(layout)),
             }),
             [layout_flag] if layout_flag == EXTERNAL_LAYOUT_ARG => {
-                Err(report!("missing muxr start layout").attach(format!("flag={EXTERNAL_LAYOUT_ARG}")))
+                Err(report!("Missing muxr start layout").attach(format!("flag={EXTERNAL_LAYOUT_ARG}")))
             }
             [session] => Ok(Self::Start {
                 session: session.parse()?,
@@ -87,9 +87,9 @@ impl Cmd {
                 external_layout: Some(PathBuf::from(layout)),
             }),
             [session, layout_flag] if layout_flag == EXTERNAL_LAYOUT_ARG => {
-                Err(report!("missing muxr start layout").attach(format!("session={session:?}")))
+                Err(report!("Missing muxr start layout").attach(format!("session={session:?}")))
             }
-            _ => Err(report!("unexpected muxr start args").attach(format!("args={args:?}"))),
+            _ => Err(report!("Unexpected muxr start args").attach(format!("args={args:?}"))),
         }
     }
 }

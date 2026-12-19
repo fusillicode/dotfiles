@@ -165,7 +165,7 @@ fn parse_github_url_from_git_remote_url(git_remote_url: &str) -> rootcause::Resu
     let path = git_remote_url
         .split_once(':')
         .map(|(_, path)| path.trim_end_matches(".git"))
-        .ok_or_else(|| report!("error extracting URL path"))
+        .ok_or_else(|| report!("Error extracting URL path"))
         .attach_with(|| format!("git_remote_url={git_remote_url:?}"))?;
 
     let mut url = Url::parse("https://github.com").context("error parsing base GitHub URL")?;
@@ -186,11 +186,11 @@ fn parse_github_url_from_git_remote_url(git_remote_url: &str) -> rootcause::Resu
 fn extract_pr_id_form_url(url: &Url) -> rootcause::Result<String> {
     let host = url
         .host_str()
-        .ok_or_else(|| report!("error extracting host from URL"))
+        .ok_or_else(|| report!("Error extracting host from URL"))
         .attach_with(|| format!("url={url}"))?;
 
     if host != GITHUB_HOST {
-        Err(report!("error host mismatch"))
+        Err(report!("Error host mismatch"))
             .attach_with(|| format!("host={host:?} expected={GITHUB_HOST:?} URL={url}"))?;
     }
 
@@ -207,7 +207,7 @@ fn extract_pr_id_form_url(url: &Url) -> rootcause::Result<String> {
 
     let path_segments = url
         .path_segments()
-        .ok_or_else(|| report!("error URL cannot be base"))
+        .ok_or_else(|| report!("Error URL cannot be base"))
         .attach_with(|| format!("url={url}"))?
         .enumerate()
         .collect::<Vec<_>>();
@@ -220,21 +220,21 @@ fn extract_pr_id_form_url(url: &Url) -> rootcause::Result<String> {
     {
         [(idx, _)] => Ok(path_segments
             .get(idx.saturating_add(1))
-            .ok_or_else(|| report!("error missing PR ID"))
+            .ok_or_else(|| report!("Error missing PR ID"))
             .attach_with(|| format!("url={url} path_segments={path_segments:#?}"))
             .and_then(|(_, pr_id)| {
                 if pr_id.is_empty() {
                     return Err(
-                        report!("error empty PR ID").attach(format!("url={url} path_segments={path_segments:#?}"))
+                        report!("Error empty PR ID").attach(format!("url={url} path_segments={path_segments:#?}"))
                     );
                 }
 
                 Ok((*pr_id).to_string())
             })?),
-        [] => Err(report!("error missing PR ID prefix").attach(format!(
+        [] => Err(report!("Error missing PR ID prefix").attach(format!(
             "prefix={GITHUB_PR_ID_PREFIX:?} url={url} path_segments={path_segments:#?}"
         ))),
-        _ => Err(report!("error multiple PR ID prefixes").attach(format!(
+        _ => Err(report!("Error multiple PR ID prefixes").attach(format!(
             "prefix={GITHUB_PR_ID_PREFIX:?} url={url} path_segments={path_segments:#?}"
         ))),
     }

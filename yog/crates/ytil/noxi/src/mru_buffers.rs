@@ -46,13 +46,13 @@ impl FromStr for MruBuffer {
         let is_unlisted_idx = mru_buffer_line
             .char_indices()
             .find_map(|(idx, c)| if c.is_numeric() { None } else { Some(idx) })
-            .ok_or_else(|| report!("error finding buffer id end"))
+            .ok_or_else(|| report!("Error finding buffer id end"))
             .attach_with(|| format!("mru_buffer_line={mru_buffer_line:?}"))?;
 
         let id: i32 = {
             let id = mru_buffer_line
                 .get(..is_unlisted_idx)
-                .ok_or_else(|| report!("error extracting buffer id"))
+                .ok_or_else(|| report!("Error extracting buffer id"))
                 .attach_with(|| format!("mru_buffer_line={mru_buffer_line:?}"))?;
 
             id.parse()
@@ -62,7 +62,7 @@ impl FromStr for MruBuffer {
 
         let is_unlisted = mru_buffer_line
             .get(is_unlisted_idx..=is_unlisted_idx)
-            .ok_or_else(|| report!("error extracting is_unlisted by idx"))
+            .ok_or_else(|| report!("Error extracting is_unlisted by idx"))
             .attach_with(|| format!("idx={is_unlisted_idx} mru_buffer_line={mru_buffer_line:?}"))?
             == "u";
 
@@ -72,17 +72,17 @@ impl FromStr for MruBuffer {
         let name_idx = mru_buffer_line
             .get(is_unlisted_idx..)
             .and_then(|s| s.find('"').map(|i| is_unlisted_idx.saturating_add(i).saturating_add(1)))
-            .ok_or_else(|| report!("error finding opening quote"))
+            .ok_or_else(|| report!("Error finding opening quote"))
             .attach_with(|| format!("mru_buffer_line={mru_buffer_line:?}"))?;
 
         let rest = mru_buffer_line
             .get(name_idx..)
-            .ok_or_else(|| report!("error extracting name part by idx"))
+            .ok_or_else(|| report!("Error extracting name part by idx"))
             .attach_with(|| format!("idx={name_idx} mru_buffer_line={mru_buffer_line:?}"))?;
 
         let (name, _) = rest
             .split_once('"')
-            .ok_or_else(|| report!("error extracting name"))
+            .ok_or_else(|| report!("Error extracting name"))
             .attach_with(|| format!("rest={rest:?} mru_buffer_line={mru_buffer_line:?}"))?;
 
         Ok(Self {

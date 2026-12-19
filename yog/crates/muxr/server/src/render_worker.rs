@@ -93,7 +93,7 @@ impl RenderInput {
                     .pane_handles
                     .get(&region.id)
                     .ok_or_else(|| {
-                        rootcause::report!("muxr render command is missing a pane handle")
+                        rootcause::report!("Render command is missing a pane handle")
                             .attach(format!("pane={}", region.id))
                     })?
                     .pane_render_metadata()?;
@@ -122,7 +122,7 @@ impl RenderInput {
         self.pane_handles
             .get(&pane_id)
             .ok_or_else(|| {
-                rootcause::report!("muxr render command is missing a pane handle").attach(format!("pane={pane_id}"))
+                rootcause::report!("Render command is missing a pane handle").attach(format!("pane={pane_id}"))
             })?
             .pane_render_snapshot(scope)
     }
@@ -169,7 +169,7 @@ impl RenderWorker {
         self.generation = self
             .generation
             .checked_add(1)
-            .ok_or_else(|| rootcause::report!("muxr render generation overflowed"))?;
+            .ok_or_else(|| rootcause::report!("Render generation overflowed"))?;
 
         Ok(self.generation)
     }
@@ -180,7 +180,7 @@ impl RenderWorker {
         write_timeout: Duration,
     ) -> rootcause::Result<RenderWorkerSender> {
         if self.attached.is_some() {
-            return Err(rootcause::report!("muxr render worker already owns an event writer"));
+            return Err(rootcause::report!("Render worker already owns an event writer"));
         }
 
         let output = Arc::new(OutputShared {
@@ -210,7 +210,7 @@ impl RenderWorker {
 
     pub fn stage_render(&self, input: RenderInput) -> rootcause::Result<RenderInput> {
         if self.attached.is_none() {
-            return Err(rootcause::report!("muxr render worker has no event writer"));
+            return Err(rootcause::report!("Render worker has no event writer"));
         }
 
         Ok(input)
@@ -226,7 +226,7 @@ impl RenderWorker {
 
         if let Some(task) = attached.task.take() {
             task.await
-                .map_err(|error| rootcause::report!("muxr render/output worker panicked").attach(error.to_string()))?;
+                .map_err(|error| rootcause::report!("Render/output worker panicked").attach(error.to_string()))?;
         }
 
         Ok(())
@@ -360,7 +360,7 @@ impl RenderWorker {
                 reason: ClientEventSendFailure::SendFailed,
             }),
             Err(_) => Err(WorkerWriteFailure {
-                message: "muxr render/output worker write timed out".to_owned(),
+                message: "Render/output worker write timed out".to_owned(),
                 reason: ClientEventSendFailure::Timeout,
             }),
         }
@@ -414,11 +414,11 @@ pub struct RenderWorkerSender {
 impl RenderWorkerSender {
     fn ensure_open(&self, state: &OutputState) -> rootcause::Result<()> {
         if let Some(error) = &state.failure {
-            return Err(rootcause::report!("muxr render/output worker failed").attach(error.clone()));
+            return Err(rootcause::report!("Render/output worker failed").attach(error.clone()));
         }
 
         if self.output.closed.load(Ordering::Acquire) {
-            return Err(rootcause::report!("muxr render/output worker is closed"));
+            return Err(rootcause::report!("Render/output worker is closed"));
         }
 
         Ok(())
@@ -516,7 +516,7 @@ impl ServerOutputQueue {
         input: RenderInput,
     ) -> rootcause::Result<QueueRender> {
         if self.mandatory.len() == self.mandatory_limit {
-            return Err(rootcause::report!("muxr server mandatory output queue is full"));
+            return Err(rootcause::report!("Server mandatory output queue is full"));
         }
 
         self.mandatory.push_back(MandatoryOutput {
@@ -554,7 +554,7 @@ impl ServerOutputQueue {
             | ServerEvent::ScrollPaneLineResult { .. }
             | ServerEvent::Error(_) => {
                 return Err(rootcause::report!(
-                    "muxr output lifecycle command contains a non-lifecycle event"
+                    "Output lifecycle command contains a non-lifecycle event"
                 ));
             }
         };
@@ -576,7 +576,7 @@ impl ServerOutputQueue {
 
     fn push_mandatory_output(&mut self, command: MandatoryOutput) -> rootcause::Result<()> {
         if self.mandatory.len() == self.mandatory_limit {
-            return Err(rootcause::report!("muxr server mandatory output queue is full"));
+            return Err(rootcause::report!("Server mandatory output queue is full"));
         }
 
         self.mandatory.push_back(command);
@@ -706,7 +706,7 @@ mod tests {
         assert_that!(queue.replace_render(input(2)?), eq(QueueRender::Replaced));
 
         let Some(ServerOutputCommand::Render(input)) = queue.pop() else {
-            return Err(rootcause::report!("expected pending render"));
+            return Err(rootcause::report!("Expected pending render"));
         };
 
         assert_that!(input.generation, eq(2));
@@ -728,12 +728,12 @@ mod tests {
                 ..
             }))
         ) {
-            return Err(rootcause::report!("expected mandatory event before render"));
+            return Err(rootcause::report!("Expected mandatory event before render"));
         }
 
         if !matches!(queue.pop(), Some(ServerOutputCommand::Render(_))) {
             return Err(rootcause::report!(
-                "expected non-superseded render after mandatory event"
+                "Expected non-superseded render after mandatory event"
             ));
         }
 
@@ -756,11 +756,11 @@ mod tests {
                 ..
             }))
         ) {
-            return Err(rootcause::report!("expected atomic mandatory event before successor"));
+            return Err(rootcause::report!("Expected atomic mandatory event before successor"));
         }
 
         let Some(ServerOutputCommand::Render(input)) = queue.pop() else {
-            return Err(rootcause::report!("expected atomic successor render"));
+            return Err(rootcause::report!("Expected atomic successor render"));
         };
 
         assert_that!(input.generation, eq(2));
@@ -782,7 +782,7 @@ mod tests {
             ..
         }) = queue.mandatory.pop_front()
         else {
-            return Err(rootcause::report!("expected lifecycle command"));
+            return Err(rootcause::report!("Expected lifecycle command"));
         };
 
         Ok(())
@@ -801,7 +801,7 @@ mod tests {
                 ..
             }))
         ) {
-            return Err(rootcause::report!("expected earlier mandatory command"));
+            return Err(rootcause::report!("Expected earlier mandatory command"));
         }
 
         let abandoned_lifecycles = queue.lifecycle_events();
@@ -832,10 +832,10 @@ mod tests {
         let first_input = input(1)?;
 
         let first = RenderWorker::compose(&mut composer, &first_input)?
-            .ok_or_else(|| rootcause::report!("initial worker render was empty"))?;
+            .ok_or_else(|| rootcause::report!("Initial worker render was empty"))?;
 
         if !matches!(first, RenderUpdate::Baseline(_)) {
-            return Err(rootcause::report!("initial worker render was not a baseline"));
+            return Err(rootcause::report!("Initial worker render was not a baseline"));
         }
 
         let successor_input = input(2)?;

@@ -76,7 +76,7 @@ impl FromStr for Mode {
         match value {
             "write" => Ok(Self::Write),
             "report" => Ok(Self::Report),
-            _ => Err(report!("unknown rsl mode")
+            _ => Err(report!("Unknown rsl mode")
                 .attach(format!("mode={value}"))
                 .attach("available_modes=write, report")),
         }
@@ -122,7 +122,7 @@ impl TryFrom<Vec<OsString>> for RslOpts {
         let mut paths = cli_args.finish();
 
         if let Some(option) = paths.iter().find(|path| path.to_string_lossy().starts_with('-')) {
-            return Err(report!("unknown rsl option").attach(format!("option={}", option.to_string_lossy())));
+            return Err(report!("Unknown rsl option").attach(format!("option={}", option.to_string_lossy())));
         }
 
         paths.extend(after_separator);

@@ -88,7 +88,7 @@ impl TryFrom<Vec<String>> for SelectedRules {
             if !RULES.iter().any(|rule| rule.id() == id) {
                 let available: Vec<_> = RULES.iter().map(|rule| rule.id()).collect();
 
-                return Err(report!("unknown rsl rule")
+                return Err(report!("Unknown rsl rule")
                     .attach(format!("rule={id}"))
                     .attach(format!("available_rules={}", available.join(", "))));
             }

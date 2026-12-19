@@ -38,24 +38,24 @@ impl FromStr for HxStatusLine {
         let path_left_separator_idx = elements
             .iter()
             .position(|x| x == &"`")
-            .ok_or_else(|| report!("error missing left path separator"))
+            .ok_or_else(|| report!("Error missing left path separator"))
             .attach_with(|| format!("elements={elements:#?}"))?;
 
         let path_right_separator_idx = elements
             .iter()
             .rposition(|x| x == &"`")
-            .ok_or_else(|| report!("error missing right path separator"))
+            .ok_or_else(|| report!("Error missing right path separator"))
             .attach_with(|| format!("elements={elements:#?}"))?;
 
         let path_slice_range = path_left_separator_idx..path_right_separator_idx;
 
         let path_slice = elements
             .get(path_slice_range.clone())
-            .ok_or_else(|| report!("error invalid path slice indices"))
+            .ok_or_else(|| report!("Error invalid path slice indices"))
             .attach_with(|| format!("range={path_slice_range:#?}"))?;
 
         let ["`", path] = path_slice else {
-            return Err(report!("missing path").attach(format!("elements={elements:#?}")));
+            return Err(report!("Missing path").attach(format!("elements={elements:#?}")));
         };
 
         Ok(Self {
@@ -63,7 +63,7 @@ impl FromStr for HxStatusLine {
             position: HxCursorPosition::from_str(
                 elements
                     .last()
-                    .ok_or_else(|| report!("error missing last element"))
+                    .ok_or_else(|| report!("Error missing last element"))
                     .attach_with(|| format!("elements={elements:#?}"))?,
             )?,
         })
@@ -102,7 +102,7 @@ impl FromStr for HxCursorPosition {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let (line, column) = s
             .split_once(':')
-            .ok_or_else(|| report!("error missing line column delimiter"))
+            .ok_or_else(|| report!("Error missing line column delimiter"))
             .attach_with(|| format!("input={s}"))?;
 
         Ok(Self {

@@ -292,7 +292,7 @@ mod tests {
     ) -> rootcause::Result<()> {
         let size = TerminalSize::new(80, 12)?;
         let mut terminal = TerminalState::with_scrollback(&size, MuxrConfig::new()?.scrollback);
-        let patterns = patterns(TrackedProcessId::Codex).ok_or_else(|| rootcause::report!("missing Codex patterns"))?;
+        let patterns = patterns(TrackedProcessId::Codex).ok_or_else(|| rootcause::report!("Missing Codex patterns"))?;
         let mut observer = ScreenObserver::new();
         let interrupted = "■ Conversation interrupted - use /feedback if something went wrong";
 
@@ -477,7 +477,7 @@ mod tests {
         }
 
         let _output = terminal.process(format!("  {status}").as_bytes());
-        let patterns = patterns(TrackedProcessId::Codex).ok_or_else(|| rootcause::report!("missing Codex patterns"))?;
+        let patterns = patterns(TrackedProcessId::Codex).ok_or_else(|| rootcause::report!("Missing Codex patterns"))?;
 
         test_that::assert_that!(
             ScreenObserver::new().observe(
@@ -499,7 +499,7 @@ mod tests {
     fn test_observe_when_cancellation_is_hard_wrapped_recognizes_status(#[case] output: &str) -> rootcause::Result<()> {
         let mut terminal = TerminalState::with_scrollback(&TerminalSize::new(40, 5)?, MuxrConfig::new()?.scrollback);
         let _output = terminal.process(output.as_bytes());
-        let patterns = patterns(TrackedProcessId::Codex).ok_or_else(|| rootcause::report!("missing Codex patterns"))?;
+        let patterns = patterns(TrackedProcessId::Codex).ok_or_else(|| rootcause::report!("Missing Codex patterns"))?;
 
         test_that::assert_that!(
             ScreenObserver::new().observe(
@@ -535,7 +535,7 @@ mod tests {
             TerminalState::with_scrollback(&TerminalSize::new(columns, 12)?, MuxrConfig::new()?.scrollback);
 
         let _output = terminal.process(output.as_bytes());
-        let patterns = patterns(TrackedProcessId::Codex).ok_or_else(|| rootcause::report!("missing Codex patterns"))?;
+        let patterns = patterns(TrackedProcessId::Codex).ok_or_else(|| rootcause::report!("Missing Codex patterns"))?;
 
         test_that::assert_that!(
             ScreenObserver::new().observe(
@@ -562,7 +562,7 @@ mod tests {
         let _output = terminal.process(output.as_bytes());
 
         let mut patterns =
-            patterns(TrackedProcessId::Codex).ok_or_else(|| rootcause::report!("missing Codex patterns"))?;
+            patterns(TrackedProcessId::Codex).ok_or_else(|| rootcause::report!("Missing Codex patterns"))?;
 
         patterns.cancelled = Some(ObservationPatterns::try_new(vec![Regex::clone(lazy_regex::regex!(
             r"\A■\s+STOP\z|\ACANCEL(?:LED|ED)\z"
@@ -600,7 +600,7 @@ mod tests {
         };
 
         let _output = terminal.process(format!("\x1b[{row};1H{message}").as_bytes());
-        let patterns = patterns(TrackedProcessId::Codex).ok_or_else(|| rootcause::report!("missing Codex patterns"))?;
+        let patterns = patterns(TrackedProcessId::Codex).ok_or_else(|| rootcause::report!("Missing Codex patterns"))?;
 
         test_that::assert_that!(
             ScreenObserver::new().observe(

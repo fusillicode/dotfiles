@@ -91,7 +91,7 @@ pub fn ln_sf<P: AsRef<Path>>(target: &P, link: &P) -> rootcause::Result<()> {
         .attach_with(|| format!("target={} link={}", target.as_ref().display(), link.as_ref().display()))?;
 
     #[cfg(target_arch = "wasm32")]
-    Err(report!("symlink is not supported on wasm32"))
+    Err(report!("Symlink is not supported on wasm32"))
         .attach_with(|| format!("target={} link={}", target.as_ref().display(), link.as_ref().display()))?;
 
     Ok(())
@@ -113,7 +113,7 @@ pub fn ln_sf_files_in_dir<P: AsRef<Path>>(target_dir: P, link_dir: P) -> rootcau
         if target.is_file() {
             let target_name = target
                 .file_name()
-                .ok_or_else(|| report!("error missing filename for target"))
+                .ok_or_else(|| report!("Error missing filename for target"))
                 .attach_with(|| format!("path={}", target.display()))?;
 
             let link = link_dir.as_ref().join(target_name);
@@ -146,7 +146,7 @@ pub fn cp_to_system_clipboard(content: &mut &[u8]) -> rootcause::Result<()> {
         pbcopy_child
             .stdin
             .as_mut()
-            .ok_or_else(|| report!("error getting cmd child stdin"))
+            .ok_or_else(|| report!("Error getting cmd child stdin"))
             .attach_with(|| format!("cmd={cmd:?}"))?,
     )
     .context("error copying content to stdin")
@@ -158,7 +158,7 @@ pub fn cp_to_system_clipboard(content: &mut &[u8]) -> rootcause::Result<()> {
         .attach_with(|| format!("cmd={cmd:?}"))?
         .success()
     {
-        Err(report!("error copying to system clipboard"))
+        Err(report!("Error copying to system clipboard"))
             .attach_with(|| format!("cmd={cmd:?} content={content:#?}"))?;
     }
 
@@ -175,7 +175,7 @@ pub fn chmod_x<P: AsRef<Path>>(path: P) -> rootcause::Result<()> {
     #[cfg(target_arch = "wasm32")]
     {
         let _ = path;
-        Err(report!("chmod_x is not supported on wasm32"))?;
+        Err(report!("Cannot set executable permissions on wasm32"))?;
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -245,7 +245,7 @@ pub fn atomic_cp(from: &Path, to: &Path) -> rootcause::Result<()> {
 
     let tmp_path = to
         .parent()
-        .ok_or_else(|| report!("error missing parent directory"))
+        .ok_or_else(|| report!("Error missing parent directory"))
         .attach_with(|| format!("path={}", to.display()))?
         .join(tmp_name);
 

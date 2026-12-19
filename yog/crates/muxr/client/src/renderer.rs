@@ -162,7 +162,7 @@ impl ClientRenderer {
                 self.render_generation = self
                     .render_generation
                     .checked_add(1)
-                    .ok_or_else(|| rootcause::report!("muxr client render generation overflowed"))?;
+                    .ok_or_else(|| rootcause::report!("Client render generation overflowed"))?;
 
                 if self.selection_edge_scroll.waits_for_render() {
                     self.edge_scroll_render_generation = Some(self.render_generation);
@@ -653,7 +653,7 @@ mod tests {
         let cwd = directory
             .path()
             .to_str()
-            .ok_or_else(|| report!("temporary test directory is not UTF-8"))?;
+            .ok_or_else(|| report!("Temporary test directory is not UTF-8"))?;
 
         let request = file_open_request_for_text(cwd, "README")?;
 
@@ -682,7 +682,7 @@ mod tests {
         let cwd = directory
             .path()
             .to_str()
-            .ok_or_else(|| report!("temporary test directory is not UTF-8"))?;
+            .ok_or_else(|| report!("Temporary test directory is not UTF-8"))?;
 
         let request = file_open_request_for_text(cwd, "src")?;
 
@@ -715,7 +715,7 @@ mod tests {
 
         let transaction = renderer
             .presentation_transaction(None)?
-            .ok_or_else(|| report!("expected presentation transaction"))?;
+            .ok_or_else(|| report!("Expected presentation transaction"))?;
 
         assert_that!(outcome, eq(ClientRenderOutcome::Drawn));
         let terminal_output = String::from_utf8(transaction)?;
@@ -797,7 +797,7 @@ mod tests {
 
         let transaction = renderer
             .presentation_transaction(Some(&committed))?
-            .ok_or_else(|| report!("expected mouse capture transaction"))?;
+            .ok_or_else(|| report!("Expected mouse capture transaction"))?;
 
         assert_that!(
             String::from_utf8(transaction)?,
@@ -821,7 +821,7 @@ mod tests {
 
         let transaction = renderer
             .presentation_transaction(None)?
-            .ok_or_else(|| report!("expected a full redraw transaction for the current frame"))?;
+            .ok_or_else(|| report!("Expected a full redraw transaction for the current frame"))?;
 
         let terminal_output = String::from_utf8(transaction)?;
 
@@ -847,7 +847,7 @@ mod tests {
 
         let transaction = renderer
             .presentation_transaction(None)?
-            .ok_or_else(|| report!("expected initial presentation transaction"))?;
+            .ok_or_else(|| report!("Expected initial presentation transaction"))?;
 
         let terminal_output = String::from_utf8(transaction)?;
 
@@ -873,7 +873,7 @@ mod tests {
 
         let transaction = renderer
             .presentation_transaction(Some(&committed))?
-            .ok_or_else(|| report!("expected selection presentation transaction"))?;
+            .ok_or_else(|| report!("Expected selection presentation transaction"))?;
 
         let terminal_output = String::from_utf8(transaction)?;
 
@@ -948,7 +948,7 @@ mod tests {
 
         let transaction = renderer
             .presentation_transaction(Some(&committed))?
-            .ok_or_else(|| report!("expected sidebar-only presentation transaction"))?;
+            .ok_or_else(|| report!("Expected sidebar-only presentation transaction"))?;
 
         let terminal_output = String::from_utf8(transaction)?;
 
@@ -1025,7 +1025,7 @@ mod tests {
         let selection_output = String::from_utf8(
             renderer
                 .presentation_transaction(Some(&committed))?
-                .ok_or_else(|| report!("expected selection transaction"))?,
+                .ok_or_else(|| report!("Expected selection transaction"))?,
         )?;
 
         assert_that!(selection_output, not(contains_substring("\x1b[7m")));
@@ -1056,7 +1056,7 @@ mod tests {
         let redrawn = String::from_utf8(
             renderer
                 .presentation_transaction(Some(&committed))?
-                .ok_or_else(|| report!("expected selection viewport transaction"))?,
+                .ok_or_else(|| report!("Expected selection viewport transaction"))?,
         )?;
 
         assert_that!(redrawn, contains_substring("ab"));
@@ -1126,7 +1126,7 @@ mod tests {
 
         let request = renderer
             .set_selection_edge_drag(ClientMousePosition { row: 3, col: 1 }, None)
-            .ok_or_else(|| report!("expected edge-scroll request"))?;
+            .ok_or_else(|| report!("Expected edge-scroll request"))?;
 
         let (pending, _) = request.into_parts();
         renderer.mark_selection_edge_scroll_sent(pending);
@@ -1164,7 +1164,7 @@ mod tests {
 
         let first_request = renderer
             .set_selection_edge_drag(ClientMousePosition { row: 2, col: 1 }, None)
-            .ok_or_else(|| report!("expected first edge-scroll request"))?;
+            .ok_or_else(|| report!("Expected first edge-scroll request"))?;
 
         let (first_pending, _) = first_request.into_parts();
         renderer.mark_selection_edge_scroll_sent(first_pending);
@@ -1178,7 +1178,7 @@ mod tests {
 
         let second_request = renderer
             .set_selection_edge_drag(ClientMousePosition { row: 0, col: 1 }, None)
-            .ok_or_else(|| report!("expected second edge-scroll request"))?;
+            .ok_or_else(|| report!("Expected second edge-scroll request"))?;
 
         let (second_pending, _) = second_request.into_parts();
         renderer.mark_selection_edge_scroll_sent(second_pending);
@@ -1249,7 +1249,7 @@ mod tests {
 
         let request = renderer
             .set_selection_edge_drag(position, None)
-            .ok_or_else(|| report!("expected muxr edge scroll request"))?;
+            .ok_or_else(|| report!("Expected muxr edge scroll request"))?;
 
         let (pending, _) = request.into_parts();
 
@@ -1285,7 +1285,7 @@ mod tests {
 
         let request = renderer
             .set_selection_edge_drag(position, None)
-            .ok_or_else(|| report!("expected muxr edge scroll request"))?;
+            .ok_or_else(|| report!("Expected muxr edge scroll request"))?;
 
         let (pending, _) = request.into_parts();
 
@@ -1335,7 +1335,7 @@ mod tests {
 
         let second_click_at = now
             .checked_add(Duration::from_millis(100))
-            .ok_or_else(|| report!("muxr double-click selection test instant overflowed"))?;
+            .ok_or_else(|| report!("Double-click selection test instant overflowed"))?;
 
         renderer.apply_selection_input_at_logical(SelectionInput::Start(first_position), now)?;
         renderer.apply_selection_input_at_logical(SelectionInput::End(first_position), now)?;
@@ -1360,7 +1360,7 @@ mod tests {
 
         let second_click_at = now
             .checked_add(Duration::from_millis(100))
-            .ok_or_else(|| report!("muxr retained double-click selection test instant overflowed"))?;
+            .ok_or_else(|| report!("Retained double-click selection test instant overflowed"))?;
 
         renderer.apply_selection_input_at_logical(SelectionInput::Start(position), now)?;
         renderer.apply_selection_input_at_logical(SelectionInput::End(position), now)?;

@@ -205,7 +205,7 @@ fn test_codex_when_only_mouse_reporting_changes_refreshes_mode_and_keeps_dot_neu
 
             if remaining.is_zero() {
                 return Err(
-                    rootcause::report!("timed out waiting for mouse mode").attach(format!("expected={expected:?}"))
+                    rootcause::report!("Timed out waiting for mouse mode").attach(format!("expected={expected:?}"))
                 );
             }
 
@@ -778,7 +778,7 @@ fn test_tracked_process_screen_when_config_overrides_patterns_and_trimming_drive
         .processes
         .iter_mut()
         .find(|process| process.matches("cat", None))
-        .ok_or_else(|| rootcause::report!("missing configured cat process"))?;
+        .ok_or_else(|| rootcause::report!("Missing configured cat process"))?;
 
     process.id = agent;
 

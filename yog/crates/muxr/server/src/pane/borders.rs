@@ -36,13 +36,13 @@ impl PaneBorder {
                     col: position
                         .col
                         .checked_add(offset)
-                        .ok_or_else(|| report!("muxr horizontal pane border owner col overflowed"))?,
+                        .ok_or_else(|| report!("Horizontal pane border owner col overflowed"))?,
                 },
                 PaneBorderAxis::Vertical => PanePosition {
                     row: position
                         .row
                         .checked_add(offset)
-                        .ok_or_else(|| report!("muxr vertical pane border owner row overflowed"))?,
+                        .ok_or_else(|| report!("Vertical pane border owner row overflowed"))?,
                     col: position.col,
                 },
             };
@@ -182,11 +182,11 @@ pub fn paste_borders_in_rows(
 
         let target_row = rows
             .get_mut(usize::from(row))
-            .ok_or_else(|| report!("muxr pane border row outside composite frame"))?;
+            .ok_or_else(|| report!("Pane border row outside composite frame"))?;
 
         let target = target_row
             .get_mut(usize::from(col))
-            .ok_or_else(|| report!("muxr pane border col outside composite frame"))?;
+            .ok_or_else(|| report!("Pane border col outside composite frame"))?;
 
         *target = RenderCell::narrow(
             cell.shape.glyph(),
@@ -261,7 +261,7 @@ fn compose_border_cells(
                     let col = border
                         .col()
                         .checked_add(offset)
-                        .ok_or_else(|| report!("muxr horizontal pane border col overflowed"))?;
+                        .ok_or_else(|| report!("Horizontal pane border col overflowed"))?;
 
                     let visual =
                         border_visual_for_cell(border, border.row(), col, active_pane, attention_panes, border_mode);
@@ -273,7 +273,7 @@ fn compose_border_cells(
                 let end_row = border
                     .row()
                     .checked_add(border.len())
-                    .ok_or_else(|| report!("muxr vertical pane border end overflowed"))?;
+                    .ok_or_else(|| report!("Vertical pane border end overflowed"))?;
 
                 for row in border.row()..end_row {
                     let visual =
@@ -910,7 +910,7 @@ mod tests {
         let cell = rows
             .get(usize::from(row))
             .and_then(|row| row.get(usize::from(col)))
-            .ok_or_else(|| report!("expected focused border cell").attach(format!("row={row} col={col}")))?;
+            .ok_or_else(|| report!("Expected focused border cell").attach(format!("row={row} col={col}")))?;
 
         assert_that!(cell.text(), eq(glyph));
         assert_that!(
@@ -952,17 +952,17 @@ mod tests {
         let vertical_cell = rows
             .first()
             .and_then(|row| row.get(1))
-            .ok_or_else(|| report!("expected vertical border cell"))?;
+            .ok_or_else(|| report!("Expected vertical border cell"))?;
 
         let horizontal_cell = rows
             .get(1)
             .and_then(|row| row.first())
-            .ok_or_else(|| report!("expected horizontal border cell"))?;
+            .ok_or_else(|| report!("Expected horizontal border cell"))?;
 
         let junction_cell = rows
             .get(1)
             .and_then(|row| row.get(1))
-            .ok_or_else(|| report!("expected junction border cell"))?;
+            .ok_or_else(|| report!("Expected junction border cell"))?;
 
         assert_that!(vertical_cell.text(), eq("│"));
         assert_that!(horizontal_cell.text(), eq("─"));
@@ -1014,7 +1014,7 @@ mod tests {
         let border_cell = rows
             .first()
             .and_then(|row| row.get(1))
-            .ok_or_else(|| report!("expected active border cell"))?;
+            .ok_or_else(|| report!("Expected active border cell"))?;
 
         assert_that!(border_cell.text(), eq("│"));
         assert_that!(self::border_cell_at(&border_cells, 0, 1)?.visual, eq(expected_visual));
@@ -1057,7 +1057,7 @@ mod tests {
         let border_cell = rows
             .first()
             .and_then(|row| row.get(1))
-            .ok_or_else(|| report!("expected attention border cell"))?;
+            .ok_or_else(|| report!("Expected attention border cell"))?;
 
         assert_that!(border_cell.text(), eq("│"));
         assert_that!(
@@ -1109,7 +1109,7 @@ mod tests {
         let border_cell = rows
             .first()
             .and_then(|row| row.get(1))
-            .ok_or_else(|| report!("expected shared active attention border cell"))?;
+            .ok_or_else(|| report!("Expected shared active attention border cell"))?;
 
         assert_that!(border_cell.text(), eq("│"));
         assert_that!(self::border_cell_at(&border_cells, 0, 1)?.visual, eq(expected_visual));
@@ -1156,7 +1156,7 @@ mod tests {
         let border_cell = rows
             .first()
             .and_then(|row| row.get(1))
-            .ok_or_else(|| report!("expected active attention border cell"))?;
+            .ok_or_else(|| report!("Expected active attention border cell"))?;
 
         assert_that!(border_cell.text(), eq("│"));
         assert_that!(self::border_cell_at(&border_cells, 0, 1)?.visual, eq(expected_visual));
@@ -1203,7 +1203,7 @@ mod tests {
         let border_cell = rows
             .first()
             .and_then(|row| row.first())
-            .ok_or_else(|| report!("expected active junction border cell"))?;
+            .ok_or_else(|| report!("Expected active junction border cell"))?;
 
         assert_that!(border_cell.text(), eq("┼"));
         assert_that!(self::border_cell_at(&border_cells, 0, 0)?.visual, eq(expected_visual));
@@ -1252,17 +1252,17 @@ mod tests {
         let top_segment = rows
             .first()
             .and_then(|row| row.get(1))
-            .ok_or_else(|| report!("expected top vertical border segment"))?;
+            .ok_or_else(|| report!("Expected top vertical border segment"))?;
 
         let corner_segment = rows
             .get(1)
             .and_then(|row| row.get(1))
-            .ok_or_else(|| report!("expected active corner border segment"))?;
+            .ok_or_else(|| report!("Expected active corner border segment"))?;
 
         let active_segment = rows
             .get(2)
             .and_then(|row| row.get(1))
-            .ok_or_else(|| report!("expected active vertical border segment"))?;
+            .ok_or_else(|| report!("Expected active vertical border segment"))?;
 
         assert_that!(top_segment.text(), eq("│"));
         assert_that!(corner_segment.text(), eq("│"));
@@ -1299,6 +1299,6 @@ mod tests {
     fn border_cell_at(cells: &BBTreeMap<(u16, u16), BorderCell>, row: u16, col: u16) -> rootcause::Result<&BorderCell> {
         cells
             .get(&(row, col))
-            .ok_or_else(|| report!("expected border cell").attach(format!("row={row} col={col}")))
+            .ok_or_else(|| report!("Expected border cell").attach(format!("row={row} col={col}")))
     }
 }

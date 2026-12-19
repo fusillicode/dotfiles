@@ -86,7 +86,7 @@ impl DictionaryExt for Dictionary {
 
 /// Creates an error for missing value in [`Dictionary`].
 fn no_value_matching(query: &[&str], dict: &Dictionary) -> Report {
-    report!("missing dict value").attach(format!("query={query:#?} dict={dict:#?}"))
+    report!("Missing dict value").attach(format!("query={query:#?} dict={dict:#?}"))
 }
 
 #[cfg(test)]

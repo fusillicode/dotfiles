@@ -101,7 +101,7 @@ impl TryFrom<Arguments> for Cmd {
             return if args.finish().is_empty() {
                 Ok(Self::Sessiol)
             } else {
-                Err(report!("unsupported agg command"))
+                Err(report!("Unsupported agg command"))
             };
         };
 
@@ -120,7 +120,7 @@ impl TryFrom<Arguments> for Cmd {
             },
             "syncha" => Ok(Self::Syncha(syncha::Opts::try_from(args.finish())?)),
             "tok" => Ok(Self::Tok(Opts::try_from(args.finish())?)),
-            _ => Err(report!("unsupported agg command")),
+            _ => Err(report!("Unsupported agg command")),
         }
     }
 }

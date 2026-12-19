@@ -65,7 +65,7 @@ impl TryFrom<Arguments> for Cmd {
             return if args.contains("--help") || args.finish().is_empty() {
                 Ok(Self::Help(Help::Root))
             } else {
-                Err(report!("unsupported frs command"))
+                Err(report!("Unsupported frs command"))
             };
         };
 
@@ -84,7 +84,7 @@ impl TryFrom<Arguments> for Cmd {
         match command.as_str() {
             "repo" => Ok(Self::Repo(remaining)),
             "rsl" => Ok(Self::Rsl(remaining)),
-            command => Err(report!("unsupported frs command").attach(format!("command={command}"))),
+            command => Err(report!("Unsupported frs command").attach(format!("command={command}"))),
         }
     }
 }

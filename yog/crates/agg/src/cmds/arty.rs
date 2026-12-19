@@ -116,11 +116,11 @@ impl TryFrom<Arguments> for Destination {
     fn try_from(mut args: Arguments) -> Result<Self, Self::Error> {
         if let Some(explicit_path) = args.opt_value_from_os_str("--path", parse_nonempty_path)? {
             if !args.finish().is_empty() {
-                return Err(report!("agg arty --path accepts no naming options"));
+                return Err(report!("Omit naming options when using agg arty --path"));
             }
 
             if explicit_path.file_name().is_none() {
-                return Err(report!("explicit artifact path must name a file")
+                return Err(report!("Explicit artifact path must name a file")
                     .attach(format!("path={}", explicit_path.display())));
             }
 
@@ -143,7 +143,7 @@ impl TryFrom<Arguments> for Destination {
         };
 
         if !args.finish().is_empty() {
-            return Err(report!("unexpected agg arty argument"));
+            return Err(report!("Unexpected agg arty argument"));
         }
 
         if use_default {
@@ -201,7 +201,7 @@ impl GeneratedDestination {
             }
         }
 
-        Err(report!("artifact suffixes exhausted")
+        Err(report!("Artifact suffixes exhausted")
             .attach(format!("dir={} stem={filename_stem}", self.output_dir.display())))
     }
 }
@@ -267,7 +267,7 @@ fn parse_nonempty_path(value: &OsStr) -> Result<PathBuf, &'static str> {
 }
 
 fn occupied_path(path: &Path) -> Report {
-    report!("artifact path is occupied").attach(format!("path={}", path.display()))
+    report!("Artifact path is occupied").attach(format!("path={}", path.display()))
 }
 
 #[cfg(test)]

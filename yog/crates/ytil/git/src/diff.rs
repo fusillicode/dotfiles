@@ -116,21 +116,21 @@ pub fn get_hunks(raw_diff_output: &str) -> rootcause::Result<Vec<(&str, usize)>>
 
         let path_idx = path_line
             .find(" b/")
-            .ok_or_else(|| report!("error missing path prefix in path_line"))
+            .ok_or_else(|| report!("Error missing path prefix in path_line"))
             .attach_with(|| {
                 format!("path_line={path_line:?} raw_diff_line_idx={raw_diff_line_idx} raw_diff_line={raw_diff_line:?}")
             })?
             .saturating_add(3);
 
         let path = path_line.get(path_idx..)
-            .ok_or_else(|| report!("error extracting path from path_line"))
+            .ok_or_else(|| report!("Error extracting path from path_line"))
             .attach_with(|| format!("path_idx={path_idx} path_line={path_line:?} raw_diff_line_idx={raw_diff_line_idx} raw_diff_line={raw_diff_line:?}"))?;
 
         let lnum_lines_start_idx = raw_diff_line_idx.saturating_add(1);
 
         let maybe_lnum_lines = lines
             .get(lnum_lines_start_idx..)
-            .ok_or_else(|| report!("error extracting lnum_lines from raw_diff_output"))
+            .ok_or_else(|| report!("Error extracting lnum_lines from raw_diff_output"))
             .attach_with(|| {
                 format!("lnum_lines_start_idx={lnum_lines_start_idx} raw_diff_line_idx={raw_diff_line_idx}")
             })?;
@@ -163,7 +163,7 @@ fn extract_new_lnum_value(lnum_line: &str) -> rootcause::Result<usize> {
     let new_lnum = lnum_line
         .split(' ')
         .nth(2)
-        .ok_or_else(|| report!("error missing new_lnum from lnum_line after split by space"))
+        .ok_or_else(|| report!("Error missing new_lnum from lnum_line after split by space"))
         .attach_with(|| format!("lnum_line={lnum_line:?}"))?;
 
     let new_lnum_value = new_lnum
@@ -174,7 +174,7 @@ fn extract_new_lnum_value(lnum_line: &str) -> rootcause::Result<usize> {
 
             if trimmed.is_empty() { None } else { Some(trimmed) }
         })
-        .ok_or_else(|| report!("error malformed new_lnum in lnum_line"))
+        .ok_or_else(|| report!("Error malformed new_lnum in lnum_line"))
         .attach_with(|| format!("lnum_line={lnum_line:?}"))?;
 
     Ok(new_lnum_value

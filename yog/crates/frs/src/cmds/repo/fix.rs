@@ -99,13 +99,13 @@ impl TryFrom<Vec<OsString>> for RepoFixOpts {
             .iter()
             .find(|argument| argument.to_string_lossy().starts_with('-'))
         {
-            return Err(report!("unknown repo fix option").attach(format!("option={}", option.to_string_lossy())));
+            return Err(report!("Unknown repo fix option").attach(format!("option={}", option.to_string_lossy())));
         }
 
         positionals.append(&mut after_dash_dash);
 
         let [directory] = positionals.as_slice() else {
-            return Err(report!("expected exactly one repo directory"));
+            return Err(report!("Expected exactly one repo directory"));
         };
 
         Ok(Self {
@@ -278,12 +278,12 @@ fn validate_directory(directory: &Path) -> rootcause::Result<PathBuf> {
 
     if metadata.file_type().is_symlink() {
         return Err(
-            report!("refusing to use a symbolic-link directory").attach(format!("path={}", directory.display()))
+            report!("Refusing to use a symbolic-link directory").attach(format!("path={}", directory.display()))
         );
     }
 
     if !metadata.is_dir() {
-        return Err(report!("not a directory").attach(format!("path={}", directory.display())));
+        return Err(report!("Not a directory").attach(format!("path={}", directory.display())));
     }
 
     Ok(std::fs::canonicalize(directory)
@@ -292,7 +292,7 @@ fn validate_directory(directory: &Path) -> rootcause::Result<PathBuf> {
 
 fn require_command(command: &str) -> rootcause::Result<()> {
     if Command::new(command).arg("--version").output().is_err() {
-        return Err(report!("required command not found").attach(format!("command={command}")));
+        return Err(report!("Required command not found").attach(format!("command={command}")));
     }
 
     Ok(())
@@ -473,7 +473,7 @@ fn cargo_metadata(manifest: &Path) -> rootcause::Result<CargoMetadata> {
         .attach_with(|| format!("failed to run cargo metadata for {}", manifest.display()))?;
 
     if !output.status.success() {
-        return Err(report!("cargo metadata failed").attach(format!("manifest={}", manifest.display())));
+        return Err(report!("Failed to run cargo metadata").attach(format!("manifest={}", manifest.display())));
     }
 
     Ok(serde_json::from_slice(&output.stdout)
@@ -518,7 +518,7 @@ fn collect_cargo_cleanup(
         Ok(Ok(true)) => Ok(workspace),
         Ok(Ok(false)) => Err(Failure::repo(
             workspace.repo.clone(),
-            format!("cargo clean failed: {}", workspace.root.display()),
+            format!("Failed to run cargo clean for {}", workspace.root.display()),
         )),
         Ok(Err(error)) => Err(Failure::repo(
             workspace.repo.clone(),
@@ -526,7 +526,7 @@ fn collect_cargo_cleanup(
         )),
         Err(_) => Err(Failure::repo(
             workspace.repo.clone(),
-            format!("cargo clean worker panicked: {}", workspace.root.display()),
+            format!("The cargo clean worker panicked for {}", workspace.root.display()),
         )),
     }
 }
@@ -578,13 +578,13 @@ fn configure_workspace_target(workspace: &Workspace) -> rootcause::Result<PathBu
 
             if !status.success() {
                 return Err(
-                    report!("could not add Time Machine exclusion").attach(format!("target={}", target.display()))
+                    report!("Could not add Time Machine exclusion").attach(format!("target={}", target.display()))
                 );
             }
         }
         (false, true) => {}
         _ => {
-            return Err(report!("unrecognized Time Machine exclusion state")
+            return Err(report!("Unrecognized Time Machine exclusion state")
                 .attach(format!("target={} output={state:?}", target.display())));
         }
     }

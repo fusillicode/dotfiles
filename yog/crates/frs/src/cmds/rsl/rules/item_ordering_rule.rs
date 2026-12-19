@@ -533,7 +533,7 @@ fn reorder_scope(items: &[OrderingItem<'_>], order: &[usize], editor: &mut Sourc
     for (slot, &index) in order.iter().enumerate() {
         let item = items
             .get(index)
-            .ok_or_else(|| rootcause::report!("invalid ordering permutation"))?;
+            .ok_or_else(|| rootcause::report!("Invalid ordering permutation"))?;
 
         replacement.push_str(&editor.render_range(item.metadata.range.byte_range.clone())?);
 

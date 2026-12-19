@@ -72,7 +72,7 @@ impl PtyWriter {
         let bytes_len = replies
             .iter()
             .try_fold(0_usize, |sum, reply| sum.checked_add(reply.len()))
-            .ok_or_else(|| report!("muxr terminal reply bytes overflowed"))?;
+            .ok_or_else(|| report!("Terminal reply bytes overflowed"))?;
 
         let mut bytes = Vec::with_capacity(bytes_len);
 
@@ -100,7 +100,7 @@ impl PtyWriter {
             }
             PtyWriteSendOutcome::Full(PtyWriteRequest::Write(_))
             | PtyWriteSendOutcome::Disconnected(PtyWriteRequest::Write(_)) => {
-                Err(report!("unexpected muxr pty writer shutdown send result"))
+                Err(report!("Unexpected muxr pty writer shutdown send result"))
             }
         }
     }
@@ -147,7 +147,7 @@ impl PtyWriter {
                 | PtyWriteSendOutcome::Disconnected(PtyWriteRequest::Shutdown) => {
                     drop(queue_guard);
 
-                    return Err(report!("unexpected muxr pty writer enqueue send result"));
+                    return Err(report!("Unexpected muxr pty writer enqueue send result"));
                 }
             }
         }
@@ -255,8 +255,8 @@ impl PtyWriteState {
     fn ensure_open(queue: &PtyWriteQueueState) -> rootcause::Result<()> {
         match &queue.status {
             PtyWriterStatus::Open => Ok(()),
-            PtyWriterStatus::Closed => Err(report!("muxr pty writer stopped").attach("reason=pty writer is closed")),
-            PtyWriterStatus::Failed(error) => Err(report!("muxr pty writer stopped").attach(error.clone())),
+            PtyWriterStatus::Closed => Err(report!("PTY writer stopped").attach("reason=pty writer is closed")),
+            PtyWriterStatus::Failed(error) => Err(report!("PTY writer stopped").attach(error.clone())),
         }
     }
 
@@ -271,13 +271,13 @@ impl PtyWriteState {
         write_len: usize,
     ) -> rootcause::Result<PtyWriteReservation> {
         if write_len > self.byte_limit {
-            return Err(report!("muxr pty write exceeded queue byte limit")
+            return Err(report!("PTY write exceeded queue byte limit")
                 .attach(format!("write_len={write_len}"))
                 .attach(format!("byte_limit={}", self.byte_limit)));
         }
 
         let Some(remaining) = self.byte_limit.checked_sub(queue.queued_bytes) else {
-            return Err(report!("muxr pty write queue byte accounting underflowed")
+            return Err(report!("PTY write queue byte accounting underflowed")
                 .attach(format!("queued_bytes={}", queue.queued_bytes))
                 .attach(format!("byte_limit={}", self.byte_limit)));
         };
@@ -289,7 +289,7 @@ impl PtyWriteState {
         queue.queued_bytes = queue
             .queued_bytes
             .checked_add(write_len)
-            .ok_or_else(|| report!("muxr pty write queue byte accounting overflowed"))?;
+            .ok_or_else(|| report!("PTY write queue byte accounting overflowed"))?;
 
         Ok(PtyWriteReservation::Reserved)
     }
@@ -305,7 +305,7 @@ impl PtyWriteState {
     }
 
     fn stopped_report(&self, reason: &'static str) -> Report {
-        let mut report = report!("muxr pty writer stopped").attach(reason);
+        let mut report = report!("PTY writer stopped").attach(reason);
         let queue = self.queue.lock();
 
         if let PtyWriterStatus::Failed(error) = &queue.status {
@@ -504,7 +504,7 @@ fn try_send_pty_write_request(
 }
 
 fn pending_pty_write_request(pending: Option<PtyWriteRequest>) -> rootcause::Result<PtyWriteRequest> {
-    pending.ok_or_else(|| report!("kanal dropped muxr pty write request during failed send"))
+    pending.ok_or_else(|| report!("Lost the PTY write request after a failed send through kanal"))
 }
 
 #[cfg(test)]
@@ -584,7 +584,7 @@ mod tests {
                 )),
             )?
         else {
-            return Err(report!("expected muxr pty writer backpressure to return pending write"));
+            return Err(report!("Expected muxr pty writer backpressure to return pending write"));
         };
 
         assert_that!(returned_write.bytes, eq(b"two".to_vec()));
@@ -604,7 +604,7 @@ mod tests {
                 "failed to flush dropped receiver test payload",
             ))
             .err()
-            .ok_or_else(|| report!("expected muxr pty write enqueue to fail after receiver drop"))?;
+            .ok_or_else(|| report!("Expected muxr pty write enqueue to fail after receiver drop"))?;
 
         assert_that!(error.to_string(), contains_substring("pty writer channel disconnected"));
         assert_that!(queue.state.queue.lock().queued_bytes, eq(0));
@@ -656,7 +656,7 @@ mod tests {
         waiting_started_receiver
             .recv_timeout(Duration::from_secs(1))
             .map_err(|error| {
-                report!("muxr byte-budget waiting enqueue test thread did not start").attach(format!("error={error}"))
+                report!("Byte-budget waiting enqueue test thread did not start").attach(format!("error={error}"))
             })?;
 
         assert_that!(
@@ -681,20 +681,20 @@ mod tests {
         waiting_done_receiver
             .recv_timeout(Duration::from_secs(1))
             .map_err(|error| {
-                report!("muxr byte-budget waiting enqueue did not unblock after writer progress")
+                report!("Byte-budget waiting enqueue did not unblock after writer progress")
                     .attach(format!("error={error}"))
             })?
-            .map_err(|error| report!("muxr byte-budget waiting enqueue failed").attach(error))?;
+            .map_err(|error| report!("Byte-budget waiting enqueue failed").attach(error))?;
 
         waiting_handle
             .join()
-            .map_err(|_| report!("muxr byte-budget waiting enqueue test thread panicked"))?;
+            .map_err(|_| report!("Byte-budget waiting enqueue test thread panicked"))?;
 
         queue.shutdown()?;
 
         writer_handle
             .join()
-            .map_err(|_| report!("muxr byte-budget writer test thread panicked"))?;
+            .map_err(|_| report!("Byte-budget writer test thread panicked"))?;
 
         assert_that!(self::captured_pty_bytes(written.as_ref()), eq(b"abcd".to_vec()));
 
@@ -731,9 +731,7 @@ mod tests {
 
         waiting_started_receiver
             .recv_timeout(Duration::from_secs(1))
-            .map_err(|error| {
-                report!("muxr waiting enqueue test thread did not start").attach(format!("error={error}"))
-            })?;
+            .map_err(|error| report!("Waiting enqueue test thread did not start").attach(format!("error={error}")))?;
 
         thread::sleep(Duration::from_millis(10));
 
@@ -748,27 +746,27 @@ mod tests {
         shutdown_done_receiver
             .recv_timeout(Duration::from_secs(1))
             .map_err(|error| {
-                report!("muxr writer shutdown blocked behind waiting enqueue").attach(format!("error={error}"))
+                report!("Writer shutdown blocked behind waiting enqueue").attach(format!("error={error}"))
             })?
-            .map_err(|error| report!("muxr writer shutdown failed").attach(error))?;
+            .map_err(|error| report!("Writer shutdown failed").attach(error))?;
 
         let waiting_result = waiting_done_receiver
             .recv_timeout(Duration::from_secs(1))
             .map_err(|error| {
-                report!("muxr waiting enqueue did not unblock after shutdown").attach(format!("error={error}"))
+                report!("Waiting enqueue did not unblock after shutdown").attach(format!("error={error}"))
             })?;
 
         waiting_handle
             .join()
-            .map_err(|_| report!("muxr waiting enqueue test thread panicked"))?;
+            .map_err(|_| report!("Waiting enqueue test thread panicked"))?;
 
         shutdown_handle
             .join()
-            .map_err(|_| report!("muxr writer shutdown test thread panicked"))?;
+            .map_err(|_| report!("Writer shutdown test thread panicked"))?;
 
         let error = waiting_result
             .err()
-            .ok_or_else(|| report!("expected waiting muxr pty write enqueue to fail after shutdown"))?;
+            .ok_or_else(|| report!("Expected waiting muxr pty write enqueue to fail after shutdown"))?;
 
         assert_that!(error, contains_substring("pty writer is closed"));
 
@@ -909,7 +907,7 @@ mod tests {
                 "failed to flush second test payload",
             ))
             .err()
-            .ok_or_else(|| report!("expected muxr pty writer enqueue to fail after writer error"))?;
+            .ok_or_else(|| report!("Expected muxr pty writer enqueue to fail after writer error"))?;
 
         assert_that!(error.to_string(), contains_substring("test pty writer failed"));
 
@@ -936,7 +934,7 @@ mod tests {
                 "failed to flush second shutdown-after-error test payload",
             ))
             .err()
-            .ok_or_else(|| report!("expected muxr pty writer enqueue to fail after writer error and shutdown"))?;
+            .ok_or_else(|| report!("Expected muxr pty writer enqueue to fail after writer error and shutdown"))?;
 
         assert_that!(error.to_string(), contains_substring("test pty writer failed"));
 
@@ -1034,7 +1032,7 @@ mod tests {
 
             *flushes = flushes
                 .checked_add(1)
-                .ok_or_else(|| std::io::Error::other("muxr test flush count overflowed"))?;
+                .ok_or_else(|| std::io::Error::other("Test flush count overflowed"))?;
 
             drop(flushes);
 

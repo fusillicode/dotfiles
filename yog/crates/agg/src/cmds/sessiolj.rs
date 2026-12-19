@@ -52,19 +52,19 @@ fn parse_json_session_keys(args: &[String]) -> rootcause::Result<Vec<SessionKey>
         match arg.as_str() {
             "--session" => {
                 let Some(key) = args.next() else {
-                    return Err(report!("missing --session value"));
+                    return Err(report!("Missing --session value"));
                 };
 
                 session_keys.push(key.parse()?);
             }
             unexpected => {
-                return Err(report!("unknown agg sessiolj arg").attach(format!("arg={unexpected}")));
+                return Err(report!("Unknown agg sessiolj arg").attach(format!("arg={unexpected}")));
             }
         }
     }
 
     if session_keys.is_empty() {
-        return Err(report!("agg sessiolj requires at least one --session"));
+        return Err(report!("Pass at least one --session to agg sessiolj"));
     }
 
     session_keys.sort();
@@ -153,7 +153,9 @@ mod tests {
     fn test_parse_json_session_keys_requires_at_least_one_session_key() {
         assert_that!(
             (parse_json_session_keys(&[])).map(|_| ()),
-            err(displays_as(contains_substring("requires at least one --session")))
+            err(displays_as(contains_substring(
+                "Pass at least one --session to agg sessiolj"
+            )))
         );
     }
 

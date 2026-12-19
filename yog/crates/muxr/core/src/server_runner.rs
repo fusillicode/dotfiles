@@ -23,7 +23,7 @@ impl ServerRunnerArgs {
     /// - The invocation is missing its session name, has extra args, or has an invalid session name.
     pub fn parse(args: &[OsString]) -> rootcause::Result<Self> {
         let Some((session, rest)) = args.split_first() else {
-            return Err(report!("missing muxr server session"));
+            return Err(report!("Missing muxr server session"));
         };
 
         let session = parse_session_arg(session)?;
@@ -33,14 +33,14 @@ impl ServerRunnerArgs {
         while let Some(flag) = rest.next() {
             if flag == OsStr::new(EXTERNAL_LAYOUT_ARG) {
                 let Some(layout) = rest.next() else {
-                    return Err(report!("missing muxr server layout").attach(format!("session={session}")));
+                    return Err(report!("Missing muxr server layout").attach(format!("session={session}")));
                 };
 
                 if external_layout.replace(PathBuf::from(layout.clone())).is_some() {
-                    return Err(report!("duplicate muxr server layout").attach(format!("session={session}")));
+                    return Err(report!("Duplicate muxr server layout").attach(format!("session={session}")));
                 }
             } else {
-                return Err(report!("unexpected muxr server args").attach(format!("args={args:?}")));
+                return Err(report!("Unexpected muxr server args").attach(format!("args={args:?}")));
             }
         }
 
@@ -66,7 +66,7 @@ impl ServerRunnerArgs {
 
 fn parse_session_arg(raw: &OsStr) -> rootcause::Result<SessionName> {
     let Some(raw) = raw.to_str() else {
-        return Err(report!("invalid muxr server session").attach("reason=session must be valid UTF-8"));
+        return Err(report!("Invalid muxr server session").attach("reason=session must be valid UTF-8"));
     };
 
     raw.parse()

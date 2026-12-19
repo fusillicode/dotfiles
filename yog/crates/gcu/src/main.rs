@@ -214,7 +214,7 @@ fn build_branch_name(args: &[&str]) -> rootcause::Result<String> {
     }
 
     if branch_name.is_empty() {
-        Err(report!("branch name construction produced empty string")).attach_with(|| format!("args={args:#?}"))?;
+        Err(report!("Branch name construction produced empty string")).attach_with(|| format!("args={args:#?}"))?;
     }
 
     Ok(branch_name)

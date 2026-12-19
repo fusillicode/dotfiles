@@ -159,7 +159,7 @@ impl ObservationPatterns {
     fn validate(patterns: &[Regex]) -> rootcause::Result<()> {
         if patterns.is_empty() {
             return Err(
-                rootcause::report!("invalid muxr observation patterns").attach("reason=patterns must not be empty")
+                rootcause::report!("Invalid muxr observation patterns").attach("reason=patterns must not be empty")
             );
         }
 
@@ -325,7 +325,7 @@ mod tests {
 
         let process = config
             .tracked_process_for_cmd(executable, path)
-            .ok_or_else(|| rootcause::report!("expected tracked process"))?;
+            .ok_or_else(|| rootcause::report!("Expected tracked process"))?;
 
         test_that::assert_that!(process.id, eq(expected_id));
         test_that::assert_that!(process.label, eq(expected_label));

@@ -41,7 +41,7 @@ impl TabId {
     /// # Errors
     /// - The id is zero.
     pub fn new(id: u32) -> rootcause::Result<Self> {
-        Self::try_new(id).map_err(|_| report!("invalid muxr tab id").attach("id=0"))
+        Self::try_new(id).map_err(|_| report!("Invalid muxr tab id").attach("id=0"))
     }
 
     /// Return the numeric tab id.
@@ -118,7 +118,7 @@ impl PaneId {
     /// # Errors
     /// - The id is zero.
     pub fn new(id: u32) -> rootcause::Result<Self> {
-        Self::try_new(id).map_err(|_| report!("invalid muxr pane id").attach("id=0"))
+        Self::try_new(id).map_err(|_| report!("Invalid muxr pane id").attach("id=0"))
     }
 
     /// Return the numeric pane id.
@@ -203,11 +203,11 @@ impl LayoutSnapshot {
 
     fn validate(&self) -> rootcause::Result<()> {
         if self.tabs.is_empty() {
-            return Err(report!("invalid muxr layout snapshot").attach("reason=tabs must not be empty"));
+            return Err(report!("Invalid muxr layout snapshot").attach("reason=tabs must not be empty"));
         }
 
         if !self.tabs.iter().any(|tab| tab.id == self.active_tab) {
-            return Err(report!("invalid muxr layout snapshot")
+            return Err(report!("Invalid muxr layout snapshot")
                 .attach("reason=active tab is missing")
                 .attach(format!("active_tab={}", self.active_tab)));
         }
@@ -219,14 +219,14 @@ impl LayoutSnapshot {
             tab.validate()?;
 
             if !seen_tab_ids.insert(tab.id) {
-                return Err(report!("invalid muxr layout snapshot")
+                return Err(report!("Invalid muxr layout snapshot")
                     .attach("reason=duplicate tab id")
                     .attach(format!("tab_id={}", tab.id)));
             }
 
             for pane in &tab.panes {
                 if !seen_pane_ids.insert(pane.id) {
-                    return Err(report!("invalid muxr layout snapshot")
+                    return Err(report!("Invalid muxr layout snapshot")
                         .attach("reason=duplicate pane id")
                         .attach(format!("tab_id={}", tab.id))
                         .attach(format!("pane_id={}", pane.id)));
@@ -306,13 +306,13 @@ impl TabSnapshot {
 
     fn validate(&self) -> rootcause::Result<()> {
         if self.panes.is_empty() {
-            return Err(report!("invalid muxr tab snapshot")
+            return Err(report!("Invalid muxr tab snapshot")
                 .attach("reason=panes must not be empty")
                 .attach(format!("tab_id={}", self.id)));
         }
 
         if !self.panes.iter().any(|pane| pane.id == self.active_pane) {
-            return Err(report!("invalid muxr tab snapshot")
+            return Err(report!("Invalid muxr tab snapshot")
                 .attach("reason=active pane is missing")
                 .attach(format!("tab_id={}", self.id))
                 .attach(format!("active_pane={}", self.active_pane)));
@@ -322,7 +322,7 @@ impl TabSnapshot {
 
         for pane in &self.panes {
             if !seen_pane_ids.insert(pane.id) {
-                return Err(report!("invalid muxr tab snapshot")
+                return Err(report!("Invalid muxr tab snapshot")
                     .attach("reason=duplicate pane id")
                     .attach(format!("tab_id={}", self.id))
                     .attach(format!("pane_id={}", pane.id)));
@@ -439,10 +439,10 @@ impl PaneRegionSnapshot {
         visible_top_row: u64,
     ) -> rootcause::Result<Self> {
         let cols = TerminalDimension::try_new(cols)
-            .map_err(|_| report!("invalid muxr pane region").attach("reason=cols must be nonzero"))?;
+            .map_err(|_| report!("Invalid muxr pane region").attach("reason=cols must be nonzero"))?;
 
         let rows = TerminalDimension::try_new(rows)
-            .map_err(|_| report!("invalid muxr pane region").attach("reason=rows must be nonzero"))?;
+            .map_err(|_| report!("Invalid muxr pane region").attach("reason=rows must be nonzero"))?;
 
         let region = Self {
             id,
@@ -544,15 +544,15 @@ impl PaneRegionSnapshot {
 
     fn validate(&self) -> rootcause::Result<()> {
         if self.col.checked_add(self.cols()).is_none() {
-            return Err(report!("invalid muxr pane region").attach("reason=column range overflowed"));
+            return Err(report!("Invalid muxr pane region").attach("reason=column range overflowed"));
         }
 
         if self.row.checked_add(self.rows()).is_none() {
-            return Err(report!("invalid muxr pane region").attach("reason=row range overflowed"));
+            return Err(report!("Invalid muxr pane region").attach("reason=row range overflowed"));
         }
 
         if self.wrapped_rows.len() != usize::from(self.rows()) {
-            return Err(report!("invalid muxr pane region")
+            return Err(report!("Invalid muxr pane region")
                 .attach("reason=wrapped row count must match region height")
                 .attach(format!("expected={}", self.rows()))
                 .attach(format!("actual={}", self.wrapped_rows.len())));
@@ -616,7 +616,7 @@ impl PaneRegionsSnapshot {
 
     fn validate(&self) -> rootcause::Result<()> {
         if self.regions.is_empty() {
-            return Err(report!("invalid muxr pane regions snapshot").attach("reason=regions must not be empty"));
+            return Err(report!("Invalid muxr pane regions snapshot").attach("reason=regions must not be empty"));
         }
 
         let mut seen_pane_ids = BBTreeSet::new();
@@ -625,7 +625,7 @@ impl PaneRegionsSnapshot {
             region.validate()?;
 
             if !seen_pane_ids.insert(region.id) {
-                return Err(report!("invalid muxr pane regions snapshot")
+                return Err(report!("Invalid muxr pane regions snapshot")
                     .attach("reason=duplicate pane id")
                     .attach(format!("pane_id={}", region.id)));
             }
@@ -710,7 +710,7 @@ mod tests {
         assert_that!(layout.tabs().len(), eq(1));
 
         let Some(tab) = layout.tabs().first() else {
-            return Err(report!("expected one tab"));
+            return Err(report!("Expected one tab"));
         };
 
         assert_that!(tab.active_pane().get(), eq(1));

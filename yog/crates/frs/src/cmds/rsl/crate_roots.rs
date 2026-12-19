@@ -94,15 +94,15 @@ fn metadata(manifest: &Path) -> rootcause::Result<Metadata> {
         .arg(manifest)
         .current_dir(manifest.parent().unwrap_or_else(|| Path::new(".")))
         .output()
-        .map_err(|error| report!("could not discover Cargo targets").attach(error))?;
+        .map_err(|error| report!("Could not discover Cargo targets").attach(error))?;
 
     if !output.status.success() {
-        return Err(report!("could not discover Cargo targets")
+        return Err(report!("Could not discover Cargo targets")
             .attach(format!("manifest={}", manifest.display()))
             .attach(String::from_utf8_lossy(&output.stderr).into_owned()));
     }
 
-    serde_json::from_slice(&output.stdout).map_err(|error| report!("invalid Cargo target metadata").attach(error))
+    serde_json::from_slice(&output.stdout).map_err(|error| report!("Invalid Cargo target metadata").attach(error))
 }
 
 #[derive(Deserialize)]

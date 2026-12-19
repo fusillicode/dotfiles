@@ -43,7 +43,7 @@ impl ClientTimers {
     pub fn new(config: &ServerConfig) -> rootcause::Result<Self> {
         let heartbeat_start = tokio::time::Instant::now()
             .checked_add(config.client_heartbeat_interval)
-            .ok_or_else(|| report!("muxr heartbeat interval overflowed"))?;
+            .ok_or_else(|| report!("Heartbeat interval overflowed"))?;
 
         Ok(Self {
             cmd_handoff_sample: Box::pin(time::sleep_until(disabled_sleep_deadline()?)),
@@ -63,7 +63,7 @@ impl ClientTimers {
     pub fn schedule_cmd_handoff_sample(&mut self, pane_id: PaneId) -> rootcause::Result<()> {
         let deadline = tokio::time::Instant::now()
             .checked_add(CMD_HANDOFF_SAMPLE_DELAY)
-            .ok_or_else(|| report!("muxr cmd handoff sample deadline overflowed"))?;
+            .ok_or_else(|| report!("Command handoff sample deadline overflowed"))?;
 
         self.cmd_handoff_sample.as_mut().reset(deadline);
         self.cmd_handoff_sample_panes.insert(pane_id);
@@ -118,7 +118,7 @@ impl ClientTimers {
 
         let interactive_render_until = now
             .checked_add(INTERACTIVE_RENDER_BOOST_FOR)
-            .ok_or_else(|| report!("muxr interactive render boost deadline overflowed"))?;
+            .ok_or_else(|| report!("Interactive render boost deadline overflowed"))?;
 
         self.interactive_render_until = Some(interactive_render_until);
 
@@ -179,7 +179,7 @@ impl ClientTimers {
     pub(crate) fn schedule_output_activity_samples(&mut self, pane_ids: &[PaneId]) -> rootcause::Result<()> {
         let deadline = tokio::time::Instant::now()
             .checked_add(OUTPUT_ACTIVITY_SAMPLE_DELAY)
-            .ok_or_else(|| report!("muxr output activity sample deadline overflowed"))?;
+            .ok_or_else(|| report!("Output activity sample deadline overflowed"))?;
 
         let mut added = false;
 
@@ -255,7 +255,7 @@ impl ClientTimers {
 
         let rate_limited_deadline = last_render_at
             .checked_add(frame_interval)
-            .ok_or_else(|| report!("muxr render frame deadline overflowed"))?;
+            .ok_or_else(|| report!("Render frame deadline overflowed"))?;
 
         Ok(if rate_limited_deadline > now {
             rate_limited_deadline
@@ -288,7 +288,7 @@ impl ClientTimers {
             // logical quiet deadline so boundary input/output gets a normal select turn before we clear Busy.
             let deadline = deadline
                 .checked_add(TRACKED_PROCESS_QUIET_SETTLE_DELAY)
-                .ok_or_else(|| report!("muxr tracked-process quiet sleep deadline overflowed"))?;
+                .ok_or_else(|| report!("Tracked-process quiet sleep deadline overflowed"))?;
 
             Ok(tokio::time::Instant::from_std(deadline))
         })?;
@@ -318,7 +318,7 @@ pub enum QuietDeadline {
 fn disabled_sleep_deadline() -> rootcause::Result<tokio::time::Instant> {
     tokio::time::Instant::now()
         .checked_add(SLEEP_DISABLED_FOR)
-        .ok_or_else(|| report!("muxr disabled timer deadline overflowed"))
+        .ok_or_else(|| report!("Disabled timer deadline overflowed"))
 }
 
 #[cfg(test)]
@@ -453,7 +453,7 @@ mod tests {
 
         let threshold = tokio::time::Instant::now()
             .checked_add(Duration::from_hours(23))
-            .ok_or_else(|| report!("muxr test threshold overflowed"))?;
+            .ok_or_else(|| report!("Test threshold overflowed"))?;
 
         timers.sync_render_deadline(&ClientRenderDmg::Clean)?;
 
@@ -510,14 +510,14 @@ mod tests {
 
         let earliest_deadline = tokio::time::Instant::now()
             .checked_add(RENDER_FRAME_INTERVAL)
-            .ok_or_else(|| report!("muxr test render deadline overflowed"))?;
+            .ok_or_else(|| report!("Test render deadline overflowed"))?;
 
         timers.complete_render_frame()?;
         timers.sync_render_deadline(&ClientRenderDmg::Full)?;
 
         let latest_deadline = tokio::time::Instant::now()
             .checked_add(RENDER_FRAME_INTERVAL)
-            .ok_or_else(|| report!("muxr test render deadline overflowed"))?;
+            .ok_or_else(|| report!("Test render deadline overflowed"))?;
 
         let scheduled_deadline = timers.render_sleep.deadline();
         assert_that!(timers.render_deadline, eq(Some(scheduled_deadline)));
@@ -538,7 +538,7 @@ mod tests {
 
         let earliest_deadline = tokio::time::Instant::now()
             .checked_add(INTERACTIVE_RENDER_FRAME_INTERVAL)
-            .ok_or_else(|| report!("muxr test interactive render deadline overflowed"))?;
+            .ok_or_else(|| report!("Test interactive render deadline overflowed"))?;
 
         timers.complete_render_frame()?;
         timers.record_interactive_input()?;
@@ -546,7 +546,7 @@ mod tests {
 
         let latest_deadline = tokio::time::Instant::now()
             .checked_add(INTERACTIVE_RENDER_FRAME_INTERVAL)
-            .ok_or_else(|| report!("muxr test interactive render deadline overflowed"))?;
+            .ok_or_else(|| report!("Test interactive render deadline overflowed"))?;
 
         let scheduled_deadline = timers.render_sleep.deadline();
         assert_that!(timers.render_deadline, eq(Some(scheduled_deadline)));
@@ -566,12 +566,12 @@ mod tests {
 
         timers.interactive_render_until = Some(
             now.checked_sub(Duration::from_millis(1))
-                .ok_or_else(|| report!("muxr test interactive render deadline underflowed"))?,
+                .ok_or_else(|| report!("Test interactive render deadline underflowed"))?,
         );
 
         let expected_deadline = now
             .checked_add(RENDER_FRAME_INTERVAL)
-            .ok_or_else(|| report!("muxr test render deadline overflowed"))?;
+            .ok_or_else(|| report!("Test render deadline overflowed"))?;
 
         assert_that!(timers.next_render_deadline(now)?, eq(expected_deadline));
 
@@ -750,7 +750,7 @@ mod tests {
     ) -> rootcause::Result<tokio::time::Instant> {
         let delay = logical_delay
             .checked_add(TRACKED_PROCESS_QUIET_SETTLE_DELAY)
-            .ok_or_else(|| rootcause::report!("test quiet settle delay overflowed"))?;
+            .ok_or_else(|| rootcause::report!("Test quiet settle delay overflowed"))?;
 
         Ok(tokio::time::Instant::from_std(instant_after(instant, delay)?))
     }
@@ -758,6 +758,6 @@ mod tests {
     fn instant_after(instant: Instant, duration: Duration) -> rootcause::Result<Instant> {
         instant
             .checked_add(duration)
-            .ok_or_else(|| rootcause::report!("test instant overflowed"))
+            .ok_or_else(|| rootcause::report!("Test instant overflowed"))
     }
 }

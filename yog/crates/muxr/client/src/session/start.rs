@@ -37,7 +37,7 @@ pub fn spawn_server_process(
 ) -> rootcause::Result<SpawnedServer> {
     // Existing sessions attach before this path; validate the runner only when spawning a missing/new server.
     if !server_executable.is_file() {
-        return Err(report!("missing muxr server runner")
+        return Err(report!("Missing muxr server runner")
             .attach(format!("expected={}", server_executable.display()))
             .attach("run the muxr install/build step so muxr-server is installed next to muxr"));
     }
@@ -164,7 +164,7 @@ mod tests {
 
         assert_that!(
             spawn_server_process(&session, &paths, &missing_runner, None).map(|_| ()),
-            err(displays_as(contains_substring("missing muxr server runner")))
+            err(displays_as(contains_substring("Missing muxr server runner")))
         );
 
         Ok(())

@@ -28,7 +28,7 @@ fn main() -> rootcause::Result<()> {
     let Some(path) = args.first() else {
         writeln!(io::stderr(), "{}", include_str!("../help.txt"))?;
 
-        return Err(report!("missing path arg")).attach_with(|| format!("args={args:#?}"));
+        return Err(report!("Missing path arg")).attach_with(|| format!("args={args:#?}"));
     };
 
     let metadata = fs::metadata(path)?;
@@ -44,5 +44,5 @@ fn main() -> rootcause::Result<()> {
         return Ok(Command::new("cat").args([path]).status()?.exit_ok()?);
     }
 
-    Err(report!("unsupported file type").attach(format!("path={path:?}")))
+    Err(report!("Unsupported file type").attach(format!("path={path:?}")))
 }

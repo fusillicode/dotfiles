@@ -51,7 +51,7 @@ fn test_brancho_when_a_ref_conflicts_reports_the_collision(#[case] reference: &s
     assert!(!output.status.success(), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
     let diagnostic = String::from_utf8_lossy(&output.stderr);
-    assert!(diagnostic.contains("branch name collision"), "{diagnostic}");
+    assert!(diagnostic.contains("Branch name collision"), "{diagnostic}");
     assert!(diagnostic.contains("feat/add-this-to-that"), "{diagnostic}");
     assert!(diagnostic.contains(reference), "{diagnostic}");
 }
@@ -73,7 +73,7 @@ fn test_brancho_when_a_loose_ref_alias_exists_reports_the_collision() {
         assert!(!output.status.success(), "{output:?}");
         assert!(output.stdout.is_empty(), "{output:?}");
         let diagnostic = String::from_utf8_lossy(&output.stderr);
-        assert!(diagnostic.contains("branch name collision"), "{diagnostic}");
+        assert!(diagnostic.contains("Branch name collision"), "{diagnostic}");
     } else {
         assert!(output.status.success(), "{output:?}");
         assert_eq!(output.stdout, b"feat/add-this\n");
@@ -103,7 +103,7 @@ fn test_brancho_when_git_dir_is_set_checks_the_selected_repository() {
     assert!(!output.status.success(), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
     let diagnostic = String::from_utf8_lossy(&output.stderr);
-    assert!(diagnostic.contains("branch name collision"), "{diagnostic}");
+    assert!(diagnostic.contains("Branch name collision"), "{diagnostic}");
 }
 
 #[test]
@@ -129,18 +129,18 @@ fn test_brancho_when_remote_name_contains_a_slash_reports_the_collision() {
     assert!(!output.status.success(), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
     let diagnostic = String::from_utf8_lossy(&output.stderr);
-    assert!(diagnostic.contains("branch name collision"), "{diagnostic}");
+    assert!(diagnostic.contains("Branch name collision"), "{diagnostic}");
 }
 
 #[rstest::rstest]
-#[case::type_name(&["FEATURE", "Add this"], "invalid branch type")]
-#[case::custom_type(&["spike", "Compare cache implementations"], "invalid branch type")]
-#[case::ticket_without_separator(&["feat", "Add this", "--ticket", "42"], "invalid branch ticket")]
-#[case::ticket_without_prefix(&["feat", "Add this", "--ticket", "-42"], "invalid branch ticket")]
-#[case::ticket_without_number(&["feat", "Add this", "--ticket", "PRJ-"], "invalid branch ticket")]
-#[case::ticket_with_non_numeric_suffix(&["feat", "Add this", "--ticket", "PRJ-forty"], "invalid branch ticket")]
-#[case::description(&["feat", "?!"], "empty branch slug")]
-#[case::unknown_option(&["feat", "--unknown"], "unknown agg brancho option")]
+#[case::type_name(&["FEATURE", "Add this"], "Invalid branch type")]
+#[case::custom_type(&["spike", "Compare cache implementations"], "Invalid branch type")]
+#[case::ticket_without_separator(&["feat", "Add this", "--ticket", "42"], "Invalid branch ticket")]
+#[case::ticket_without_prefix(&["feat", "Add this", "--ticket", "-42"], "Invalid branch ticket")]
+#[case::ticket_without_number(&["feat", "Add this", "--ticket", "PRJ-"], "Invalid branch ticket")]
+#[case::ticket_with_non_numeric_suffix(&["feat", "Add this", "--ticket", "PRJ-forty"], "Invalid branch ticket")]
+#[case::description(&["feat", "?!"], "Empty branch slug")]
+#[case::unknown_option(&["feat", "--unknown"], "Unknown agg brancho option")]
 fn test_brancho_when_input_is_invalid_returns_an_error(#[case] args: &[&str], #[case] expected: &str) {
     let directory = tempfile::tempdir().expect("create repository directory");
     Repository::init(directory.path()).expect("init repository");

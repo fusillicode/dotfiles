@@ -83,13 +83,13 @@ impl TryFrom<Vec<String>> for Cmd {
         }
 
         match args.as_slice() {
-            [] => Err(report!("gbm shell wrapper is not installed or loaded")
+            [] => Err(report!("Install and load the gbm shell wrapper")
                 .attach("run `gbm install` first, then restart zsh or source ~/.zshrc")),
             [argument] if argument == "--pick" => Ok(Self::Pick),
             [argument] if argument == "install" => Ok(Self::Install),
-            [argument] if argument == "init" => Err(report!("missing gbm init shell")),
+            [argument] if argument == "init" => Err(report!("Missing gbm init shell")),
             [first, second] if first == "init" && second == "zsh" => Ok(Self::InitZsh),
-            [first, ..] if first == "init" => Err(report!("unsupported gbm init shell")),
+            [first, ..] if first == "init" => Err(report!("Unsupported gbm init shell")),
             [branch_name] => Ok(Self::Rename(branch_name.clone())),
             _ => Ok(Self::Rename(args.join("-"))),
         }

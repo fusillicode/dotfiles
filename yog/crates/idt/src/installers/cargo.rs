@@ -191,7 +191,7 @@ impl Installer for Cargo<'_> {
             .status()
             .context("failed to spawn cargo install")?
             .exit_ok()
-            .context("cargo install failed")
+            .context("Failed to run cargo install")
             .attach_with(|| format!("tool={}", self.bin_name()))
             .attach_with(|| format!("command={command:?}"))?;
 
@@ -275,7 +275,10 @@ fn cargo_config_install_root(cargo_home: &Path) -> rootcause::Result<Option<Path
     };
 
     let Some(install_root) = install_root.as_str() else {
-        bail!("install.root in {} must be a path string", config_path.display());
+        bail!(
+            "The install.root setting in {} must be a path string",
+            config_path.display()
+        );
     };
 
     resolve_config_path(&config_path, install_root).map(Some)

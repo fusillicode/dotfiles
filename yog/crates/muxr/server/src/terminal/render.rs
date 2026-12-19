@@ -47,12 +47,12 @@ pub(super) fn snapshot_rows<U: EventListener>(
     scope: TerminalSnapshotScope,
     cursor_shape_source: CursorShapeSource,
 ) -> rootcause::Result<TerminalSnapshot> {
-    let screen_rows = u16::try_from(terminal.screen_lines()).context("muxr terminal row count overflowed")?;
-    let screen_cols = u16::try_from(terminal.columns()).context("muxr terminal column count overflowed")?;
+    let screen_rows = u16::try_from(terminal.screen_lines()).context("Terminal row count overflowed")?;
+    let screen_cols = u16::try_from(terminal.columns()).context("Terminal column count overflowed")?;
     let size = TerminalSize::new(screen_cols, screen_rows)?;
     let rio_cursor = terminal.cursor();
-    let cursor_row = u16::try_from(rio_cursor.pos.row.0).context("muxr terminal cursor row overflowed")?;
-    let cursor_col = u16::try_from(rio_cursor.pos.col.0).context("muxr terminal cursor column overflowed")?;
+    let cursor_row = u16::try_from(rio_cursor.pos.row.0).context("Terminal cursor row overflowed")?;
+    let cursor_col = u16::try_from(rio_cursor.pos.col.0).context("Terminal cursor column overflowed")?;
 
     let cursor_visible = terminal.display_offset() == 0
         && rio_cursor.is_visible()
@@ -82,7 +82,7 @@ pub(super) fn snapshot_rows<U: EventListener>(
             let line = visible_line(terminal, row);
 
             RenderRowSpan::new(
-                u16::try_from(row).context("muxr terminal snapshot row index overflowed")?,
+                u16::try_from(row).context("Terminal snapshot row index overflowed")?,
                 0,
                 render_row(&terminal.grid, line, usize::from(screen_cols), &mut hyperlink_cache),
             )

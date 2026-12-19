@@ -49,7 +49,7 @@ fn main() -> rootcause::Result<()> {
     if let Err(err) = std::fs::remove_dir_all(&doc_dir)
         && !matches!(err.kind(), NotFound)
     {
-        Err(report!("cannot remove docs dir")).attach_with(|| format!("doc_dir={} error={err}", doc_dir.display()))?;
+        Err(report!("Cannot remove docs dir")).attach_with(|| format!("doc_dir={} error={err}", doc_dir.display()))?;
     }
 
     // Always (re)generate docs for all workspace crates (including private items) first.
@@ -85,7 +85,7 @@ fn main() -> rootcause::Result<()> {
         let desc = get_toml_values(&content, "description")
             .first()
             .cloned()
-            .ok_or_else(|| report!("missing crate description"))
+            .ok_or_else(|| report!("Missing crate description"))
             .attach_with(|| format!("cargo_toml={}", cargo_toml.display()))?;
 
         // Only include crates that actually have a generated index (documentation produced).

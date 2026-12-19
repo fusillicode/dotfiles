@@ -26,7 +26,7 @@ impl SessionKey {
     /// # Errors
     /// Returns an error when the session identifier is empty.
     pub fn new(agent: Agent, id: impl Into<String>) -> rootcause::Result<Self> {
-        let id = SessionId::try_new(id.into()).map_err(|_| report!("invalid session id"))?;
+        let id = SessionId::try_new(id.into()).map_err(|_| report!("Invalid session id"))?;
 
         Ok(Self { agent, id })
     }
@@ -51,13 +51,13 @@ impl FromStr for SessionKey {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         let Some((agent, id)) = value.split_once(':') else {
-            return Err(report!("invalid session key").attach(format!("value={value}")));
+            return Err(report!("Invalid session key").attach(format!("value={value}")));
         };
 
         let agent =
-            Agent::from_name(agent).map_err(|err| report!("invalid session key agent").attach(err.to_string()))?;
+            Agent::from_name(agent).map_err(|err| report!("Invalid session key agent").attach(err.to_string()))?;
 
-        Self::new(agent, id).map_err(|_| report!("invalid session key").attach(format!("value={value}")))
+        Self::new(agent, id).map_err(|_| report!("Invalid session key").attach(format!("value={value}")))
     }
 }
 
@@ -128,7 +128,7 @@ impl Session {
                 ],
             )),
             Agent::Gemini | Agent::Opencode => {
-                Err(report!("resume is not supported for this agent").attach(format!("agent={}", self.agent)))
+                Err(report!("Resume is not supported for this agent").attach(format!("agent={}", self.agent)))
             }
         }
     }
@@ -305,7 +305,7 @@ mod tests {
     fn test_session_key_when_constructor_receives_empty_id_returns_error() {
         let error = SessionKey::new(Agent::Codex, "").expect_err("empty session ID must be rejected");
 
-        assert_eq!(error.format_current_context().to_string(), "invalid session id");
+        assert_eq!(error.format_current_context().to_string(), "Invalid session id");
     }
 
     #[test]
@@ -314,7 +314,7 @@ mod tests {
             .parse::<SessionKey>()
             .expect_err("empty session ID must be rejected");
 
-        assert_eq!(error.format_current_context().to_string(), "invalid session key");
+        assert_eq!(error.format_current_context().to_string(), "Invalid session key");
         assert!(
             error
                 .attachments()

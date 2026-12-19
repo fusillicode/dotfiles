@@ -19,7 +19,7 @@ pub fn get_default(repo: &Repository) -> rootcause::Result<Reference<'_>> {
         }
     }
 
-    bail!("error missing default remote")
+    bail!("Error missing default remote")
 }
 
 /// Retrieves HTTPS URLs for all configured remotes in the repository.
@@ -96,7 +96,7 @@ fn map_to_https_url(url: &str) -> rootcause::Result<String> {
         return Ok(format!("https://{}", rest.replace(':', "/").trim_end_matches(".git")));
     }
 
-    Err(report!("error unsupported protocol for URL").attach(format!("url={url}")))
+    Err(report!("Error unsupported protocol for URL").attach(format!("url={url}")))
 }
 
 #[cfg(test)]

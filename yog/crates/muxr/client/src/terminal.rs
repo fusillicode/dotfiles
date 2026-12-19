@@ -295,7 +295,7 @@ mod tests {
 
         enter_terminal(&mut output)?;
 
-        let rendered = String::from_utf8(output).context("muxr terminal test output was not utf8")?;
+        let rendered = String::from_utf8(output).context("Terminal test output was not UTF-8")?;
         assert_that!(rendered, contains_substring("\x1b[?1049h"));
         assert_that!(rendered, contains_substring("\x1b[?2004h"));
         assert_that!(rendered, contains_substring("\x1b[>1u"));
@@ -359,7 +359,7 @@ mod tests {
         queue_synchronized_update_start(&mut output, mode)?;
         queue_synchronized_update_end(&mut output, mode)?;
 
-        let rendered = String::from_utf8(output).context("muxr terminal test output was not utf8")?;
+        let rendered = String::from_utf8(output).context("Terminal test output was not UTF-8")?;
         assert_that!(rendered, eq(format!("{start}{end}")));
 
         Ok(())
@@ -371,7 +371,7 @@ mod tests {
 
         restore_terminal(&mut output)?;
 
-        let rendered = String::from_utf8(output).context("muxr terminal test output was not utf8")?;
+        let rendered = String::from_utf8(output).context("Terminal test output was not UTF-8")?;
         assert_that!(rendered, contains_substring("\x1b[<1u"));
         assert_that!(rendered, contains_substring("\x1b[?1006l"));
         assert_that!(rendered, contains_substring("\x1b[?1003l"));

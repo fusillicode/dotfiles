@@ -74,12 +74,12 @@ impl PtySession {
 
         let pty_pair = portable_pty::native_pty_system()
             .openpty(pty_size(size))
-            .map_err(|error| report!("failed to open muxr shell pty").attach(format!("error={error:#}")))?;
+            .map_err(|error| report!("Failed to open muxr shell pty").attach(format!("error={error:#}")))?;
 
         let mut child = pty_pair
             .slave
             .spawn_command(cmd.cmd_builder(cwd)?)
-            .map_err(|error| report!("failed to spawn muxr shell process").attach(format!("error={error:#}")))?;
+            .map_err(|error| report!("Failed to spawn muxr shell process").attach(format!("error={error:#}")))?;
 
         let child_process_id = child.process_id();
         let child_killer = Arc::new(Mutex::new(child.clone_killer()));
@@ -87,12 +87,12 @@ impl PtySession {
         let reader = pty_pair
             .master
             .try_clone_reader()
-            .map_err(|error| report!("failed to clone muxr pty reader").attach(format!("error={error:#}")))?;
+            .map_err(|error| report!("Failed to clone muxr pty reader").attach(format!("error={error:#}")))?;
 
         let writer = pty_pair
             .master
             .take_writer()
-            .map_err(|error| report!("failed to take muxr pty writer").attach(format!("error={error:#}")))?;
+            .map_err(|error| report!("Failed to take muxr pty writer").attach(format!("error={error:#}")))?;
 
         drop(pty_pair.slave);
 
@@ -208,7 +208,7 @@ impl PtyHandle {
         self.master
             .lock()
             .resize(pty_size(size))
-            .map_err(|error| report!("failed to resize muxr shell pty").attach(format!("error={error:#}")))?;
+            .map_err(|error| report!("Failed to resize muxr shell pty").attach(format!("error={error:#}")))?;
 
         let mut terminal = self.state.terminal.lock();
         terminal.resize(size);
@@ -658,7 +658,7 @@ impl PtyState {
                     }
                     PtyEventSendOutcome::Full(PtyEvent::Exited)
                     | PtyEventSendOutcome::Disconnected(PtyEvent::Exited) => {
-                        return Err(report!("unexpected muxr pty exit event while sending output"));
+                        return Err(report!("Unexpected muxr pty exit event while sending output"));
                     }
                 }
             }
@@ -731,7 +731,7 @@ impl PtyState {
                 *active_sink = None;
             }
             PtyEventSendOutcome::Full(PtyEvent::Exited) | PtyEventSendOutcome::Disconnected(PtyEvent::Exited) => {
-                return Err(report!("unexpected muxr pty exit event while retrying output"));
+                return Err(report!("Unexpected muxr pty exit event while retrying output"));
             }
         }
 
@@ -796,7 +796,7 @@ fn try_send_pty_event(sender: &Sender<PtyEvent>, event: PtyEvent) -> rootcause::
 }
 
 fn pending_pty_event(pending: Option<PtyEvent>) -> rootcause::Result<PtyEvent> {
-    pending.ok_or_else(|| report!("kanal dropped muxr pty event during failed send"))
+    pending.ok_or_else(|| report!("Lost the PTY event after a failed send through kanal"))
 }
 
 const fn pty_size(size: &TerminalSize) -> PtySize {
@@ -896,7 +896,7 @@ fn spawn_child_wait_thread(child: PtyChild, state: &Arc<PtyState>) -> rootcause:
                 });
             }
 
-            Err(report!("failed to spawn muxr pty child wait thread").attach(format!("error={error:#}")))
+            Err(report!("Failed to spawn muxr pty child wait thread").attach(format!("error={error:#}")))
         }
     }
 }
@@ -1033,7 +1033,7 @@ mod tests {
         let mut child = RecordingChild::new(Arc::clone(&events), 7);
 
         let exit_status = crate::pty::session::tests::kill_and_wait_child(&mut child)
-            .ok_or_else(|| report!("expected child exit status"))?;
+            .ok_or_else(|| report!("Expected child exit status"))?;
 
         assert_that!(*events.lock(), eq(vec!["kill", "wait"]));
         assert_that!(
@@ -1060,7 +1060,7 @@ mod tests {
 
         child_wait_handle
             .join()
-            .map_err(|_| report!("muxr pty child wait test thread panicked"))?;
+            .map_err(|_| report!("PTY child wait test thread panicked"))?;
 
         assert_that!(*events.lock(), eq(vec!["wait"]));
         assert_that!(state.exited.load(Ordering::Acquire), eq(true));
@@ -1089,13 +1089,13 @@ mod tests {
 
         reader_handle
             .join()
-            .map_err(|_| report!("muxr pty reader test thread panicked"))?;
+            .map_err(|_| report!("PTY reader test thread panicked"))?;
 
         writer.shutdown()?;
 
         writer_handle
             .join()
-            .map_err(|_| report!("muxr pty writer test thread panicked"))?;
+            .map_err(|_| report!("PTY writer test thread panicked"))?;
 
         assert_that!(state.exited.load(Ordering::Acquire), eq(false));
         assert_that!(state.exit_status.lock().as_ref(), none());
@@ -1480,13 +1480,13 @@ mod tests {
 
             reader_handle
                 .join()
-                .map_err(|_| report!("muxr pty reader test thread panicked"))?;
+                .map_err(|_| report!("PTY reader test thread panicked"))?;
 
             let _shutdown = writer.shutdown();
 
             writer_handle
                 .join()
-                .map_err(|_| report!("muxr pty writer test thread panicked"))?;
+                .map_err(|_| report!("PTY writer test thread panicked"))?;
 
             Ok(())
         })?;

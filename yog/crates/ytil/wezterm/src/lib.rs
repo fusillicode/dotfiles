@@ -76,7 +76,7 @@ pub fn get_sibling_pane_with_titles(
     let current_pane_tab_id = panes
         .iter()
         .find(|w| w.pane_id == current_pane_id)
-        .ok_or_else(|| report!("error finding current pane"))
+        .ok_or_else(|| report!("Error finding current pane"))
         .attach_with(|| format!("pane_id={current_pane_id} panes={panes:#?}"))?
         .tab_id;
 
@@ -84,7 +84,7 @@ pub fn get_sibling_pane_with_titles(
         .iter()
         .find(|w| w.tab_id == current_pane_tab_id && pane_titles.contains(&w.title.as_str()))
         .ok_or_else(|| {
-            report!("error finding pane title in tab")
+            report!("Error finding pane title in tab")
                 .attach(format!("pane_titles={pane_titles:#?} tab_id={current_pane_tab_id}"))
         })?
         .clone())

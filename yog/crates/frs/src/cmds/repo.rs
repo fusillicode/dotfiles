@@ -26,12 +26,12 @@ pub fn run(mut cli_args: Arguments, stdout: &mut impl Write, stderr: &mut impl W
             if cli_args.finish().is_empty() {
                 writeln!(stderr, "{}", crate::cmds::Help::Repo.text())?;
 
-                return Err(report!("missing frs repo command"));
+                return Err(report!("Missing frs repo command"));
             }
 
-            Err(report!("missing repo subcommand"))
+            Err(report!("Missing repo subcommand"))
         }
         Some("fix") => fix::run(cli_args, stdout, stderr),
-        Some(command) => Err(report!("unsupported repo command").attach(format!("command={command}"))),
+        Some(command) => Err(report!("Unsupported repo command").attach(format!("command={command}"))),
     }
 }

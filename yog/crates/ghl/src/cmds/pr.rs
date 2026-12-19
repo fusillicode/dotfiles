@@ -32,7 +32,7 @@ fn pr_title_from_branch_name(branch_name: &str) -> rootcause::Result<String> {
 
     let x = parts
         .next()
-        .ok_or_else(|| report!("error malformed branch_name"))
+        .ok_or_else(|| report!("Error malformed branch_name"))
         .attach_with(|| format!("branch_name={branch_name:?}"))?;
 
     let issue_number: usize = x
@@ -63,7 +63,7 @@ fn pr_title_from_branch_name(branch_name: &str) -> rootcause::Result<String> {
     }
 
     if title.is_empty() {
-        Err(report!("error empty title")).attach_with(|| format!("branch_name={branch_name:?}"))?;
+        Err(report!("Error empty title")).attach_with(|| format!("branch_name={branch_name:?}"))?;
     }
 
     Ok(format!("[{issue_number}]: {title}"))

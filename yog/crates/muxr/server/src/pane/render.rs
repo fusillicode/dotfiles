@@ -133,7 +133,7 @@ impl RenderComposer {
             ClientRenderDmg::Clean => return Ok(None),
             ClientRenderDmg::Panes(pane_ids) => (pane_ids, RenderDiffReason::DirtyFrame),
             ClientRenderDmg::RegionChanged(pane_ids) => (pane_ids, RenderDiffReason::RegionChanged),
-            ClientRenderDmg::Full => return Err(report!("muxr full render bypassed its cached composer path")),
+            ClientRenderDmg::Full => return Err(report!("Full render bypassed its cached composer path")),
         };
 
         self.render_pane_diff_with(pane_ids, reason, snapshot)
@@ -198,7 +198,7 @@ impl RenderComposer {
             let frame = self
                 .last_sent
                 .as_mut()
-                .ok_or_else(|| report!("muxr partial render is missing its baseline"))?;
+                .ok_or_else(|| report!("Partial render is missing its baseline"))?;
 
             let previous = refresh_pane_rows_with(frame, pane_ids, &mut snapshot)?;
 
@@ -226,7 +226,7 @@ impl RenderComposer {
 
         self.last_sent
             .as_mut()
-            .ok_or_else(|| report!("muxr partial render lost its baseline"))?
+            .ok_or_else(|| report!("Partial render lost its baseline"))?
             .seq = seq;
 
         Ok(Some(RenderUpdate::Diff(RenderDiff::new(
@@ -248,7 +248,7 @@ impl RenderComposer {
             let frame = self
                 .last_sent
                 .as_mut()
-                .ok_or_else(|| report!("muxr cached full render is missing its baseline"))?;
+                .ok_or_else(|| report!("Cached full render is missing its baseline"))?;
 
             (
                 frame.active_pane,
@@ -266,7 +266,7 @@ impl RenderComposer {
 
             pane_snapshots
                 .get_mut(pane_id)
-                .ok_or_else(|| report!("muxr cached full render is missing a pane snapshot"))?
+                .ok_or_else(|| report!("Cached full render is missing a pane snapshot"))?
                 .apply_update(update)?;
         }
 
@@ -336,7 +336,7 @@ impl RenderComposer {
         for region in pane_layout.regions() {
             let snapshot = pane_snapshots
                 .get(&region.id)
-                .ok_or_else(|| report!("muxr full composer is missing a pane snapshot"))?;
+                .ok_or_else(|| report!("Full composer is missing a pane snapshot"))?;
 
             let visual_role = PaneVisualRole::for_pane(region.id, active_pane, attention_panes);
 
@@ -378,7 +378,7 @@ impl RenderComposer {
         self.next_seq = self
             .next_seq
             .checked_add(1)
-            .ok_or_else(|| report!("muxr composite render sequence overflowed"))?;
+            .ok_or_else(|| report!("Composite render sequence overflowed"))?;
 
         Ok(seq)
     }
@@ -490,7 +490,7 @@ impl AffectedRows {
                 .regions()
                 .iter()
                 .find(|region| region.id == *pane_id)
-                .ok_or_else(|| report!("muxr pane damage is outside the cached visible layout"))?;
+                .ok_or_else(|| report!("Pane damage is outside the cached visible layout"))?;
 
             for pane_row in changed_rows {
                 let start = region
@@ -498,11 +498,11 @@ impl AffectedRows {
                     .origin
                     .row
                     .checked_add(*pane_row)
-                    .ok_or_else(|| report!("muxr pane damage row overflowed"))?;
+                    .ok_or_else(|| report!("Pane damage row overflowed"))?;
 
                 let row = affected_rows
                     .get_mut(usize::from(start))
-                    .ok_or_else(|| report!("muxr pane damage row is outside the composite frame"))?;
+                    .ok_or_else(|| report!("Pane damage row is outside the composite frame"))?;
 
                 if *row == AffectedRow::Unaffected {
                     *row = AffectedRow::Affected;
@@ -538,13 +538,13 @@ impl AffectedRows {
 
         let end = start
             .checked_add(region.area.size.rows)
-            .ok_or_else(|| report!("muxr pane affected-row range overflowed"))?;
+            .ok_or_else(|| report!("Pane affected-row range overflowed"))?;
 
         self.iter()
             .filter(|row| *row >= start && *row < end)
             .map(|row| {
                 row.checked_sub(start)
-                    .ok_or_else(|| report!("muxr pane affected-row offset underflowed"))
+                    .ok_or_else(|| report!("Pane affected-row offset underflowed"))
             })
             .collect()
     }
@@ -582,7 +582,7 @@ fn refresh_pane_rows_with(
         let pane_snapshot = frame
             .pane_snapshots
             .get_mut(pane_id)
-            .ok_or_else(|| report!("muxr partial composer is missing a cached pane snapshot"))?;
+            .ok_or_else(|| report!("Partial composer is missing a cached pane snapshot"))?;
 
         let mut affected_pane_rows = url_links::expand_visible_url_rows(
             pane_snapshot.terminal().rows(),
@@ -612,7 +612,7 @@ fn refresh_pane_rows_with(
         let cells = frame
             .rows
             .get_mut(usize::from(row))
-            .ok_or_else(|| report!("muxr damaged row is outside the cached composite frame"))?;
+            .ok_or_else(|| report!("Damaged row is outside the cached composite frame"))?;
 
         let mut scratch = frame.scratch_rows.pop().unwrap_or_default();
         scratch.clear();
@@ -639,7 +639,7 @@ fn refresh_pane_rows_with(
         let snapshot = frame
             .pane_snapshots
             .get(&region.id)
-            .ok_or_else(|| report!("muxr partial composer is missing a cached pane snapshot"))?;
+            .ok_or_else(|| report!("Partial composer is missing a cached pane snapshot"))?;
 
         let visual_role = PaneVisualRole::for_pane(region.id, frame.active_pane, &frame.attention_panes);
 
@@ -696,7 +696,7 @@ fn composite_cursor(
 
     let snapshot = pane_snapshots
         .get(&active_pane)
-        .ok_or_else(|| report!("muxr active pane is missing its render snapshot"))?
+        .ok_or_else(|| report!("Active pane is missing its render snapshot"))?
         .terminal();
 
     if snapshot.cursor().visibility != muxr_core::RenderCursorVisibility::Visible {
@@ -709,13 +709,13 @@ fn composite_cursor(
             .origin
             .row
             .checked_add(snapshot.cursor().row)
-            .ok_or_else(|| report!("muxr composite cursor row overflowed"))?,
+            .ok_or_else(|| report!("Composite cursor row overflowed"))?,
         col: region
             .area
             .origin
             .col
             .checked_add(snapshot.cursor().col)
-            .ok_or_else(|| report!("muxr composite cursor col overflowed"))?,
+            .ok_or_else(|| report!("Composite cursor col overflowed"))?,
         shape: snapshot.cursor().shape,
         visibility: muxr_core::RenderCursorVisibility::Visible,
     })
@@ -738,7 +738,7 @@ fn render_row_spans_from_pairs<'a>(
     rows.into_iter()
         .map(|(row, cells)| {
             RenderRowSpan::new(
-                u16::try_from(row).context("muxr composite render row overflowed")?,
+                u16::try_from(row).context("Composite render row overflowed")?,
                 0,
                 cells.clone(),
             )
@@ -763,7 +763,7 @@ fn paste_snapshot_rows(
     selected_rows: Option<&[u16]>,
 ) -> rootcause::Result<()> {
     if snapshot.size().cols() != region.area.size.cols || snapshot.size().rows() != region.area.size.rows {
-        return Err(report!("muxr pane snapshot size does not match region")
+        return Err(report!("Pane snapshot size does not match region")
             .attach(format!("pane_id={}", region.id))
             .attach(format!("snapshot_cols={}", snapshot.size().cols()))
             .attach(format!("snapshot_rows={}", snapshot.size().rows()))
@@ -786,7 +786,7 @@ fn paste_snapshot_rows(
             let span = snapshot
                 .rows()
                 .get(span_index)
-                .ok_or_else(|| report!("muxr selected pane row is outside its cached snapshot"))?;
+                .ok_or_else(|| report!("Selected pane row is outside its cached snapshot"))?;
 
             paste_snapshot_row(rows, region, span, span_index, visual_style, &mut url_links)?;
         }
@@ -818,27 +818,27 @@ fn paste_snapshot_row(
         .origin
         .row
         .checked_add(span.row())
-        .ok_or_else(|| report!("muxr pane row offset overflowed"))?;
+        .ok_or_else(|| report!("Pane row offset overflowed"))?;
 
     let col = region
         .area
         .origin
         .col
         .checked_add(span.col())
-        .ok_or_else(|| report!("muxr pane col offset overflowed"))?;
+        .ok_or_else(|| report!("Pane col offset overflowed"))?;
 
     let target_row = rows
         .get_mut(usize::from(row))
-        .ok_or_else(|| report!("muxr pane row outside composite frame"))?;
+        .ok_or_else(|| report!("Pane row outside composite frame"))?;
 
     let col = usize::from(col);
 
     let end_col = col
         .checked_add(span.cells().len())
-        .ok_or_else(|| report!("muxr pane span end overflowed"))?;
+        .ok_or_else(|| report!("Pane span end overflowed"))?;
 
     if end_col > target_row.len() {
-        return Err(report!("muxr pane span outside composite frame").attach(format!("pane_id={}", region.id)));
+        return Err(report!("Pane span outside composite frame").attach(format!("pane_id={}", region.id)));
     }
 
     for (cell_index, (target, cell)) in target_row.iter_mut().skip(col).zip(span.cells().iter()).enumerate() {
@@ -852,7 +852,7 @@ fn paste_snapshot_row(
         {
             let link = url_links
                 .next()
-                .ok_or_else(|| report!("muxr pane url link disappeared while pasting snapshot"))?;
+                .ok_or_else(|| report!("Pane URL link disappeared while pasting snapshot"))?;
 
             cell = cell.with_hyperlink(link.into_hyperlink());
         }
@@ -957,7 +957,7 @@ mod tests {
         }
 
         let Some(RenderUpdate::Diff(diff)) = update else {
-            return Err(report!("expected muxr region-change diff"));
+            return Err(report!("Expected muxr region-change diff"));
         };
 
         assert_that!(diff.base_seq(), eq(1));
@@ -1083,7 +1083,7 @@ mod tests {
             },
         )?;
 
-        let row = rows.first().ok_or_else(|| report!("expected muxr composite row"))?;
+        let row = rows.first().ok_or_else(|| report!("Expected muxr composite row"))?;
         let linked_cells = row.iter().filter(|cell| cell.hyperlink().is_some()).collect::<Vec<_>>();
         let linked_text = linked_cells.iter().map(|cell| cell.text()).collect::<String>();
         assert_that!(linked_text, eq("https://example.com"));
@@ -1168,6 +1168,6 @@ mod tests {
 
         rows.into_iter()
             .next()
-            .ok_or_else(|| report!("expected muxr composite row"))
+            .ok_or_else(|| report!("Expected muxr composite row"))
     }
 }

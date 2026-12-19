@@ -52,7 +52,7 @@ pub fn log_into_vault_if_required() -> rootcause::Result<()> {
         .trim();
 
     if !stderr.contains("permission denied") {
-        Err(report!("error checking vault token")).attach_with(|| format!("stderr={stderr:?}"))?;
+        Err(report!("Error checking vault token")).attach_with(|| format!("stderr={stderr:?}"))?;
     }
 
     let login = Command::new("vault")
@@ -65,7 +65,7 @@ pub fn log_into_vault_if_required() -> rootcause::Result<()> {
             .attach_with(|| format!("cmd=\"vault login\" stderr={:?}", login.stderr))?
             .trim();
 
-        Err(report!("error logging into vault")).attach_with(|| format!("stderr={stderr:?}"))?;
+        Err(report!("Error logging into vault")).attach_with(|| format!("stderr={stderr:?}"))?;
     }
 
     Ok(())

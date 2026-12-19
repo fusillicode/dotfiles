@@ -39,13 +39,13 @@ fn minify_css(css_code: &str) -> rootcause::Result<String> {
             ..Default::default()
         },
     )
-    .map_err(|error| report!("error parsing CSS").attach(error.to_string()))?;
+    .map_err(|error| report!("Error parsing CSS").attach(error.to_string()))?;
 
     Ok(sheet
         .to_css(PrinterOptions {
             minify: true,
             ..Default::default()
         })
-        .map_err(|error| report!("error printing CSS").attach(error.to_string()))?
+        .map_err(|error| report!("Error printing CSS").attach(error.to_string()))?
         .code)
 }

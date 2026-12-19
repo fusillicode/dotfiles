@@ -35,7 +35,7 @@ fn main() -> rootcause::Result<()> {
     let Some((cooldown_secs, args)) = args.split_first() else {
         writeln!(stderr, "{}", include_str!("../help.txt"))?;
 
-        return Err(report!("missing cooldown arg")).attach_with(|| format!("args={args:#?}"));
+        return Err(report!("Missing cooldown arg")).attach_with(|| format!("args={args:#?}"));
     };
 
     let cooldown = Duration::from_secs(
@@ -48,7 +48,7 @@ fn main() -> rootcause::Result<()> {
     let Some((exit_cond, args)) = args.split_first() else {
         writeln!(stderr, "{}", include_str!("../help.txt"))?;
 
-        return Err(report!("missing exit condition arg")).attach_with(|| format!("args={args:#?}"));
+        return Err(report!("Missing exit condition arg")).attach_with(|| format!("args={args:#?}"));
     };
 
     let exit_cond = ExitCond::from_str(exit_cond)
@@ -58,7 +58,7 @@ fn main() -> rootcause::Result<()> {
     let Some((program, program_args)) = args.split_first() else {
         writeln!(stderr, "{}", include_str!("../help.txt"))?;
 
-        return Err(report!("missing command arg")).attach_with(|| format!("args={args:#?}"));
+        return Err(report!("Missing command arg")).attach_with(|| format!("args={args:#?}"));
     };
 
     let mut tries = vec![];
@@ -133,7 +133,7 @@ impl FromStr for ExitCond {
         Ok(match s {
             "ok" => Self::Ok,
             "ko" => Self::Ko,
-            unexpected => Err(report!("unexpected exit condition")).attach_with(|| format!("value={unexpected}"))?,
+            unexpected => Err(report!("Unexpected exit condition")).attach_with(|| format!("value={unexpected}"))?,
         })
     }
 }

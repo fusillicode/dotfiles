@@ -134,7 +134,7 @@ mod tests {
 
         delivery_sender
             .send(Ok(delivered_at))
-            .map_err(|_| report!("heartbeat delivery receiver unexpectedly dropped"))?;
+            .map_err(|_| report!("Heartbeat delivery receiver unexpectedly dropped"))?;
 
         assert_that!(heartbeat.sync_delivery(), eq(ClientSessionFlow::Continue));
         assert_that!(heartbeat.response_started_at(), eq(Some(delivered_at)));

@@ -323,7 +323,7 @@ fn test_rsl_when_rustfmt_fails_keeps_edits_for_the_whole_batch() {
         .unwrap();
 
     assert!(!output.status.success(), "{output:?}");
-    assert!(String::from_utf8_lossy(&output.stderr).contains("rustfmt failed"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Failed to format code with rustfmt"));
     assert_eq!(
         fs::read_to_string(first).unwrap(),
         "use std::path::PathBuf;\nfn run(_: PathBuf) {}\n"
@@ -572,7 +572,7 @@ fn test_rsl_when_an_unrelated_module_is_unreadable_only_fails_on_lookup(
 
     assert!(without_lookup.status.success(), "{without_lookup:?}");
     assert!(!with_lookup.status.success(), "{with_lookup:?}");
-    assert!(String::from_utf8_lossy(&with_lookup.stderr).contains("could not discover Rust modules"));
+    assert!(String::from_utf8_lossy(&with_lookup.stderr).contains("Could not discover Rust modules"));
     assert_eq!(fs::read_to_string(lib).unwrap(), source);
 }
 

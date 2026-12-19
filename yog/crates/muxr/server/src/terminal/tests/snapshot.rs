@@ -169,7 +169,7 @@ fn test_terminal_state_snapshot_when_output_processed_contains_screen() -> rootc
     let snapshot = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
 
     let Some(row) = snapshot.rows().first() else {
-        return Err(report!("expected first render row"));
+        return Err(report!("Expected first render row"));
     };
 
     let rendered = row.cells().iter().take(2).map(RenderCell::text).collect::<String>();
@@ -186,17 +186,17 @@ fn test_terminal_state_snapshot_when_osc8_span_is_rendered_shares_uri_allocation
     let snapshot = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
 
     let Some(row) = snapshot.rows().first() else {
-        return Err(report!("expected first render row"));
+        return Err(report!("Expected first render row"));
     };
 
     let mut hyperlinks = row.cells().iter().filter_map(RenderCell::hyperlink);
 
     let Some(first) = hyperlinks.next() else {
-        return Err(report!("expected first rendered hyperlink"));
+        return Err(report!("Expected first rendered hyperlink"));
     };
 
     let Some(second) = hyperlinks.next() else {
-        return Err(report!("expected second rendered hyperlink"));
+        return Err(report!("Expected second rendered hyperlink"));
     };
 
     test_that::assert_that!(std::ptr::eq(first.uri(), second.uri()), eq(true));
@@ -243,27 +243,27 @@ fn test_terminal_state_snapshot_when_zwj_emoji_uses_alacritty_cell_width_keeps_f
     let snapshot = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
 
     let Some(row) = snapshot.rows().first() else {
-        return Err(report!("expected first render row"));
+        return Err(report!("Expected first render row"));
     };
 
     let Some(first_emoji) = row.cells().first() else {
-        return Err(report!("expected first emoji cell"));
+        return Err(report!("Expected first emoji cell"));
     };
 
     let Some(first_continuation) = row.cells().get(1) else {
-        return Err(report!("expected first emoji continuation cell"));
+        return Err(report!("Expected first emoji continuation cell"));
     };
 
     let Some(second_emoji) = row.cells().get(2) else {
-        return Err(report!("expected second emoji cell"));
+        return Err(report!("Expected second emoji cell"));
     };
 
     let Some(second_continuation) = row.cells().get(3) else {
-        return Err(report!("expected second emoji continuation cell"));
+        return Err(report!("Expected second emoji continuation cell"));
     };
 
     let Some(following) = row.cells().get(4) else {
-        return Err(report!("expected following text cell"));
+        return Err(report!("Expected following text cell"));
     };
 
     test_that::assert_that!(first_emoji.text(), eq("🥨‍"));
@@ -286,15 +286,15 @@ fn test_terminal_state_snapshot_when_variation_selector_uses_alacritty_cell_widt
     let snapshot = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
 
     let Some(row) = snapshot.rows().first() else {
-        return Err(report!("expected first render row"));
+        return Err(report!("Expected first render row"));
     };
 
     let Some(emoji) = row.cells().first() else {
-        return Err(report!("expected variation-selector emoji cell"));
+        return Err(report!("Expected variation-selector emoji cell"));
     };
 
     let Some(following) = row.cells().get(1) else {
-        return Err(report!("expected following text cell"));
+        return Err(report!("Expected following text cell"));
     };
 
     test_that::assert_that!(emoji.text(), eq("❤️"));

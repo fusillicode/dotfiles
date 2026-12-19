@@ -1020,7 +1020,7 @@ fn cached_row_cells(
         let absolute_col = region
             .col()
             .checked_add(local_col)
-            .ok_or_else(|| report!("muxr pane region column range overflowed"))?;
+            .ok_or_else(|| report!("Pane region column range overflowed"))?;
 
         let cell = frame_buffer.cell(row, absolute_col).map_or_else(
             || CachedSelectionCell {
@@ -1338,7 +1338,7 @@ mod tests {
 
         let next_click_at = now
             .checked_add(Duration::from_millis(elapsed_ms))
-            .ok_or_else(|| report!("muxr click tracker test instant overflowed"))?;
+            .ok_or_else(|| report!("Click tracker test instant overflowed"))?;
 
         assert_that!(
             clicks.record_selection_start(ClientMousePosition { row, col }, &regions, &frame_buffer, next_click_at),
@@ -1372,7 +1372,7 @@ mod tests {
 
         let range = selection
             .range()
-            .ok_or_else(|| report!("expected muxr selection range"))?;
+            .ok_or_else(|| report!("Expected muxr selection range"))?;
 
         assert_that!(
             range.bounds_positions(),
@@ -1430,7 +1430,7 @@ mod tests {
 
         let range = selection
             .range()
-            .ok_or_else(|| report!("expected muxr wide-cell drag selection range"))?;
+            .ok_or_else(|| report!("Expected muxr wide-cell drag selection range"))?;
 
         assert_that!(
             range.bounds_positions(),
@@ -1482,7 +1482,7 @@ mod tests {
 
         let range = selection
             .range()
-            .ok_or_else(|| report!("expected muxr wide-cell selection range"))?;
+            .ok_or_else(|| report!("Expected muxr wide-cell selection range"))?;
 
         assert_that!(
             range.bounds_positions(),
@@ -1523,7 +1523,7 @@ mod tests {
 
         let range = selection
             .range()
-            .ok_or_else(|| report!("expected muxr scrolled selection range"))?;
+            .ok_or_else(|| report!("Expected muxr scrolled selection range"))?;
 
         assert_that!(
             range.bounds_positions(),

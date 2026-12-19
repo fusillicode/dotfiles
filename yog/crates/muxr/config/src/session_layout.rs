@@ -16,7 +16,7 @@ impl ExternalSessionLayout {
     /// Returns an error when tabs or panes are empty, or command arguments lack a command.
     pub fn validate(&self) -> rootcause::Result<()> {
         if self.tabs.is_empty() {
-            return Err(report!("muxr external layout has no tabs"));
+            return Err(report!("External layout has no tabs"));
         }
 
         for (tab_index, tab) in self.tabs.iter().enumerate() {
@@ -69,7 +69,7 @@ impl ExternalLayoutTab {
 
     fn from_raw(raw: RawExternalLayoutTab, tab_index: usize) -> rootcause::Result<Self> {
         let cwd = LayoutCwd::try_new(raw.cwd)
-            .map_err(|_| report!("muxr external layout tab cwd is empty").attach(format!("tab_index={tab_index}")))?;
+            .map_err(|_| report!("External layout tab cwd is empty").attach(format!("tab_index={tab_index}")))?;
 
         let panes = raw
             .panes
@@ -83,7 +83,7 @@ impl ExternalLayoutTab {
 
     fn validate(&self, tab_index: usize) -> rootcause::Result<()> {
         if self.panes.is_empty() {
-            return Err(report!("muxr external layout tab has no panes").attach(format!("tab_index={tab_index}")));
+            return Err(report!("External layout tab has no panes").attach(format!("tab_index={tab_index}")));
         }
 
         for (pane_index, pane) in self.panes.iter().enumerate() {
@@ -117,7 +117,7 @@ impl ExternalLayoutPane {
             .cmd
             .map(|command| {
                 LayoutCommand::try_new(command).map_err(|_| {
-                    report!("muxr external layout pane cmd is empty")
+                    report!("External layout pane cmd is empty")
                         .attach(format!("tab_index={tab_index}"))
                         .attach(format!("pane_index={pane_index}"))
                 })
@@ -129,7 +129,7 @@ impl ExternalLayoutPane {
 
     fn validate(&self, tab_index: usize, pane_index: usize) -> rootcause::Result<()> {
         if self.cmd.is_none() && !self.args.is_empty() {
-            return Err(report!("muxr external layout pane command args require cmd")
+            return Err(report!("External layout pane command args require cmd")
                 .attach(format!("tab_index={tab_index}"))
                 .attach(format!("pane_index={pane_index}")));
         }
@@ -197,8 +197,8 @@ mod tests {
             serde_json::from_str(r#"{"tabs":[{"cwd":" /tmp ","panes":[{"cmd":" shell "}]}]}"#)?;
 
         layout.validate()?;
-        let tab = layout.tabs().first().ok_or_else(|| report!("missing fixture tab"))?;
-        let pane = tab.panes().first().ok_or_else(|| report!("missing fixture pane"))?;
+        let tab = layout.tabs().first().ok_or_else(|| report!("Missing fixture tab"))?;
+        let pane = tab.panes().first().ok_or_else(|| report!("Missing fixture pane"))?;
         assert_that!(tab.cwd(), eq(" /tmp "));
         assert_that!(pane.cmd(), eq(Some(" shell ")));
 
@@ -226,7 +226,7 @@ mod tests {
         let demo_process = tabs[1]
             .panes()
             .first()
-            .ok_or_else(|| report!("expected demo process command pane"))?;
+            .ok_or_else(|| report!("Expected demo process command pane"))?;
 
         assert_that!(demo_process.cmd(), eq(Some("demo")));
         assert_that!(demo_process.args(), eq(["process", "start"]));
@@ -242,7 +242,7 @@ mod tests {
     #[case::args_without_cmd(r#"{"tabs":[{"cwd":"/tmp","panes":[{"args":["server","start"]}]}]}"#)]
     fn test_external_session_layout_validate_when_required_fields_are_empty_returns_error(#[case] raw: &str) {
         let result = serde_json::from_str::<ExternalSessionLayout>(raw)
-            .map_err(|error| report!("failed to deserialize muxr external layout").attach(error))
+            .map_err(|error| report!("Failed to deserialize muxr external layout").attach(error))
             .and_then(|layout| layout.validate());
 
         assert_that!(result, err(anything()));

@@ -129,14 +129,14 @@ mod tests {
     #[test]
     fn test_installer_run_when_installation_fails_skips_health_check() {
         let installer = TestInstaller {
-            install: || Err(rootcause::report!("build failed")),
+            install: || Err(rootcause::report!("Build failed")),
             health_check: || panic!("health check must not run after failed installation"),
         };
 
         let result = installer.run(&mut Vec::new(), &mut Vec::new());
 
         let error = result.unwrap_err();
-        assert!(error.to_string().contains("build failed"));
+        assert!(error.to_string().contains("Build failed"));
     }
 
     #[rstest::rstest]
@@ -174,7 +174,7 @@ mod tests {
             },
             health_check: || match health_status {
                 "passed" => Some(Ok("version".to_owned())),
-                "failed" => Some(Err(rootcause::report!("health check failed"))),
+                "failed" => Some(Err(rootcause::report!("Health check failed"))),
                 _ => None,
             },
         };
@@ -201,7 +201,7 @@ mod tests {
 
         if health_status == "failed" {
             let error = result.unwrap_err();
-            assert!(error.to_string().contains("health check failed"));
+            assert!(error.to_string().contains("Health check failed"));
         } else {
             result.unwrap();
         }
@@ -210,9 +210,9 @@ mod tests {
     #[rstest::rstest]
     #[case::mismatch(
         "0000000000000000000000000000000000000000000000000000000000000000",
-        "error checksum mismatch"
+        "Error checksum mismatch"
     )]
-    #[case::missing_entry("abc  another-tool", "error checksum entry not found")]
+    #[case::missing_entry("abc  another-tool", "Error checksum entry not found")]
     fn test_installer_run_when_checksum_fails_rejects_artifact_and_skips_health_check(
         #[case] checksum: &'static str,
         #[case] expected_error: &str,

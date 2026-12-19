@@ -23,7 +23,7 @@ pub(super) fn build_deletion_plan(
 
     let [path] = paths.as_slice() else {
         return Err(
-            rootcause::report!("selected Claude session was not found uniquely in the session store")
+            rootcause::report!("Selected Claude session was not found uniquely in the session store")
                 .attach(format!("session_id={}", key.id()))
                 .attach(format!("matches={}", paths.len())),
         );
@@ -44,13 +44,13 @@ fn plan_for_selected_path(root: &Path, key: &SessionKey, selected_path: &Path) -
         .attach_with(|| format!("path={}", selected_path.display()))?;
 
     if !selected_path.starts_with(&root) {
-        return Err(report!("selected Claude session path is outside the session store")
+        return Err(report!("Selected Claude session path is outside the session store")
             .attach(format!("path={}", selected_path.display()))
             .attach(format!("root={}", root.display())));
     }
 
     if !selected_path.is_file() || selected_path.extension().is_none_or(|extension| extension != "jsonl") {
-        return Err(report!("selected Claude session path is not a JSONL file")
+        return Err(report!("Selected Claude session path is not a JSONL file")
             .attach(format!("path={}", selected_path.display()))
             .attach(format!("session_id={}", key.id())));
     }
@@ -64,7 +64,7 @@ fn plan_for_selected_path(root: &Path, key: &SessionKey, selected_path: &Path) -
         .attach_with(|| format!("path={}", selected_path.display()))?;
 
     if session.id != key.id() {
-        return Err(report!("selected Claude session path does not match the session id")
+        return Err(report!("Selected Claude session path does not match the session id")
             .attach(format!("path={}", selected_path.display()))
             .attach(format!("session_id={}", key.id()))
             .attach(format!("metadata_id={}", session.id)));
@@ -123,7 +123,7 @@ mod tests {
         assert_that!(
             result,
             err(displays_as(contains_substring(
-                "selected Claude session path does not match the session id"
+                "Selected Claude session path does not match the session id"
             )))
         );
     }

@@ -280,7 +280,7 @@ impl Display for Op {
 
 fn launch_session(session: &RenderableSession) -> rootcause::Result<()> {
     if !session.can_resume() {
-        return Err(report!("cannot resume session because its workspace is missing")
+        return Err(report!("Cannot resume session because its workspace is missing")
             .attach(format!("workspace={}", session.session.workspace.display()))
             .attach(format!("session_id={}", session.session.id)));
     }
@@ -300,7 +300,7 @@ fn launch_session(session: &RenderableSession) -> rootcause::Result<()> {
     {
         let error = cmd.exec();
 
-        Err(report!("failed to exec agent CLI")
+        Err(report!("Failed to exec agent CLI")
             .attach(format!("error={error}"))
             .attach(format!("agent={}", session.agent.name()))
             .attach(format!("workspace={}", session.workspace.display()))
@@ -317,7 +317,7 @@ fn launch_session(session: &RenderableSession) -> rootcause::Result<()> {
             .attach_with(|| format!("session_id={}", session.id))?;
 
         if !status.success() {
-            return Err(report!("agent CLI exited with non-zero status")
+            return Err(report!("Agent CLI exited with non-zero status")
                 .attach_with(|| format!("agent={}", session.agent.name()))
                 .attach_with(|| format!("workspace={}", session.workspace.display()))
                 .attach_with(|| format!("session_id={}", session.id))

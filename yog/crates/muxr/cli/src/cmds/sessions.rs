@@ -103,7 +103,7 @@ where
     if failures.is_empty() {
         Ok(())
     } else {
-        Err(report!("failed to delete selected muxr sessions").attach(failures.join("\n")))
+        Err(report!("Failed to delete selected muxr sessions").attach(failures.join("\n")))
     }
 }
 
@@ -166,7 +166,7 @@ mod tests {
                 attempted.push(session.to_string());
 
                 if session.as_ref() == "bad" {
-                    Err(report!("delete failed"))
+                    Err(report!("Delete failed"))
                 } else {
                     Ok(muxr_client::SessionDeleteOutcome::StoppedRemoved)
                 }
@@ -188,7 +188,7 @@ mod tests {
             ))
         );
         assert_that!(stderr, contains_substring("to delete session bad:"));
-        assert_that!(stderr, contains_substring("delete failed"));
+        assert_that!(stderr, contains_substring("Delete failed"));
 
         Ok(())
     }
@@ -200,7 +200,7 @@ mod tests {
         let error = execute_session_action(SessionAction::Attach, &sessions, &mut Vec::new(), &mut Vec::new())
             .expect_err("expected attach multi-selection error");
 
-        assert_that!(error.to_string(), contains_substring("expected exactly one selection"));
+        assert_that!(error.to_string(), contains_substring("Expected exactly one selection"));
 
         Ok(())
     }
@@ -233,14 +233,14 @@ mod tests {
 
     #[test]
     fn test_delete_session_failure_message_colors_failure_prefix() -> rootcause::Result<()> {
-        let error = report!("delete failed");
+        let error = report!("Delete failed");
         let message = delete_session_failure_message(&listed_session("work")?, &error);
 
         assert_that!(
             message,
             starts_with(format!("{} to delete session work:", "Failed".red().bold()))
         );
-        assert_that!(message, contains_substring("delete failed"));
+        assert_that!(message, contains_substring("Delete failed"));
 
         Ok(())
     }

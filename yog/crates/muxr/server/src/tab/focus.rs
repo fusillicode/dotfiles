@@ -60,7 +60,7 @@ impl SessionLayout {
         let previous_tab = self
             .entries
             .get(previous_index)
-            .ok_or_else(|| report!("muxr previous tab is missing from server layout"))?
+            .ok_or_else(|| report!("Previous tab is missing from server layout"))?
             .id;
 
         if self.active_tab == previous_tab {
@@ -84,7 +84,7 @@ impl SessionLayout {
         let next_tab = self
             .entries
             .get(next_index)
-            .ok_or_else(|| report!("muxr next tab is missing from server layout"))?
+            .ok_or_else(|| report!("Next tab is missing from server layout"))?
             .id;
 
         if self.active_tab == next_tab {

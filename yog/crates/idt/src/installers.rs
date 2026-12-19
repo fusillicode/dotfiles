@@ -73,7 +73,7 @@ pub fn install_macos_app(app: &Path, bin_dir: &Path, bin_name: &str) -> rootcaus
     ytil_sys::file::chmod_x(&binary)?;
 
     let Some(app_filename) = app.file_name().and_then(|n| n.to_str()) else {
-        bail!("app path has no valid UTF-8 file name: {}", app.display());
+        bail!("App path has no valid UTF-8 file name: {}", app.display());
     };
 
     let applications_app = PathBuf::from(format!("/Applications/{app_filename}"));
@@ -101,7 +101,7 @@ pub fn install_macos_app(app: &Path, bin_dir: &Path, bin_name: &str) -> rootcaus
         .status()
         .context("failed to spawn cp for .app bundle")?
         .exit_ok()
-        .context("cp .app bundle to /Applications failed")
+        .context("Failed to copy the .app bundle to /Applications with cp")
         .attach_with(|| format!("app={}", app.display()))?;
 
     if applications_app_old.exists() {

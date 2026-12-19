@@ -44,7 +44,7 @@ impl SplitRatio {
     /// Returns an error when `value` is outside the range supported by muxr pane layout.
     pub fn new(value: u16) -> rootcause::Result<Self> {
         Self::try_new(value).map_err(|_| {
-            rootcause::report!("muxr split ratio is outside supported bounds")
+            rootcause::report!("Split ratio is outside supported bounds")
                 .attach(format!("min={SPLIT_RATIO_MIN_PER_MILLE}"))
                 .attach(format!("max={SPLIT_RATIO_MAX_PER_MILLE}"))
                 .attach(format!("actual={value}"))
@@ -72,7 +72,7 @@ impl SplitResizeStep {
     /// Returns an error when `value` is zero or larger than the supported split-ratio range.
     pub fn new(value: u16) -> rootcause::Result<Self> {
         Self::try_new(value).map_err(|_| {
-            rootcause::report!("muxr split resize step is outside supported bounds")
+            rootcause::report!("Split resize step is outside supported bounds")
                 .attach(format!("min={SPLIT_RESIZE_STEP_MIN}"))
                 .attach(format!("max={SPLIT_RESIZE_STEP_MAX}"))
                 .attach(format!("actual={value}"))

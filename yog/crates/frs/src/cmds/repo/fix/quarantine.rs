@@ -39,7 +39,7 @@ fn clean_repo(repo: &Path, repos: &[PathBuf], jobs: WorkerCount) -> RepoCleanup 
         Ok(entries) => vec![(repo.to_path_buf(), entries)],
         Err(error) => {
             failures.push(
-                report!("quarantine traversal failed").attach(format!("directory={} error={error}", repo.display())),
+                report!("Quarantine traversal failed").attach(format!("directory={} error={error}", repo.display())),
             );
 
             Vec::new()
@@ -59,7 +59,7 @@ fn clean_repo(repo: &Path, repos: &[PathBuf], jobs: WorkerCount) -> RepoCleanup 
             Ok(entry) => entry,
             Err(error) => {
                 failures.push(
-                    report!("quarantine traversal failed")
+                    report!("Quarantine traversal failed")
                         .attach(format!("directory={} error={error}", directory.display())),
                 );
 
@@ -73,7 +73,7 @@ fn clean_repo(repo: &Path, repos: &[PathBuf], jobs: WorkerCount) -> RepoCleanup 
             Ok(file_type) => file_type,
             Err(error) => {
                 failures
-                    .push(report!("could not inspect path").attach(format!("path={} error={error}", path.display())));
+                    .push(report!("Could not inspect path").attach(format!("path={} error={error}", path.display())));
 
                 continue;
             }
@@ -88,7 +88,7 @@ fn clean_repo(repo: &Path, repos: &[PathBuf], jobs: WorkerCount) -> RepoCleanup 
                 Ok(entries) => Some(entries),
                 Err(error) => {
                     failures.push(
-                        report!("quarantine traversal failed")
+                        report!("Quarantine traversal failed")
                             .attach(format!("directory={} error={error}", path.display())),
                     );
 
@@ -127,11 +127,11 @@ fn clean_repo(repo: &Path, repos: &[PathBuf], jobs: WorkerCount) -> RepoCleanup 
 
 fn clean_path(path: &Path) -> rootcause::Result<()> {
     let output = Command::new("xattr").arg(path).output().map_err(|error| {
-        report!("could not inspect quarantine metadata").attach(format!("path={} error={error}", path.display()))
+        report!("Could not inspect quarantine metadata").attach(format!("path={} error={error}", path.display()))
     })?;
 
     if !output.status.success() {
-        return Err(report!("could not inspect quarantine metadata").attach(format!("path={}", path.display())));
+        return Err(report!("Could not inspect quarantine metadata").attach(format!("path={}", path.display())));
     }
 
     let quarantine = String::from_utf8_lossy(&output.stdout)
@@ -147,20 +147,20 @@ fn clean_path(path: &Path) -> rootcause::Result<()> {
         .arg(path)
         .status()
         .map_err(|error| {
-            report!("could not remove quarantine metadata").attach(format!("path={} error={error}", path.display()))
+            report!("Could not remove quarantine metadata").attach(format!("path={} error={error}", path.display()))
         })?;
 
     if status.success() {
         return Ok(());
     }
 
-    Err(report!("could not remove quarantine metadata").attach(format!("path={}", path.display())))
+    Err(report!("Could not remove quarantine metadata").attach(format!("path={}", path.display())))
 }
 
 fn collect_cleanup(cleanup: JoinHandle<rootcause::Result<()>>) -> Option<Report> {
     match cleanup.join() {
         Ok(Ok(())) => None,
         Ok(Err(failure)) => Some(failure),
-        Err(_) => Some(report!("quarantine cleanup worker panicked")),
+        Err(_) => Some(report!("Quarantine cleanup worker panicked")),
     }
 }

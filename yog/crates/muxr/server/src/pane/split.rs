@@ -63,31 +63,31 @@ impl PaneSplitRatio {
 
     pub fn split_lengths(self, total: u16) -> rootcause::Result<(u16, u16)> {
         if total < 2 {
-            return Err(report!("muxr terminal is too small for pane split").attach(format!("cells={total}")));
+            return Err(report!("Terminal is too small for pane split").attach(format!("cells={total}")));
         }
 
         let max_first = total
             .checked_sub(1)
-            .ok_or_else(|| report!("muxr pane split max length underflowed"))?;
+            .ok_or_else(|| report!("Pane split max length underflowed"))?;
 
         let scaled = u32::from(total)
             .checked_mul(u32::from(self.into_inner()))
-            .ok_or_else(|| report!("muxr pane split ratio multiplication overflowed"))?;
+            .ok_or_else(|| report!("Pane split ratio multiplication overflowed"))?;
 
         let rounded = scaled
             .checked_add(u32::from(SPLIT_RATIO_HALF_SCALE))
-            .ok_or_else(|| report!("muxr pane split ratio rounding overflowed"))?;
+            .ok_or_else(|| report!("Pane split ratio rounding overflowed"))?;
 
         let first = rounded
             .checked_div(u32::from(SPLIT_RATIO_SCALE))
-            .ok_or_else(|| report!("muxr pane split ratio divisor was zero"))?
+            .ok_or_else(|| report!("Pane split ratio divisor was zero"))?
             .clamp(1, u32::from(max_first));
 
-        let first = u16::try_from(first).context("muxr pane split ratio result overflowed")?;
+        let first = u16::try_from(first).context("Pane split ratio result overflowed")?;
 
         let second = total
             .checked_sub(first)
-            .ok_or_else(|| report!("muxr pane split ratio produced an invalid second length"))?;
+            .ok_or_else(|| report!("Pane split ratio produced an invalid second length"))?;
 
         Ok((first, second))
     }
@@ -159,7 +159,7 @@ impl Tab {
             .split_pane(layout_config, self.active_pane, new_pane, split_axis)?
             == PaneSplit::Missing
         {
-            return Err(report!("muxr active pane is missing from server layout")
+            return Err(report!("Active pane is missing from server layout")
                 .attach(format!("active_pane={}", self.active_pane)));
         }
 

@@ -65,18 +65,18 @@ impl<'source> SourceEditor<'source> {
 
     pub(super) fn remove(&mut self, range: Range<usize>) -> rootcause::Result<()> {
         if self.source.get(range.clone()).is_none() {
-            return Err(report!("invalid source edit range"));
+            return Err(report!("Invalid source edit range"));
         }
 
         let prefix = self
             .source
             .get(..range.start)
-            .ok_or_else(|| report!("invalid source edit range"))?;
+            .ok_or_else(|| report!("Invalid source edit range"))?;
 
         let suffix = self
             .source
             .get(range.end..)
-            .ok_or_else(|| report!("invalid source edit range"))?;
+            .ok_or_else(|| report!("Invalid source edit range"))?;
 
         let line_start = prefix.rfind('\n').map_or(0, |offset| offset.saturating_add(1));
         let trailing = suffix.split(['\r', '\n']).next().unwrap_or_default();
@@ -94,7 +94,7 @@ impl<'source> SourceEditor<'source> {
 
     pub(super) fn replace(&mut self, range: Range<usize>, replacement: String) -> rootcause::Result<()> {
         if self.source.get(range.clone()).is_none() {
-            return Err(report!("invalid source edit range"));
+            return Err(report!("Invalid source edit range"));
         }
 
         if let Some(edit) = self
@@ -113,7 +113,7 @@ impl<'source> SourceEditor<'source> {
 
             overlaps && !contained
         }) {
-            return Err(report!("overlapping source edits"));
+            return Err(report!("Overlapping source edits"));
         }
 
         self.edits
@@ -139,7 +139,7 @@ impl<'source> SourceEditor<'source> {
             let unchanged = self
                 .source
                 .get(cursor..edit.range.start)
-                .ok_or_else(|| report!("invalid source edit boundary"))?;
+                .ok_or_else(|| report!("Invalid source edit boundary"))?;
 
             result.push_str(unchanged);
             result.push_str(&edit.replacement);
@@ -149,7 +149,7 @@ impl<'source> SourceEditor<'source> {
         let remaining = self
             .source
             .get(cursor..range.end)
-            .ok_or_else(|| report!("invalid source edit boundary"))?;
+            .ok_or_else(|| report!("Invalid source edit boundary"))?;
 
         result.push_str(remaining);
 
@@ -411,7 +411,7 @@ mod tests {
         let end = start.saturating_sub(1);
 
         let error = editor.remove(start..end).unwrap_err();
-        assert!(error.to_string().contains("invalid source edit range"));
+        assert!(error.to_string().contains("Invalid source edit range"));
         assert_eq!(editor.finish().unwrap(), source);
     }
 }

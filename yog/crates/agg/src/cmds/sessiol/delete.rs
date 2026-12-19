@@ -60,7 +60,7 @@ pub(super) fn delete_selected_sessions(
     if failures.is_empty() {
         Ok(())
     } else {
-        Err(report!("session deletion failed").attach(failures.join("\n")))
+        Err(report!("Session deletion failed").attach(failures.join("\n")))
     }
 }
 
@@ -104,7 +104,7 @@ mod tests {
         let error = delete_selected_sessions(&[session], directory.path(), &mut Vec::new())
             .expect_err("empty ID must be rejected");
 
-        assert_eq!(error.format_current_context().to_string(), "invalid session id");
+        assert_eq!(error.format_current_context().to_string(), "Invalid session id");
         assert_eq!(
             std::fs::read_to_string(session_path).expect("session must remain readable"),
             "session content"

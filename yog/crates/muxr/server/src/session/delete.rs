@@ -125,7 +125,7 @@ mod tests {
             paths
                 .socket
                 .parent()
-                .ok_or_else(|| rootcause::report!("expected socket parent"))?,
+                .ok_or_else(|| rootcause::report!("Expected socket parent"))?,
         )
         .context("failed to create test socket root")?;
 

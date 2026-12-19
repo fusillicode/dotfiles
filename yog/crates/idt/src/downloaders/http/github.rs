@@ -44,6 +44,6 @@ pub fn get_latest_release_tag(repo: &str) -> rootcause::Result<String> {
     body.get("tag_name")
         .and_then(Value::as_str)
         .map(String::from)
-        .ok_or_else(|| rootcause::report!("missing tag_name in release response"))
+        .ok_or_else(|| rootcause::report!("Missing tag_name in release response"))
         .attach_with(|| format!("repo={repo:?}"))
 }

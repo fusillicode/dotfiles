@@ -83,7 +83,7 @@ impl FrameBuffer {
             }
 
             let Some(cells) = self.rows.get(usize::from(*row)) else {
-                return Err(report!("muxr frame buffer row is missing").attach(format!("row={row}")));
+                return Err(report!("Frame buffer row is missing").attach(format!("row={row}")));
             };
 
             rows.push(RenderRowSpan::new(*row, 0, cells.as_ref().to_vec())?);
@@ -192,7 +192,7 @@ impl TerminalUpdateEncoder {
 
     fn encode_update(&mut self, output: &mut impl Write, render: TerminalRender<'_>) -> rootcause::Result<()> {
         if render.frame_buffer.cursor.as_ref() != Some(&render.changes.cursor) {
-            return Err(report!("muxr render changes do not match current frame buffer cursor"));
+            return Err(report!("Render changes do not match current frame buffer cursor"));
         }
 
         // Diffs still move the real terminal cursor while repainting dirty rows; hide it until the final pane cursor
@@ -220,12 +220,12 @@ impl TerminalUpdateEncoder {
         let rendered_row = row
             .row()
             .checked_add(origin.row)
-            .ok_or_else(|| report!("muxr render row offset overflowed"))?;
+            .ok_or_else(|| report!("Render row offset overflowed"))?;
 
         let rendered_col = row
             .col()
             .checked_add(origin.col)
-            .ok_or_else(|| report!("muxr render column offset overflowed"))?;
+            .ok_or_else(|| report!("Render column offset overflowed"))?;
 
         queue_cmd(output, MoveTo(rendered_col, rendered_row))?;
         let mut run_style = None;
@@ -238,8 +238,8 @@ impl TerminalUpdateEncoder {
 
             let cell_col = row
                 .col()
-                .checked_add(u16::try_from(index).context("muxr render cell index overflowed")?)
-                .ok_or_else(|| report!("muxr render cell column overflowed"))?;
+                .checked_add(u16::try_from(index).context("Render cell index overflowed")?)
+                .ok_or_else(|| report!("Render cell column overflowed"))?;
 
             let cell_style = Self::selected_style(cell.style(), selection, row.row(), cell_col);
 
@@ -273,7 +273,7 @@ impl TerminalUpdateEncoder {
         }
 
         let Some(style) = run_style else {
-            return Err(report!("muxr render text run is missing style"));
+            return Err(report!("Render text run is missing style"));
         };
 
         apply_style_transition(output, &mut self.active_style, style.style)?;
@@ -386,7 +386,7 @@ fn apply_span_to_rows(rows: &mut [Arc<[RenderCell]>], span: &RenderRowSpan) -> r
     validate_span_against_rows(rows, span)?;
 
     let Some(row) = rows.get_mut(usize::from(span.row())) else {
-        return Err(report!("muxr render row outside frame").attach(format!("row={}", span.row())));
+        return Err(report!("Render row outside frame").attach(format!("row={}", span.row())));
     };
 
     let row = Arc::make_mut(row);
@@ -401,17 +401,17 @@ fn apply_span_to_rows(rows: &mut [Arc<[RenderCell]>], span: &RenderRowSpan) -> r
 
 fn validate_span_against_rows(rows: &[Arc<[RenderCell]>], span: &RenderRowSpan) -> rootcause::Result<()> {
     let Some(row) = rows.get(usize::from(span.row())) else {
-        return Err(report!("muxr render row outside frame").attach(format!("row={}", span.row())));
+        return Err(report!("Render row outside frame").attach(format!("row={}", span.row())));
     };
 
     let col = usize::from(span.col());
 
     let end = col
         .checked_add(span.cells().len())
-        .ok_or_else(|| report!("muxr render span column overflowed"))?;
+        .ok_or_else(|| report!("Render span column overflowed"))?;
 
     if end > row.len() {
-        return Err(report!("muxr render span outside frame")
+        return Err(report!("Render span outside frame")
             .attach(format!("row={}", span.row()))
             .attach(format!("col={}", span.col()))
             .attach(format!("cells={}", span.cells().len()))
@@ -541,12 +541,12 @@ fn render_cursor(
         let row = cursor
             .row
             .checked_add(row_offset)
-            .ok_or_else(|| report!("muxr render cursor row offset overflowed"))?;
+            .ok_or_else(|| report!("Render cursor row offset overflowed"))?;
 
         let col = cursor
             .col
             .checked_add(col_offset)
-            .ok_or_else(|| report!("muxr render cursor column offset overflowed"))?;
+            .ok_or_else(|| report!("Render cursor column offset overflowed"))?;
 
         queue_cmd(stdout, MoveTo(col, row))?;
 
@@ -612,7 +612,7 @@ mod tests {
         let mut frame_buffer = FrameBuffer::default();
 
         let ApplyOutcome::Applied(changes) = frame_buffer.apply(RenderUpdate::Baseline(render_baseline()?))? else {
-            return Err(report!("expected applied baseline"));
+            return Err(report!("Expected applied baseline"));
         };
 
         assert_that!(changes.scope, eq(RenderFrameScope::Full));
@@ -651,7 +651,7 @@ mod tests {
         let mut frame_buffer = applied_frame_buffer()?;
 
         let ApplyOutcome::Applied(changes) = frame_buffer.apply(RenderUpdate::Diff(render_diff()?))? else {
-            return Err(report!("expected applied diff"));
+            return Err(report!("Expected applied diff"));
         };
 
         assert_that!(changes.scope, eq(RenderFrameScope::Partial));
@@ -667,7 +667,7 @@ mod tests {
         let mut successor = frame_buffer.clone();
 
         let ApplyOutcome::Applied(_) = successor.apply(RenderUpdate::Diff(render_diff()?))? else {
-            return Err(report!("expected applied diff"));
+            return Err(report!("Expected applied diff"));
         };
 
         assert_that!(Arc::ptr_eq(&frame_buffer.rows[0], &successor.rows[0]), eq(true));
@@ -681,12 +681,12 @@ mod tests {
         let mut frame_buffer = applied_frame_buffer()?;
 
         let ApplyOutcome::Applied(_) = frame_buffer.apply(RenderUpdate::Diff(render_diff()?))? else {
-            return Err(report!("expected applied diff"));
+            return Err(report!("Expected applied diff"));
         };
 
         let changes = frame_buffer
             .full_redraw_changes()
-            .ok_or_else(|| report!("expected full redraw changes"))?;
+            .ok_or_else(|| report!("Expected full redraw changes"))?;
 
         assert_that!(changes.scope, eq(RenderFrameScope::Full));
         assert_that!(changes.rows.len(), eq(2));
@@ -702,7 +702,7 @@ mod tests {
 
         let changes = frame_buffer
             .row_redraw_changes(&[1])?
-            .ok_or_else(|| report!("expected row redraw changes"))?;
+            .ok_or_else(|| report!("Expected row redraw changes"))?;
 
         assert_that!(changes.scope, eq(RenderFrameScope::Partial));
         assert_that!(changes.rows.len(), eq(1));
@@ -716,7 +716,7 @@ mod tests {
         let mut frame_buffer = FrameBuffer::default();
 
         let ApplyOutcome::Applied(changes) = frame_buffer.apply(RenderUpdate::Baseline(render_baseline()?))? else {
-            return Err(report!("expected applied baseline"));
+            return Err(report!("Expected applied baseline"));
         };
 
         let mut output = CountingWriter::default();
@@ -736,7 +736,7 @@ mod tests {
         let mut frame_buffer = FrameBuffer::default();
 
         let ApplyOutcome::Applied(changes) = frame_buffer.apply(RenderUpdate::Baseline(render_baseline()?))? else {
-            return Err(report!("expected applied baseline"));
+            return Err(report!("Expected applied baseline"));
         };
 
         let mut encoder = TerminalUpdateEncoder::default();
@@ -755,7 +755,7 @@ mod tests {
         let mut frame_buffer = FrameBuffer::default();
 
         let ApplyOutcome::Applied(changes) = frame_buffer.apply(RenderUpdate::Baseline(render_baseline()?))? else {
-            return Err(report!("expected applied baseline"));
+            return Err(report!("Expected applied baseline"));
         };
 
         let mut encoder = TerminalUpdateEncoder::default();
@@ -786,26 +786,26 @@ mod tests {
         let mut frame_buffer = applied_frame_buffer()?;
 
         let ApplyOutcome::Applied(changes) = frame_buffer.apply(RenderUpdate::Diff(render_diff()?))? else {
-            return Err(report!("expected applied diff"));
+            return Err(report!("Expected applied diff"));
         };
 
         let mut output = Vec::new();
 
         encode_terminal_render(&mut output, terminal_render(&frame_buffer, &changes))?;
 
-        let rendered = String::from_utf8(output).context("muxr render test output was not utf8")?;
+        let rendered = String::from_utf8(output).context("Render test output was not UTF-8")?;
 
         let hide_index = rendered
             .find("\x1b[?25l")
-            .ok_or_else(|| report!("expected cursor hide"))?;
+            .ok_or_else(|| report!("Expected cursor hide"))?;
 
         let dirty_row_move_index = rendered
             .find("\x1b[2;2H")
-            .ok_or_else(|| report!("expected dirty row cursor move"))?;
+            .ok_or_else(|| report!("Expected dirty row cursor move"))?;
 
         let final_cursor_move_index = rendered
             .rfind("\x1b[2;2H")
-            .ok_or_else(|| report!("expected final cursor move"))?;
+            .ok_or_else(|| report!("Expected final cursor move"))?;
 
         assert_that!(hide_index, lt(dirty_row_move_index));
         assert_that!(dirty_row_move_index, lt(final_cursor_move_index));
@@ -819,7 +819,7 @@ mod tests {
         let mut frame_buffer = FrameBuffer::default();
 
         let ApplyOutcome::Applied(changes) = frame_buffer.apply(RenderUpdate::Baseline(render_baseline()?))? else {
-            return Err(report!("expected applied baseline"));
+            return Err(report!("Expected applied baseline"));
         };
 
         let mut output = Vec::new();
@@ -834,7 +834,7 @@ mod tests {
             },
         )?;
 
-        let rendered = String::from_utf8(output).context("muxr render test output was not utf8")?;
+        let rendered = String::from_utf8(output).context("Render test output was not UTF-8")?;
         assert_that!(rendered, contains_substring("\x1b[2;3H"));
         assert_that!(rendered, contains_substring("\x1b[3;3H"));
         assert_that!(occurrence_count(&rendered, "\x1b[2;3H"), eq(2));
@@ -871,14 +871,14 @@ mod tests {
         let mut frame_buffer = FrameBuffer::default();
 
         let ApplyOutcome::Applied(changes) = frame_buffer.apply(RenderUpdate::Baseline(baseline))? else {
-            return Err(report!("expected applied baseline"));
+            return Err(report!("Expected applied baseline"));
         };
 
         let mut output = Vec::new();
 
         encode_terminal_render(&mut output, terminal_render(&frame_buffer, &changes))?;
 
-        let rendered = String::from_utf8(output).context("muxr render test output was not utf8")?;
+        let rendered = String::from_utf8(output).context("Render test output was not UTF-8")?;
         assert_that!(rendered, contains_substring("👩‍🌾"));
         assert_that!(rendered, contains_substring("X|"));
         assert_that!(rendered, not(contains_substring("\x1b[1;3H")));
@@ -894,14 +894,14 @@ mod tests {
             render_baseline_with_cursor_shape(RenderCursorShape::SteadyBar)?,
         ))?
         else {
-            return Err(report!("expected applied baseline"));
+            return Err(report!("Expected applied baseline"));
         };
 
         let mut output = Vec::new();
 
         encode_terminal_render(&mut output, terminal_render(&frame_buffer, &changes))?;
 
-        let rendered = String::from_utf8(output).context("muxr render test output was not utf8")?;
+        let rendered = String::from_utf8(output).context("Render test output was not UTF-8")?;
         assert_that!(rendered, contains_substring("\x1b[6 q"));
 
         Ok(())
@@ -916,14 +916,14 @@ mod tests {
         let ApplyOutcome::Applied(changes) =
             frame_buffer.apply(RenderUpdate::Baseline(styled_render_baseline(style)?))?
         else {
-            return Err(report!("expected applied baseline"));
+            return Err(report!("Expected applied baseline"));
         };
 
         let mut output = Vec::new();
 
         encode_terminal_render(&mut output, terminal_render(&frame_buffer, &changes))?;
 
-        let rendered = String::from_utf8(output).context("muxr render test output was not utf8")?;
+        let rendered = String::from_utf8(output).context("Render test output was not UTF-8")?;
         let foreground_escape = expected_escape(ExpectedEscape::Foreground(RenderColor::Indexed(1)))?;
         assert_that!(occurrence_count(&rendered, &foreground_escape), eq(1));
         assert_that!(rendered, contains_substring("abc"));
@@ -939,24 +939,24 @@ mod tests {
         let ApplyOutcome::Applied(changes) =
             frame_buffer.apply(RenderUpdate::Baseline(linked_render_baseline(uri)?))?
         else {
-            return Err(report!("expected applied baseline"));
+            return Err(report!("Expected applied baseline"));
         };
 
         let mut output = Vec::new();
 
         encode_terminal_render(&mut output, terminal_render(&frame_buffer, &changes))?;
 
-        let rendered = String::from_utf8(output).context("muxr render test output was not utf8")?;
+        let rendered = String::from_utf8(output).context("Render test output was not UTF-8")?;
         let open = osc8_open(uri);
         let close = osc8_close()?;
         assert_that!(rendered, contains_substring(format!("{open}ab{close}c")));
         assert_that!(occurrence_count(&rendered, &open), eq(1));
         assert_that!(occurrence_count(&rendered, &close), eq(1));
-        let close_index = rendered.find(&close).ok_or_else(|| report!("expected OSC 8 close"))?;
+        let close_index = rendered.find(&close).ok_or_else(|| report!("Expected OSC 8 close"))?;
 
         let reset_index = rendered
             .rfind("\x1b[0m")
-            .ok_or_else(|| report!("expected terminal style reset"))?;
+            .ok_or_else(|| report!("Expected terminal style reset"))?;
 
         assert_that!(close_index, lt(reset_index));
 
@@ -969,7 +969,7 @@ mod tests {
         let mut frame_buffer = FrameBuffer::default();
 
         let ApplyOutcome::Applied(_) = frame_buffer.apply(RenderUpdate::Baseline(render_baseline()?))? else {
-            return Err(report!("expected applied baseline"));
+            return Err(report!("Expected applied baseline"));
         };
 
         let diff = RenderDiff::new(
@@ -986,14 +986,14 @@ mod tests {
         )?;
 
         let ApplyOutcome::Applied(changes) = frame_buffer.apply(RenderUpdate::Diff(diff))? else {
-            return Err(report!("expected applied diff"));
+            return Err(report!("Expected applied diff"));
         };
 
         let mut output = Vec::new();
 
         encode_terminal_render(&mut output, terminal_render(&frame_buffer, &changes))?;
 
-        let rendered = String::from_utf8(output).context("muxr render test output was not utf8")?;
+        let rendered = String::from_utf8(output).context("Render test output was not UTF-8")?;
 
         assert_that!(
             rendered,
@@ -1012,7 +1012,7 @@ mod tests {
         let ApplyOutcome::Applied(changes) =
             frame_buffer.apply(RenderUpdate::Baseline(linked_render_baseline(uri)?))?
         else {
-            return Err(report!("expected applied baseline"));
+            return Err(report!("Expected applied baseline"));
         };
 
         let mut output = Vec::new();
@@ -1032,7 +1032,7 @@ mod tests {
             },
         )?;
 
-        let rendered = String::from_utf8(output).context("muxr render test output was not utf8")?;
+        let rendered = String::from_utf8(output).context("Render test output was not UTF-8")?;
         assert_that!(rendered, contains_substring(osc8_open(uri)));
 
         Ok(())
@@ -1097,14 +1097,14 @@ mod tests {
         let ApplyOutcome::Applied(changes) =
             frame_buffer.apply(RenderUpdate::Baseline(styled_render_baseline(style)?))?
         else {
-            return Err(report!("expected applied baseline"));
+            return Err(report!("Expected applied baseline"));
         };
 
         let mut output = Vec::new();
 
         encode_terminal_render(&mut output, terminal_render(&frame_buffer, &changes))?;
 
-        let rendered = String::from_utf8(output).context("muxr render test output was not utf8")?;
+        let rendered = String::from_utf8(output).context("Render test output was not UTF-8")?;
         let expected_escape = expected_escape(expected)?;
         assert_that!(rendered, contains_substring(expected_escape));
 
@@ -1133,7 +1133,7 @@ mod tests {
 
     impl CountingWriter {
         fn rendered_string(&self) -> rootcause::Result<String> {
-            Ok(String::from_utf8(self.bytes.clone()).context("muxr render test output was not utf8")?)
+            Ok(String::from_utf8(self.bytes.clone()).context("Render test output was not UTF-8")?)
         }
     }
 
@@ -1199,7 +1199,7 @@ mod tests {
         let mut frame_buffer = FrameBuffer::default();
 
         let ApplyOutcome::Applied(_) = frame_buffer.apply(RenderUpdate::Baseline(render_baseline()?))? else {
-            return Err(rootcause::report!("expected applied muxr render baseline"));
+            return Err(rootcause::report!("Expected applied muxr render baseline"));
         };
 
         Ok(frame_buffer)
@@ -1302,7 +1302,7 @@ mod tests {
     }
 
     fn osc8_close() -> rootcause::Result<String> {
-        Ok(String::from_utf8(OSC8_CLOSE.to_vec()).context("muxr OSC 8 close was not utf8")?)
+        Ok(String::from_utf8(OSC8_CLOSE.to_vec()).context("OSC 8 close was not UTF-8")?)
     }
 
     fn terminal_size() -> rootcause::Result<TerminalSize> {
@@ -1340,7 +1340,7 @@ mod tests {
         let range = selection
             .range()
             .cloned()
-            .ok_or_else(|| report!("expected muxr selection range"))?;
+            .ok_or_else(|| report!("Expected muxr selection range"))?;
 
         Ok((range, RenderStyle::default()))
     }
@@ -1362,6 +1362,6 @@ mod tests {
             }
         }
 
-        Ok(String::from_utf8(output).context("muxr render test output was not utf8")?)
+        Ok(String::from_utf8(output).context("Render test output was not UTF-8")?)
     }
 }

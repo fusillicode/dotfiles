@@ -44,7 +44,7 @@ fn main() -> rootcause::Result<()> {
     let hx_status_line_str = wezterm_pane_text
         .lines()
         .nth_back(1)
-        .ok_or_else(|| report!("missing hx status line"))
+        .ok_or_else(|| report!("Missing hx status line"))
         .attach_with(|| format!("pane_id={hx_pane_id} text={wezterm_pane_text:#?}"))?;
 
     let hx_status_line = HxStatusLine::from_str(hx_status_line_str)?;
@@ -62,7 +62,7 @@ fn format_hx_status_line(hx_status_line: &HxStatusLine) -> rootcause::Result<Str
     let file_path = hx_status_line
         .file_path
         .to_str()
-        .ok_or_else(|| report!("cannot convert path to str"))
+        .ok_or_else(|| report!("Cannot convert path to str"))
         .attach_with(|| format!("path={}", hx_status_line.file_path.display()))?;
 
     Ok(format!("{file_path}:{}", hx_status_line.position.line))

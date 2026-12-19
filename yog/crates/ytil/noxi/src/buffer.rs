@@ -62,7 +62,7 @@ pub trait BufferExt: Debug {
 
             let sub_line = line
                 .get(line_start_idx..line_end_idx)
-                .ok_or_else(|| report!("cannot extract substring from line"))
+                .ok_or_else(|| report!("Cannot extract substring from line"))
                 .attach_with(|| {
                     format!("line={line:?} idx={line_idx} start_idx={line_start_idx} end_idx={line_end_idx}")
                 })?;
@@ -152,7 +152,7 @@ impl BufferExt for Buffer {
             .context("error getting buffer line at index")
             .attach_with(|| format!("idx={idx} buffer={self:?}"))?
             .next()
-            .ok_or_else(|| report!("buffer line missing"))
+            .ok_or_else(|| report!("Buffer line missing"))
             .attach_with(|| format!("idx={idx} buffer={self:#?}"))
     }
 
@@ -217,12 +217,12 @@ impl BufferExt for Buffer {
         if buf_name.starts_with("term://") {
             let (_, pid_cmd) = buf_name
                 .rsplit_once("//")
-                .ok_or_else(|| report!("error getting pid and cmd from buffer name"))
+                .ok_or_else(|| report!("Error getting pid and cmd from buffer name"))
                 .attach_with(|| format!("buffer={self:?} buffer_name={buf_name:?}"))?;
 
             let (pid, _) = pid_cmd
                 .rsplit_once(':')
-                .ok_or_else(|| report!("error getting pid from buffer name"))
+                .ok_or_else(|| report!("Error getting pid from buffer name"))
                 .attach_with(|| format!("buffer={self:?} buffer_name={buf_name:?}"))?;
 
             return Ok(pid.to_owned());

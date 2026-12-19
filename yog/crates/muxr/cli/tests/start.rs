@@ -56,7 +56,7 @@ fn run_muxr_with_stdin<const N: usize>(home: &Path, args: [&str; N], input: &[u8
         .context("failed to spawn muxr cli test cmd")?;
 
     let Some(mut stdin) = child.stdin.take() else {
-        return Err(report!("failed to open muxr cli test stdin"));
+        return Err(report!("Failed to open muxr cli test stdin"));
     };
 
     stdin.write_all(input).context("failed to write muxr cli test stdin")?;
@@ -72,14 +72,14 @@ fn ensure_server_binary() -> rootcause::Result<()> {
 
     let _guard = SERVER_BUILD_LOCK
         .lock()
-        .map_err(|_| report!("muxr server build lock poisoned"))?;
+        .map_err(|_| report!("Server build lock poisoned"))?;
 
     if SERVER_BUILD.get().is_none() {
         build_server_binary()?;
 
         SERVER_BUILD
             .set(())
-            .map_err(|()| report!("muxr server build cache was already initialized"))?;
+            .map_err(|()| report!("Server build cache was already initialized"))?;
     }
 
     Ok(())
@@ -93,11 +93,11 @@ fn build_server_binary() -> rootcause::Result<()> {
     let muxr_executable = Path::new(env!("CARGO_BIN_EXE_muxr"));
 
     let profile_dir = muxr_executable.parent().ok_or_else(|| {
-        report!("muxr test binary has no parent dir").attach(format!("path={}", muxr_executable.display()))
+        report!("The muxr test binary has no parent directory").attach(format!("path={}", muxr_executable.display()))
     })?;
 
     let target_dir = profile_dir.parent().ok_or_else(|| {
-        report!("muxr test binary has no target dir").attach(format!("path={}", muxr_executable.display()))
+        report!("The muxr test binary has no target directory").attach(format!("path={}", muxr_executable.display()))
     })?;
 
     let mut cmd = Command::new(cargo);
@@ -123,7 +123,7 @@ fn build_server_binary() -> rootcause::Result<()> {
     let status = cmd.status().context("failed to build muxr server for cli smoke")?;
 
     if !status.success() {
-        return Err(report!("muxr server build failed").attach(format!("status={status}")));
+        return Err(report!("Failed to build the muxr server").attach(format!("status={status}")));
     }
 
     Ok(())
@@ -157,7 +157,7 @@ fn wait_for_muxr_output(mut child: Child) -> rootcause::Result<Output> {
                 .wait_with_output()
                 .context("failed to collect timed-out muxr cli test cmd output")?;
 
-            return Err(report!("timed out waiting for muxr cli test cmd")
+            return Err(report!("Timed out waiting for muxr cli test cmd")
                 .attach(format!("stdout={}", String::from_utf8_lossy(&output.stdout)))
                 .attach(format!("stderr={}", String::from_utf8_lossy(&output.stderr))));
         }
@@ -171,7 +171,7 @@ fn assert_success(context: &str, output: &Output) -> rootcause::Result<()> {
         return Ok(());
     }
 
-    Err(report!("muxr cli test command failed")
+    Err(report!("The muxr CLI test command failed")
         .attach(format!("context={context}"))
         .attach(format!("status={}", output.status))
         .attach(format!("stdout={}", String::from_utf8_lossy(&output.stdout)))
@@ -212,7 +212,7 @@ fn wait_for_cleanup(paths: &SessionPaths) -> rootcause::Result<()> {
         }
 
         if started_at.elapsed() > PROCESS_TIMEOUT {
-            return Err(report!("timed out waiting for muxr cli test cleanup"));
+            return Err(report!("Timed out waiting for muxr cli test cleanup"));
         }
 
         thread::sleep(Duration::from_millis(10));
@@ -228,7 +228,7 @@ fn wait_for_path(path: &Path) -> rootcause::Result<()> {
         }
 
         if started_at.elapsed() > PROCESS_TIMEOUT {
-            return Err(report!("timed out waiting for muxr cli test path").attach(path.display().to_string()));
+            return Err(report!("Timed out waiting for muxr cli test path").attach(path.display().to_string()));
         }
 
         thread::sleep(Duration::from_millis(10));

@@ -183,7 +183,7 @@ mod tests {
             },
             "failed" => HealthCheckOutcome::Failed {
                 duration,
-                error: rootcause::report!("health check failed"),
+                error: rootcause::report!("Health check failed"),
             },
             _ => HealthCheckOutcome::Unavailable,
         };
@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn test_installation_report_when_installation_fails_uses_red_and_marks_health_not_run() {
-        let error: rootcause::Report = rootcause::report!("installation failed");
+        let error: rootcause::Report = rootcause::report!("Installation failed");
         let expected_error = error.to_string();
 
         let report = InstallationReport::InstallFailed {

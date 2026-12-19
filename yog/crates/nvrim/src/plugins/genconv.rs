@@ -118,7 +118,7 @@ impl ConversionOption {
 /// Returns an error if the input format is invalid or components cannot be parsed as u8.
 fn rgb_to_hex(input: &str) -> rootcause::Result<String> {
     fn u8_color_code_from_rgb_split(rgb: &mut Split<'_, char>, color: &str) -> rootcause::Result<u8> {
-        let s = rgb.next().ok_or_else(|| report!("missing color component {color}"))?;
+        let s = rgb.next().ok_or_else(|| report!("Missing color component {color}"))?;
 
         Ok(s.trim()
             .parse::<u8>()
@@ -165,7 +165,7 @@ fn date_time_str_to_chrono_parse_from_str(input: &str) -> rootcause::Result<Stri
         return Ok(format!(r#"NaiveTime::parse_from_str("{input}", "%H:%M:%S").unwrap()"#));
     }
 
-    Err(report!("cannot get chrono parse_from_str for supplied input").attach(format!("input={input:?}")))
+    Err(report!("Cannot get chrono parse_from_str for supplied input").attach(format!("input={input:?}")))
 }
 
 fn unix_timestamp_to_iso_8601_date_time(input: &str) -> rootcause::Result<String> {
@@ -175,7 +175,7 @@ fn unix_timestamp_to_iso_8601_date_time(input: &str) -> rootcause::Result<String
         .attach_with(|| format!("input={input:?}"))?;
 
     let dt = Timestamp::from_second(timestamp)
-        .map_err(|_| report!("cannot convert timestamp to DateTime<Utc>"))
+        .map_err(|_| report!("Cannot convert timestamp to DateTime<Utc>"))
         .attach_with(|| format!("timestamp={timestamp}"))?;
 
     Ok(dt.display_with_offset(Offset::UTC).to_string())

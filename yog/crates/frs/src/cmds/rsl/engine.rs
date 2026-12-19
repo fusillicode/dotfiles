@@ -53,7 +53,7 @@ pub(super) fn process_paths(
         .iter()
         .map(std::fs::canonicalize)
         .collect::<Result<_, _>>()
-        .map_err(|error| report!("could not read Rust source").attach(error))?;
+        .map_err(|error| report!("Could not read Rust source").attach(error))?;
 
     let mut project = ProjectContext::load(&canonical_paths, rules, mode)?;
     let mut visited = HashSet::new();
@@ -68,7 +68,7 @@ pub(super) fn process_paths(
             .sources
             .get(canonical)
             .cloned()
-            .ok_or_else(|| report!("missing Rust source snapshot"))?;
+            .ok_or_else(|| report!("Missing Rust source snapshot"))?;
 
         processed.push(ProcessedFile {
             path: path.clone(),
@@ -113,7 +113,7 @@ fn rewrite(files: &mut [ProcessedFile], rules: &SelectedRules, project: &mut Pro
 
         if pass == MAX_PASSES {
             return Err(
-                report!("rsl did not stabilize after {MAX_PASSES} passes").attach(format!(
+                report!("Rewrites did not stabilize after {MAX_PASSES} rsl passes").attach(format!(
                     "paths={:?}",
                     pending.iter().map(|file| &file.path).collect::<Vec<_>>()
                 )),
@@ -213,7 +213,7 @@ impl ProcessedFile {
         let original = project
             .disk_sources
             .get(&self.canonical)
-            .ok_or_else(|| report!("missing Rust source snapshot"))?;
+            .ok_or_else(|| report!("Missing Rust source snapshot"))?;
 
         self.save(original)
     }
@@ -235,7 +235,7 @@ impl ProcessedFile {
 
         if self.source != expected {
             fs::write(&self.canonical, &self.source).map_err(|error| {
-                report!("could not write Rust source")
+                report!("Could not write Rust source")
                     .attach(format!("path={}", self.path.display()))
                     .attach(error)
             })?;
@@ -263,7 +263,7 @@ impl ProjectContext {
             sources.insert(
                 path.clone(),
                 fs::read_to_string(path).map_err(|error| {
-                    report!("could not read Rust source")
+                    report!("Could not read Rust source")
                         .attach(format!("path={}", path.display()))
                         .attach(error)
                 })?,
@@ -296,7 +296,7 @@ impl ProjectContext {
 
         for manifest in discovery.manifests {
             let text = fs::read_to_string(&manifest)
-                .map_err(|error| report!("could not read Cargo manifest").attach(error))?;
+                .map_err(|error| report!("Could not read Cargo manifest").attach(error))?;
 
             disk_sources.insert(manifest, text);
         }
@@ -385,7 +385,7 @@ impl ProjectContext {
         for path in &self.missing_sources {
             if path
                 .try_exists()
-                .map_err(|error| report!("could not check module candidate").attach(error))?
+                .map_err(|error| report!("Could not check module candidate").attach(error))?
             {
                 return Err(
                     report!("Rust module candidate appeared during fixing").attach(format!("path={}", path.display()))
@@ -420,7 +420,7 @@ fn discover_modules(
 
         Ok(SourceFile { path: canonical, text })
     })
-    .map_err(|error| report!("could not discover Rust modules").attach(error))
+    .map_err(|error| report!("Could not discover Rust modules").attach(error))
 }
 
 fn collect_findings(
@@ -456,7 +456,7 @@ fn collect_findings(
 
 fn parse_source(path: &Path, source: &str) -> rootcause::Result<File> {
     syn::parse_file(source).map_err(|error| {
-        report!("could not parse Rust source")
+        report!("Could not parse Rust source")
             .attach(format!("path={}", path.display()))
             .attach(format!("error={error}"))
     })

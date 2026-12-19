@@ -42,13 +42,13 @@ pub fn get_default() -> rootcause::Result<String> {
         .symbolic_target()
         .context("error reading default remote symbolic target")?
     else {
-        bail!("error missing default branch");
+        bail!("Error missing default branch");
     };
 
     Ok(target
         .split('/')
         .next_back()
-        .ok_or_else(|| report!("error extracting default branch_name from target"))
+        .ok_or_else(|| report!("Error extracting default branch_name from target"))
         .attach_with(|| format!("target={target:?}"))?
         .to_string())
 }
@@ -69,7 +69,7 @@ pub fn get_current() -> rootcause::Result<String> {
         .context("error checking if head is detached")
         .attach_with(|| format!("path={}", repo_path.display()))?
     {
-        Err(report!("error head is detached")).attach_with(|| format!("path={}", repo_path.display()))?;
+        Err(report!("Error head is detached")).attach_with(|| format!("path={}", repo_path.display()))?;
     }
 
     let head = repo
@@ -280,7 +280,7 @@ pub fn get_user_email(repo: &Repository) -> rootcause::Result<Option<String>> {
     match config.get_string("user.email") {
         Ok(email) => Ok(Some(email)),
         Err(err) if err.code() == git2::ErrorCode::NotFound => Ok(None),
-        Err(err) => Err(report!("error reading user.email from repo config").attach(err.to_string())),
+        Err(err) => Err(report!("Error reading user.email from repo config").attach(err.to_string())),
     }
 }
 
@@ -461,7 +461,7 @@ impl<'a> TryFrom<(git2::Branch<'a>, BranchType)> for Branch {
     fn try_from((raw_branch, branch_type): (git2::Branch<'a>, BranchType)) -> Result<Self, Self::Error> {
         let branch_name = raw_branch
             .name()?
-            .ok_or_else(|| report!("error invalid branch name UTF-8"))
+            .ok_or_else(|| report!("Error invalid branch name UTF-8"))
             .attach_with(|| format!("branch_name={:?}", raw_branch.name()))?;
 
         let committer = raw_branch.get().peel_to_commit()?.committer().to_owned();
@@ -473,7 +473,7 @@ impl<'a> TryFrom<(git2::Branch<'a>, BranchType)> for Branch {
             .to_string();
 
         let committer_date_time = Timestamp::from_second(committer.when().seconds())
-            .map_err(|_| report!("error invalid commit timestamp"))
+            .map_err(|_| report!("Error invalid commit timestamp"))
             .attach_with(|| format!("seconds={}", committer.when().seconds()))?;
 
         Ok(match branch_type {

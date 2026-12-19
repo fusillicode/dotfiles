@@ -145,11 +145,11 @@ impl TryFrom<&Dictionary> for DiagnosticLocation {
             .and_then(|n| usize::try_from(n).map_err(From::from))?;
 
         if lnum > end_lnum {
-            bail!("inconsistent line boundaries lnum {lnum} > end_lnum {end_lnum}");
+            bail!("Inconsistent line boundaries lnum {lnum} > end_lnum {end_lnum}");
         }
 
         if lnum == end_lnum && col > end_col {
-            bail!("inconsistent col boundaries col {col} > end_col {end_col} on same line");
+            bail!("Inconsistent col boundaries col {col} > end_col {end_col} on same line");
         }
 
         Ok(Self {

@@ -78,7 +78,7 @@ impl Tab {
             .max()
             .unwrap_or(0)
             .checked_add(1)
-            .ok_or_else(|| report!("muxr pane focus sequence overflowed"))
+            .ok_or_else(|| report!("Pane focus sequence overflowed"))
     }
 
     pub fn pane_layout(&self, size: &TerminalSize) -> rootcause::Result<PaneLayout> {

@@ -79,7 +79,7 @@ pub fn compute_sha256(path: &Path) -> rootcause::Result<String> {
 
         hasher.update(
             buf.get(..n)
-                .ok_or_else(|| report!("error slicing buffer"))
+                .ok_or_else(|| report!("Error slicing buffer"))
                 .attach_with(|| format!("n={n} buf_len={}", buf.len()))?,
         );
     }
@@ -89,7 +89,7 @@ pub fn compute_sha256(path: &Path) -> rootcause::Result<String> {
 
     for byte in digest {
         write!(&mut digest_hex, "{byte:02x}")
-            .map_err(|err| report!("error formatting checksum").attach(format!("error={err:?}")))?;
+            .map_err(|err| report!("Error formatting checksum").attach(format!("error={err:?}")))?;
     }
 
     Ok(digest_hex)
@@ -127,7 +127,7 @@ pub fn verify(path: &Path, expected_hex: &str) -> rootcause::Result<()> {
     let expected = expected_hex.to_lowercase();
 
     if actual != expected {
-        return Err(report!("error checksum mismatch")
+        return Err(report!("Error checksum mismatch")
             .attach(format!("path={} expected={expected} actual={actual}", path.display())));
     }
 
@@ -166,7 +166,7 @@ fn parse_checksum(content: &str, filename: &str) -> rootcause::Result<String> {
         }
     }
 
-    Err(report!("error checksum entry not found").attach(format!("filename={filename:?} content={trimmed:?}")))
+    Err(report!("Error checksum entry not found").attach(format!("filename={filename:?} content={trimmed:?}")))
 }
 
 #[cfg(test)]
@@ -195,7 +195,7 @@ mod tests {
 
         assert_that!(
             (parse_checksum(content, "missing.txt")).map(|_| ()),
-            err(displays_as(contains_substring("error checksum entry not found")))
+            err(displays_as(contains_substring("Error checksum entry not found")))
         );
     }
 
@@ -239,6 +239,6 @@ mod tests {
 
         assert_that!(verify_result.as_ref(), err(anything()));
         let err = verify_result.expect_err("mismatched hash should fail verification");
-        assert_that!(err.to_string(), contains_substring("error checksum mismatch"));
+        assert_that!(err.to_string(), contains_substring("Error checksum mismatch"));
     }
 }

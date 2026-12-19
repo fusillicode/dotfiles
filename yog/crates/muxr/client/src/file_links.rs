@@ -1162,7 +1162,7 @@ mod tests {
         let cwd = directory
             .path()
             .to_str()
-            .ok_or_else(|| rootcause::report!("temporary test directory is not UTF-8"))?;
+            .ok_or_else(|| rootcause::report!("Temporary test directory is not UTF-8"))?;
 
         let frame_buffer = frame_buffer(&["first", "second.rs"])?;
 
@@ -1186,7 +1186,7 @@ mod tests {
         let cwd = directory
             .path()
             .to_str()
-            .ok_or_else(|| rootcause::report!("temporary test directory is not UTF-8"))?;
+            .ok_or_else(|| rootcause::report!("Temporary test directory is not UTF-8"))?;
 
         let frame_buffer = frame_buffer(&["nested/first", "  second.rs"])?;
 
@@ -1465,7 +1465,7 @@ mod tests {
         let cwd = directory
             .path()
             .to_str()
-            .ok_or_else(|| rootcause::report!("temporary test directory is not UTF-8"))?;
+            .ok_or_else(|| rootcause::report!("Temporary test directory is not UTF-8"))?;
 
         let text = "Open a file.rs now";
         let frame_buffer = frame_buffer(&[text])?;
@@ -1511,7 +1511,7 @@ mod tests {
         let cwd = directory
             .path()
             .to_str()
-            .ok_or_else(|| rootcause::report!("temporary test directory is not UTF-8"))?;
+            .ok_or_else(|| rootcause::report!("Temporary test directory is not UTF-8"))?;
 
         let text = "name:with-colon!";
         let frame_buffer = frame_buffer(&[text])?;
@@ -1538,12 +1538,12 @@ mod tests {
 
         let text = path
             .to_str()
-            .ok_or_else(|| rootcause::report!("temporary path is not UTF-8"))?;
+            .ok_or_else(|| rootcause::report!("Temporary path is not UTF-8"))?;
 
         let cwd = directory
             .path()
             .to_str()
-            .ok_or_else(|| rootcause::report!("temporary directory is not UTF-8"))?;
+            .ok_or_else(|| rootcause::report!("Temporary directory is not UTF-8"))?;
 
         let frame_buffer = frame_buffer(&[text])?;
 
@@ -1577,7 +1577,7 @@ mod tests {
         let cwd = directory
             .path()
             .to_str()
-            .ok_or_else(|| rootcause::report!("temporary directory is not UTF-8"))?;
+            .ok_or_else(|| rootcause::report!("Temporary directory is not UTF-8"))?;
 
         let text = "report:2026";
         let frame_buffer = frame_buffer(&[text])?;
@@ -1605,7 +1605,7 @@ mod tests {
         let cwd = directory
             .path()
             .to_str()
-            .ok_or_else(|| rootcause::report!("temporary test directory is not UTF-8"))?;
+            .ok_or_else(|| rootcause::report!("Temporary test directory is not UTF-8"))?;
 
         let text = format!("{} (line 1)", path.display());
         let frame_buffer = frame_buffer(&[&text])?;
@@ -1626,7 +1626,7 @@ mod tests {
                 row: 0,
                 col: u16::try_from(
                     text.find("file")
-                        .ok_or_else(|| rootcause::report!("file name not found"))?,
+                        .ok_or_else(|| rootcause::report!("File name not found"))?,
                 )?,
             },
             cwd,
@@ -1653,7 +1653,7 @@ mod tests {
         let cwd = directory
             .path()
             .to_str()
-            .ok_or_else(|| rootcause::report!("temporary test directory is not UTF-8"))?;
+            .ok_or_else(|| rootcause::report!("Temporary test directory is not UTF-8"))?;
 
         let text = format!("Open {}", path.display());
         let frame_buffer = frame_buffer(&[&text])?;
@@ -1674,7 +1674,7 @@ mod tests {
                 row: 0,
                 col: u16::try_from(
                     text.find("existing")
-                        .ok_or_else(|| rootcause::report!("file name not found"))?,
+                        .ok_or_else(|| rootcause::report!("File name not found"))?,
                 )?,
             },
             cwd,
@@ -1699,7 +1699,7 @@ mod tests {
 
         let parent = path
             .parent()
-            .ok_or_else(|| rootcause::report!("file path has no parent"))?;
+            .ok_or_else(|| rootcause::report!("File path has no parent"))?;
 
         std::fs::create_dir_all(parent)?;
         std::fs::write(&path, b"content")?;
@@ -1707,11 +1707,11 @@ mod tests {
         let cwd = directory
             .path()
             .to_str()
-            .ok_or_else(|| rootcause::report!("temporary test directory is not UTF-8"))?;
+            .ok_or_else(|| rootcause::report!("Temporary test directory is not UTF-8"))?;
 
         let relative_path = path
             .strip_prefix(directory.path())
-            .map_err(|error| rootcause::report!("failed to make test path relative: {error}"))?;
+            .map_err(|error| rootcause::report!("Failed to make test path relative: {error}"))?;
 
         let text = format!("Open {} now", relative_path.display());
         let frame_buffer = frame_buffer(&[&text])?;
@@ -1762,7 +1762,7 @@ mod tests {
         let cwd = directory
             .path()
             .to_str()
-            .ok_or_else(|| rootcause::report!("temporary test directory is not UTF-8"))?;
+            .ok_or_else(|| rootcause::report!("Temporary test directory is not UTF-8"))?;
 
         let text = format!("Open {} now", path.display());
         let frame_buffer = frame_buffer(&[&text])?;
@@ -1783,7 +1783,7 @@ mod tests {
                 row: 0,
                 col: u16::try_from(
                     text.find("w6")
-                        .ok_or_else(|| rootcause::report!("long path word is not present"))?,
+                        .ok_or_else(|| rootcause::report!("Long path word is not present"))?,
                 )?,
             },
             cwd,
@@ -1810,7 +1810,7 @@ mod tests {
         let cwd = directory
             .path()
             .to_str()
-            .ok_or_else(|| rootcause::report!("temporary test directory is not UTF-8"))?;
+            .ok_or_else(|| rootcause::report!("Temporary test directory is not UTF-8"))?;
 
         let text = format!("`{}`", path.display());
         let frame_buffer = frame_buffer(&[&text])?;
@@ -1831,7 +1831,7 @@ mod tests {
                 row: 0,
                 col: u16::try_from(
                     text.find("file")
-                        .ok_or_else(|| rootcause::report!("file name not found"))?,
+                        .ok_or_else(|| rootcause::report!("File name not found"))?,
                 )?,
             },
             cwd,
@@ -1857,7 +1857,7 @@ mod tests {
         let cwd = directory
             .path()
             .to_str()
-            .ok_or_else(|| rootcause::report!("temporary test directory is not UTF-8"))?;
+            .ok_or_else(|| rootcause::report!("Temporary test directory is not UTF-8"))?;
 
         let text = "new file.rs (not yet created)";
         let frame_buffer = frame_buffer(&[text])?;
@@ -1888,7 +1888,7 @@ mod tests {
         let cwd = directory
             .path()
             .to_str()
-            .ok_or_else(|| rootcause::report!("temporary test directory is not UTF-8"))?;
+            .ok_or_else(|| rootcause::report!("Temporary test directory is not UTF-8"))?;
 
         let text = format!("[file]({}) description", path.display());
         let frame_buffer = frame_buffer(&[&text])?;
@@ -1926,7 +1926,7 @@ mod tests {
         let cwd = directory
             .path()
             .to_str()
-            .ok_or_else(|| rootcause::report!("temporary test directory is not UTF-8"))?;
+            .ok_or_else(|| rootcause::report!("Temporary test directory is not UTF-8"))?;
 
         let link = FileLink {
             path: PathBuf::from("README"),
@@ -1955,7 +1955,7 @@ mod tests {
         let cwd = directory
             .path()
             .to_str()
-            .ok_or_else(|| rootcause::report!("temporary test directory is not UTF-8"))?;
+            .ok_or_else(|| rootcause::report!("Temporary test directory is not UTF-8"))?;
 
         let link = FileLink {
             path: PathBuf::from("src"),
@@ -1982,7 +1982,7 @@ mod tests {
         let cwd = directory
             .path()
             .to_str()
-            .ok_or_else(|| rootcause::report!("temporary test directory is not UTF-8"))?;
+            .ok_or_else(|| rootcause::report!("Temporary test directory is not UTF-8"))?;
 
         let link = FileLink {
             path: PathBuf::from("status"),

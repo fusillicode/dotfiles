@@ -67,7 +67,7 @@ impl<'a> PgpassFile<'a> {
                     continue;
                 }
 
-                Err(report!("missing pgpass connection line after metadata"))
+                Err(report!("Missing pgpass connection line after metadata"))
                     .attach_with(|| format!("metadata={metadata:#?} idx_line={idx_line:#?}"))?;
             }
         }
@@ -146,7 +146,7 @@ impl TryFrom<(usize, &str)> for ConnectionParams {
         let (Some(host), Some(port_str), Some(db), Some(user), Some(pwd)) =
             (parts.next(), parts.next(), parts.next(), parts.next(), parts.next())
         else {
-            return Err(report!("malformed pgpass connection line")).attach_with(|| format!("idx_line={idx_line:#?}"));
+            return Err(report!("Malformed pgpass connection line")).attach_with(|| format!("idx_line={idx_line:#?}"));
         };
 
         let port = port_str

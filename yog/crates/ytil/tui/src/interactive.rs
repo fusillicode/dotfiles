@@ -129,13 +129,13 @@ pub fn minimal_select<T: Display>(items: Vec<T>) -> rootcause::Result<Option<T>>
 
             display_texts.iter().position(|t| *t == *output_text)
         })
-        .ok_or_else(|| report!("failed to recover selected item index"))?;
+        .ok_or_else(|| report!("Failed to recover selected item index"))?;
 
     items
         .into_iter()
         .nth(index)
         .map(Some)
-        .ok_or_else(|| report!("selected index out of bounds").attach(format!("index={index}")))
+        .ok_or_else(|| report!("Selected index out of bounds").attach(format!("index={index}")))
 }
 
 /// Displays a text input prompt with the given message, allowing cancellation via `Esc` / `Ctrl-C`.
@@ -179,7 +179,7 @@ pub fn yes_no_select(title: &str) -> rootcause::Result<Option<bool>> {
 /// - No items are selected.
 pub fn require_single<'a, T>(selected: &'a [T], item_name_plural: &str) -> rootcause::Result<&'a T> {
     let [item] = selected else {
-        return Err(report!("expected exactly one selection")
+        return Err(report!("Expected exactly one selection")
             .attach(format!("item_name_plural={item_name_plural}"))
             .attach(format!("selected_count={}", selected.len())));
     };
@@ -215,7 +215,7 @@ where
     let mut item_find = item_find_by_arg(cli_arg);
 
     Ok(Some(items.iter().find(|x| item_find(*x)).cloned().ok_or_else(
-        || report!("missing item matching CLI arg").attach(format!("cli_arg={cli_arg} items={items:#?}")),
+        || report!("Missing item matching CLI arg").attach(format!("cli_arg={cli_arg} items={items:#?}")),
     )?))
 }
 
@@ -271,13 +271,13 @@ where
             }) as Arc<dyn SkimItem>)
         })
         .collect::<Option<Vec<_>>>()
-        .ok_or_else(|| report!("missing ANSI display item while building skim rows"))?;
+        .ok_or_else(|| report!("Missing ANSI display item while building skim rows"))?;
 
     let (tx_items, rx_items) = prelude::unbounded();
 
     tx_items
         .send(skim_items)
-        .map_err(|e| report!("failed to queue skim items").attach(e.to_string()))?;
+        .map_err(|e| report!("Failed to queue skim items").attach(e.to_string()))?;
 
     drop(tx_items);
 
@@ -441,14 +441,14 @@ fn run_skim_with_matcher(
         .build();
 
     let mut skim =
-        Skim::init(options, Some(source)).map_err(|e| report!("skim failed to initialize").attach(e.to_string()))?;
+        Skim::init(options, Some(source)).map_err(|e| report!("Failed to initialize skim").attach(e.to_string()))?;
 
     skim.app_mut().matcher = matcher;
     skim.start();
 
     if skim.should_enter() {
         skim.init_tui()
-            .map_err(|e| report!("skim failed to initialize TUI").attach(e.to_string()))?;
+            .map_err(|e| report!("Failed to initialize the skim TUI").attach(e.to_string()))?;
 
         let task = async {
             skim.enter().await.map_err(|e| e.to_string())?;
@@ -458,12 +458,12 @@ fn run_skim_with_matcher(
         };
 
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            task::block_in_place(|| handle.block_on(task)).map_err(|e| report!("skim failed to run").attach(e))?;
+            task::block_in_place(|| handle.block_on(task)).map_err(|e| report!("Failed to run skim").attach(e))?;
         } else {
             tokio::runtime::Runtime::new()
-                .map_err(|e| report!("failed to create tokio runtime").attach(e.to_string()))?
+                .map_err(|e| report!("Failed to create tokio runtime").attach(e.to_string()))?
                 .block_on(task)
-                .map_err(|e| report!("skim failed to run").attach(e))?;
+                .map_err(|e| report!("Failed to run skim").attach(e))?;
         }
     }
 
@@ -475,7 +475,7 @@ fn run_simple_prompt(options: SkimOptions, input: &str) -> rootcause::Result<Opt
     let skim_items = SkimItemReader::default().of_bufread(Cursor::new(input.to_owned()));
 
     let output =
-        Skim::run_with(options, Some(skim_items)).map_err(|e| report!("skim failed to run").attach(e.to_string()))?;
+        Skim::run_with(options, Some(skim_items)).map_err(|e| report!("Failed to run skim").attach(e.to_string()))?;
 
     if output.is_abort {
         return Ok(None);
@@ -493,7 +493,7 @@ fn run_skim_prompt<T: Display>(items: &[T], options: SkimOptions) -> rootcause::
     let skim_items = SkimItemReader::new(reader_options).of_bufread(Cursor::new(input));
 
     let output =
-        Skim::run_with(options, Some(skim_items)).map_err(|e| report!("skim failed to run").attach(e.to_string()))?;
+        Skim::run_with(options, Some(skim_items)).map_err(|e| report!("Failed to run skim").attach(e.to_string()))?;
 
     Ok((output, display_texts))
 }
@@ -676,7 +676,7 @@ mod tests {
 
         assert_that!(
             (super::require_single(&selected, "items")).map(|_| ()),
-            err(displays_as(contains_substring("expected exactly one selection")))
+            err(displays_as(contains_substring("Expected exactly one selection")))
         );
     }
 

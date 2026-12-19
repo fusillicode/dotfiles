@@ -182,7 +182,7 @@ impl RenderCoordinator {
         let completed = self
             .in_flight
             .take()
-            .ok_or_else(|| report!("muxr client stdout completed an unknown render"))?;
+            .ok_or_else(|| report!("Client stdout completed an unknown render"))?;
 
         renderer.acknowledge_presentation(&completed);
         self.committed = Some(completed);
@@ -247,7 +247,7 @@ async fn run_interactive(
 
     let edge_scroll_tick_start = tokio::time::Instant::now()
         .checked_add(SELECTION_EDGE_SCROLL_INTERVAL)
-        .ok_or_else(|| report!("muxr selection edge scroll interval overflowed"))?;
+        .ok_or_else(|| report!("Selection edge scroll interval overflowed"))?;
 
     let mut edge_scroll_tick = time::interval_at(edge_scroll_tick_start, SELECTION_EDGE_SCROLL_INTERVAL);
     edge_scroll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -296,11 +296,11 @@ async fn run_interactive(
             },
             stdout_failure = &mut stdout_failure_receiver => {
                 let error = stdout_failure.unwrap_or_else(|_| "stdout worker stopped unexpectedly".to_owned());
-                return Err(report!("muxr client stdout worker failed").attach(error));
+                return Err(report!("Client stdout worker failed").attach(error));
             },
             completed = stdout_completion_receiver.recv() => {
                 if completed.is_none() {
-                    return Err(report!("muxr client stdout completion worker stopped unexpectedly"));
+                    return Err(report!("Client stdout completion worker stopped unexpectedly"));
                 }
                 render_coordinator.complete(&mut renderer, &stdout_sender)?;
             },
@@ -329,7 +329,7 @@ async fn handle_server_event(
 ) -> rootcause::Result<InteractiveFlow> {
     match event {
         ServerEvent::Deleted | ServerEvent::Detached => Ok(InteractiveFlow::Stop),
-        ServerEvent::Error(error) => Err(report!("muxr server returned error")
+        ServerEvent::Error(error) => Err(report!("Server returned error")
             .attach(format!("code={}", error.code()))
             .attach(format!("msg={}", error.msg()))),
         ServerEvent::Ping => Ok(if control_sender.send(ClientRequest::Pong).await.is_ok() {
@@ -989,7 +989,7 @@ mod tests {
                 .borrow()
                 .get(index)
                 .cloned()
-                .ok_or_else(|| report!("muxr coordinator test transaction is missing").attach(format!("index={index}")))
+                .ok_or_else(|| report!("Coordinator test transaction is missing").attach(format!("index={index}")))
         }
     }
 
@@ -1048,7 +1048,7 @@ mod tests {
                 let mut connection = listener.accept().await?;
 
                 let Some(request) = connection.recv_request().await? else {
-                    return Err(report!("expected forwarded client request"));
+                    return Err(report!("Expected forwarded client request"));
                 };
 
                 Ok::<ClientRequest, rootcause::Report>(request)
@@ -1070,7 +1070,7 @@ mod tests {
 
             let first_request = server_handle
                 .await
-                .map_err(|error| report!("muxr forward test socket task panicked").attach(format!("{error}")))??;
+                .map_err(|error| report!("Forward test socket task panicked").attach(format!("{error}")))??;
 
             assert_that!(first_request, eq(ClientRequest::Pong));
             drop(control_sender);
@@ -1078,7 +1078,7 @@ mod tests {
 
             writer_handle
                 .await
-                .map_err(|error| report!("muxr forward test writer task panicked").attach(format!("{error}")))??;
+                .map_err(|error| report!("Forward test writer task panicked").attach(format!("{error}")))??;
 
             Ok(())
         })
@@ -1099,7 +1099,7 @@ mod tests {
 
                 for _ in 0..3 {
                     let Some(request) = connection.recv_request().await? else {
-                        return Err(report!("expected forwarded stdin request"));
+                        return Err(report!("Expected forwarded stdin request"));
                     };
 
                     requests.push(request);
@@ -1131,9 +1131,9 @@ mod tests {
                 input_receiver,
             ));
 
-            let requests = server_handle.await.map_err(|error| {
-                report!("muxr forward order test socket task panicked").attach(format!("{error}"))
-            })??;
+            let requests = server_handle
+                .await
+                .map_err(|error| report!("Forward order test socket task panicked").attach(format!("{error}")))??;
 
             assert_that!(
                 requests,
@@ -1144,9 +1144,9 @@ mod tests {
                 ])
             );
 
-            writer_handle.await.map_err(|error| {
-                report!("muxr forward order test writer task panicked").attach(format!("{error}"))
-            })??;
+            writer_handle
+                .await
+                .map_err(|error| report!("Forward order test writer task panicked").attach(format!("{error}")))??;
 
             Ok(())
         })
@@ -1167,7 +1167,7 @@ mod tests {
 
                 for _ in 0..2 {
                     let Some(request) = connection.recv_request().await? else {
-                        return Err(report!("expected forwarded stdin detach request"));
+                        return Err(report!("Expected forwarded stdin detach request"));
                     };
 
                     requests.push(request);
@@ -1197,7 +1197,7 @@ mod tests {
 
             let requests = server_handle
                 .await
-                .map_err(|error| report!("muxr forward EOF test socket task panicked").attach(format!("{error}")))??;
+                .map_err(|error| report!("Forward EOF test socket task panicked").attach(format!("{error}")))??;
 
             assert_that!(
                 requests,
@@ -1206,7 +1206,7 @@ mod tests {
 
             writer_handle
                 .await
-                .map_err(|error| report!("muxr forward EOF test writer task panicked").attach(format!("{error}")))??;
+                .map_err(|error| report!("Forward EOF test writer task panicked").attach(format!("{error}")))??;
 
             Ok(())
         })
@@ -1446,9 +1446,9 @@ mod tests {
 
                 handle
                     .join()
-                    .map_err(|error| report!("muxr mouse input test thread panicked").attach(format!("{error:?}")))?;
+                    .map_err(|error| report!("Mouse input test thread panicked").attach(format!("{error:?}")))?;
 
-                return Err(report!("muxr mouse motion blocked on full input-action queue").attach(format!("{error}")));
+                return Err(report!("Mouse motion blocked on full input-action queue").attach(format!("{error}")));
             }
         };
 
@@ -1464,7 +1464,7 @@ mod tests {
 
         handle
             .join()
-            .map_err(|error| report!("muxr mouse input test thread panicked").attach(format!("{error:?}")))?;
+            .map_err(|error| report!("Mouse input test thread panicked").attach(format!("{error:?}")))?;
 
         Ok(())
     }
@@ -1517,7 +1517,7 @@ mod tests {
 
         handle
             .join()
-            .map_err(|error| report!("muxr mouse input test thread panicked").attach(format!("{error:?}")))?;
+            .map_err(|error| report!("Mouse input test thread panicked").attach(format!("{error:?}")))?;
 
         Ok(())
     }
@@ -1587,7 +1587,7 @@ mod tests {
 
         let initial = renderer
             .set_selection_edge_drag(ClientMousePosition { row: 2, col: 1 }, None)
-            .ok_or_else(|| report!("expected initial muxr edge scroll request"))?;
+            .ok_or_else(|| report!("Expected initial muxr edge scroll request"))?;
 
         let expected = ClientRequest::ScrollPaneLineAt {
             direction: PaneScrollDirection::Down,
@@ -1643,7 +1643,7 @@ mod tests {
 
         let request = renderer
             .set_selection_edge_drag(ClientMousePosition { row: 2, col: 1 }, None)
-            .ok_or_else(|| report!("expected muxr edge scroll request"))?;
+            .ok_or_else(|| report!("Expected muxr edge scroll request"))?;
 
         assert_that!(
             send_edge_scroll_request(&input_sender, &mut renderer, request),

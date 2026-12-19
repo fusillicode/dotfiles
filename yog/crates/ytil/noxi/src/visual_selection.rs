@@ -224,7 +224,7 @@ impl SelectionBounds {
         let (start, end) = first.sort(second);
 
         if start.buf_id != end.buf_id {
-            Err(report!("mismatched buffer ids")).attach_with(|| format!("start={start:#?} end={end:#?}"))?;
+            Err(report!("Mismatched buffer ids")).attach_with(|| format!("start={start:#?} end={end:#?}"))?;
         }
 
         Ok(Self {

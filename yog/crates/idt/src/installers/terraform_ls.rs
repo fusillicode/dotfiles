@@ -50,7 +50,7 @@ impl Installer for TerraformLs<'_> {
 
         let latest_release = latest_release_tag
             .get(1..)
-            .ok_or_else(|| rootcause::report!("error trimming 'v' prefix from release tag"))
+            .ok_or_else(|| rootcause::report!("Error trimming 'v' prefix from release tag"))
             .attach_with(|| format!("tag={latest_release_tag:?}"))?;
 
         let filename = format!("{0}_{latest_release}_{os}_{arch}.zip", self.bin_name());

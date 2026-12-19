@@ -89,28 +89,28 @@ async fn attach(
         })),
     )
     .await
-    .map_err(|_| AttachFailure::Unusable(report!("timed out writing muxr attach request")))?
+    .map_err(|_| AttachFailure::Unusable(report!("Timed out writing muxr attach request")))?
     .map_err(AttachFailure::Unusable)?;
 
     let (layout, pane_regions) = match time::timeout(ATTACH_TIMEOUT, connection.recv_event())
         .await
-        .map_err(|_| AttachFailure::Unusable(report!("timed out waiting for muxr attach response")))?
+        .map_err(|_| AttachFailure::Unusable(report!("Timed out waiting for muxr attach response")))?
         .map_err(AttachFailure::Unusable)?
     {
         Some(ServerEvent::Attached(attached)) => (attached.layout, attached.pane_regions),
         Some(ServerEvent::Error(error)) => {
             return Err(AttachFailure::Rejected(
-                report!("muxr server rejected attach")
+                report!("Server rejected attach")
                     .attach(format!("code={}", error.code()))
                     .attach(format!("msg={}", error.msg())),
             ));
         }
         Some(event) => {
             return Err(AttachFailure::Unusable(
-                report!("unexpected muxr server attach event").attach(format!("{event:?}")),
+                report!("Unexpected muxr server attach event").attach(format!("{event:?}")),
             ));
         }
-        None => return Err(AttachFailure::Unusable(report!("muxr server closed before attach"))),
+        None => return Err(AttachFailure::Unusable(report!("Server closed before attach"))),
     };
 
     let (reader, writer) = connection.split();
@@ -126,7 +126,7 @@ async fn attach(
 async fn connect_with_timeout(paths: &SessionPaths) -> Result<ClientConnection, AttachFailure> {
     time::timeout(ATTACH_TIMEOUT, ClientConnection::connect(&paths.socket))
         .await
-        .map_err(|_| AttachFailure::Unusable(report!("timed out connecting muxr session socket")))?
+        .map_err(|_| AttachFailure::Unusable(report!("Timed out connecting muxr session socket")))?
         .map_err(AttachFailure::Unusable)
 }
 
@@ -158,7 +158,7 @@ fn server_startup_failure_error(error: Report, server_log_locator: &ServerLogLoc
     // The server owns log timestamp generation, and startup failures may happen before attach can return it. Use the
     // spawned pid as the stable client-known part of the debug hint instead of scanning logs during startup failure.
     error
-        .attach("muxr server did not become attachable after start")
+        .attach("Server did not become attachable after start")
         .attach(format!("server_pid={}", server_log_locator.pid))
         .attach(format!("logs_dir={}", server_log_locator.logs_dir.display()))
         .attach(format!("log_pattern={}", server_log_locator.file_pattern))
@@ -204,7 +204,7 @@ async fn guard_external_start_seed(
 }
 
 fn external_layout_existing_session_error(session: &SessionName, external_layout: &Path, state: &str) -> Report {
-    report!("muxr external layout can only seed a new session")
+    report!("External layout can only seed a new session")
         .attach(format!("session={session}"))
         .attach(format!("layout={}", external_layout.display()))
         .attach(format!("state={state}"))
@@ -247,7 +247,7 @@ mod tests {
 
         assert_that!(
             error.to_string(),
-            contains_substring("muxr external layout can only seed a new session")
+            contains_substring("External layout can only seed a new session")
         );
         assert_that!(error.to_string(), contains_substring("state=persisted-layout"));
 
@@ -279,14 +279,14 @@ mod tests {
 
             handle
                 .await
-                .map_err(|error| report!("muxr live layout guard test task panicked").attach(format!("{error}")))??;
+                .map_err(|error| report!("Live layout guard test task panicked").attach(format!("{error}")))??;
 
             Ok::<_, rootcause::Report>(error)
         })?;
 
         assert_that!(
             error.to_string(),
-            contains_substring("muxr external layout can only seed a new session")
+            contains_substring("External layout can only seed a new session")
         );
         assert_that!(error.to_string(), contains_substring("state=live"));
 
@@ -338,17 +338,14 @@ mod tests {
                 |failure| match failure {
                     AttachFailure::Rejected(error) | AttachFailure::Unusable(error) => error,
                 },
-                |_| report!("expected rejected attach"),
+                |_| report!("Expected rejected attach"),
             );
 
-            assert_that!(
-                attach_error.to_string(),
-                contains_substring("muxr server rejected attach")
-            );
+            assert_that!(attach_error.to_string(), contains_substring("Server rejected attach"));
 
             handle
                 .await
-                .map_err(|error| report!("muxr rejected attach test task panicked").attach(format!("{error}")))??;
+                .map_err(|error| report!("Rejected attach test task panicked").attach(format!("{error}")))??;
 
             Ok(())
         })
@@ -385,7 +382,7 @@ mod tests {
 
             handle
                 .await
-                .map_err(|error| report!("muxr live attach test task panicked").attach(format!("{error}")))??;
+                .map_err(|error| report!("Live attach test task panicked").attach(format!("{error}")))??;
 
             Ok(())
         })
@@ -407,7 +404,7 @@ mod tests {
 
             assert_that!(
                 open_result.as_ref().map(|_| ()).map_err(ToString::to_string),
-                err(contains_substring("muxr server did not become attachable after start"))
+                err(contains_substring("Server did not become attachable after start"))
             );
 
             let error = open_result.map_or_else(|error| error.to_string(), |_| String::new());

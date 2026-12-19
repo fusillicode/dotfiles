@@ -151,7 +151,7 @@ pub fn enable_auto_merge(pr_number: usize) -> rootcause::Result<()> {
 /// - Title is empty or `gh pr create` fails.
 pub fn create(title: &str) -> rootcause::Result<String> {
     if title.is_empty() {
-        bail!("error cannot create GitHub PR with empty title");
+        bail!("Error cannot create GitHub PR with empty title");
     }
 
     let output = Command::new("gh")

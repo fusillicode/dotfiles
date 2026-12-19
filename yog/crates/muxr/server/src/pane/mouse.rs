@@ -158,11 +158,9 @@ pub fn encode_pty_mouse_event(
         return Ok(None);
     };
 
-    let row = row.checked_add(1).ok_or_else(|| report!("muxr mouse row overflowed"))?;
+    let row = row.checked_add(1).ok_or_else(|| report!("Mouse row overflowed"))?;
 
-    let col = col
-        .checked_add(1)
-        .ok_or_else(|| report!("muxr mouse column overflowed"))?;
+    let col = col.checked_add(1).ok_or_else(|| report!("Mouse column overflowed"))?;
 
     match protocol.encoding {
         TerminalMouseProtocolEncoding::Sgr => Ok(Some(sgr_mouse_event_bytes(event, row, col))),

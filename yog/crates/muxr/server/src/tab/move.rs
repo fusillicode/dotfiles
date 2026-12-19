@@ -20,7 +20,7 @@ impl SessionLayout {
         let tab_index = self.active_tab_index()?;
 
         let Some(next_index) = tab_index.checked_add(1) else {
-            return Err(report!("muxr next tab index overflowed"));
+            return Err(report!("Next tab index overflowed"));
         };
 
         if next_index < self.entries.len() {

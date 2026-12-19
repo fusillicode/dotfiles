@@ -746,7 +746,7 @@ mod tests {
         assert_that!(visible, starts_with("\u{258e}/t/👩‍🌾"));
 
         let Some((before_separator, _)) = visible.split_once(SEPARATOR) else {
-            return Err(report!("expected tab-bar separator"));
+            return Err(report!("Expected tab-bar separator"));
         };
 
         assert_that!(
@@ -923,7 +923,7 @@ mod tests {
 
     impl CountingWriter {
         fn rendered_string(&self) -> rootcause::Result<String> {
-            Ok(String::from_utf8(self.bytes.clone()).context("muxr tab bar test output was not utf8")?)
+            Ok(String::from_utf8(self.bytes.clone()).context("Tab bar test output was not UTF-8")?)
         }
     }
 

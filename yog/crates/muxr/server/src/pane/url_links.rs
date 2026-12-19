@@ -33,7 +33,7 @@ impl PaneUrlLink {
             .position
             .row
             .checked_add(offset)
-            .ok_or_else(|| report!("muxr pane URL link row overflowed"))?;
+            .ok_or_else(|| report!("Pane URL link row overflowed"))?;
 
         Ok(self)
     }
@@ -113,11 +113,11 @@ pub fn detect_visible_url_links_for_rows(
 
         let range_rows = rows
             .get(start..end)
-            .ok_or_else(|| report!("muxr pane URL dependency rows are outside the visible snapshot"))?;
+            .ok_or_else(|| report!("Pane URL dependency rows are outside the visible snapshot"))?;
 
         let range_wraps = row_wraps
             .get(start..end)
-            .ok_or_else(|| report!("muxr pane URL dependency wraps are outside the visible snapshot"))?;
+            .ok_or_else(|| report!("Pane URL dependency wraps are outside the visible snapshot"))?;
 
         for link in detect_visible_url_links(range_rows, range_wraps)? {
             links.push(link.offset_row(start)?);
@@ -264,7 +264,7 @@ fn mark_cell_linked(linked_cells: &mut [Vec<LinkCellState>], position: CellPosit
         .get_mut(position.row)
         .and_then(|row| row.get_mut(position.cell))
     else {
-        return Err(report!("muxr pane url link position is outside visible rows"));
+        return Err(report!("Pane URL link position is outside visible rows"));
     };
 
     *cell = LinkCellState::Linked;
@@ -594,11 +594,11 @@ mod tests {
         let links = crate::pane::url_links::tests::detect_visible_url_links(&rows, &soft_wraps(&rows))?;
 
         assert_linked_text(&rows, &links, uri, uri);
-        let uri_start = text.find(uri).context("muxr test URI is missing from text")?;
+        let uri_start = text.find(uri).context("Test URI is missing from text")?;
 
         let uri_end = uri_start
             .checked_add(uri.len())
-            .context("muxr test URI position overflowed")?;
+            .context("Test URI position overflowed")?;
 
         assert_that!(
             links,
@@ -731,7 +731,7 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(row, line)| {
-                let row = u16::try_from(row).context("muxr test row overflowed")?;
+                let row = u16::try_from(row).context("Test row overflowed")?;
 
                 RenderRowSpan::new(row, 0, line.chars().map(crate::pane::url_links::tests::cell).collect())
             })

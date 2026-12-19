@@ -22,7 +22,7 @@ fn test_lifecycle_when_screen_observation_is_disabled_uses_activity_tracking() -
         .processes
         .iter_mut()
         .find(|process| process.id == TrackedProcessId::Codex)
-        .ok_or_else(|| rootcause::report!("missing Codex config"))?;
+        .ok_or_else(|| rootcause::report!("Missing Codex config"))?;
 
     codex.screen_observation = None;
     let mut processes = PaneTrackedProcesses::default();
@@ -690,7 +690,7 @@ fn test_guard_quiet_deadlines_when_identity_is_unknown_keeps_busy_until_confirme
     processes
         .by_pane
         .get_mut(&pane_id)
-        .ok_or_else(|| rootcause::report!("missing lifecycle"))?
+        .ok_or_else(|| rootcause::report!("Missing lifecycle"))?
         .record_screen_activity(ScreenObservation::Busy, then);
 
     test_that::assert_that!(
@@ -767,7 +767,7 @@ fn test_guard_quiet_deadlines_when_cancellation_splits_words_clears_work(
     processes
         .by_pane
         .get_mut(&pane_id)
-        .ok_or_else(|| rootcause::report!("missing lifecycle"))?
+        .ok_or_else(|| rootcause::report!("Missing lifecycle"))?
         .record_screen_activity(ScreenObservation::Busy, now);
 
     let mut terminal = TerminalState::with_scrollback(&TerminalSize::new(10, 12)?, MuxrConfig::new()?.scrollback);
@@ -806,13 +806,13 @@ pub(super) fn tracked_process(executable: &str) -> rootcause::Result<TrackedProc
     MuxrConfig::new()?
         .tracked_process_for_cmd(executable, None)
         .cloned()
-        .ok_or_else(|| rootcause::report!("expected configured tracked process"))
+        .ok_or_else(|| rootcause::report!("Expected configured tracked process"))
 }
 
 pub(super) fn instant_after(instant: Instant, duration: Duration) -> rootcause::Result<Instant> {
     instant
         .checked_add(duration)
-        .ok_or_else(|| rootcause::report!("test instant overflowed"))
+        .ok_or_else(|| rootcause::report!("Test instant overflowed"))
 }
 
 fn pane_tracked_process_status(pane_tracked_processes: &PaneTrackedProcesses, pane_id: PaneId) -> TrackedProcessState {
@@ -830,11 +830,11 @@ fn mark_pane_quiet(
     let lifecycle = processes
         .by_pane
         .get_mut(&pane_id)
-        .ok_or_else(|| rootcause::report!("missing test lifecycle"))?;
+        .ok_or_else(|| rootcause::report!("Missing test lifecycle"))?;
 
     let deadline = lifecycle
         .quiet_deadline(focus)?
-        .ok_or_else(|| rootcause::report!("test lifecycle has no quiet deadline"))?;
+        .ok_or_else(|| rootcause::report!("Test lifecycle has no quiet deadline"))?;
 
     lifecycle.mark_quiet_if_due(deadline, focus);
 
@@ -860,7 +860,7 @@ fn tracked_process_snapshot_pane(
         .panes()
         .find(|(snapshot_pane_id, _pane)| *snapshot_pane_id == pane_id)
         .map(|(_pane_id, pane)| pane)
-        .ok_or_else(|| rootcause::report!("expected tracked process pane snapshot"))
+        .ok_or_else(|| rootcause::report!("Expected tracked process pane snapshot"))
 }
 
 fn layout() -> rootcause::Result<SessionLayout> {

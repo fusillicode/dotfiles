@@ -86,7 +86,7 @@ impl Tab {
             .iter()
             .find(|region| region.id == self.active_pane)
             .ok_or_else(|| {
-                report!("muxr active pane is missing from active tab layout")
+                report!("Active pane is missing from active tab layout")
                     .attach(format!("active_pane={}", self.active_pane))
             })?;
 
@@ -107,7 +107,7 @@ impl Tab {
     pub fn focus_pane(&mut self, pane_id: PaneId) -> rootcause::Result<PaneFocusChange> {
         if self.active_pane == pane_id {
             let Some(pane) = self.pane_tree.pane_mut(pane_id) else {
-                return Err(report!("muxr pane is missing from active tab").attach(format!("pane_id={pane_id}")));
+                return Err(report!("Pane is missing from active tab").attach(format!("pane_id={pane_id}")));
             };
 
             return Ok(
@@ -122,7 +122,7 @@ impl Tab {
         let focus_seq = self.next_focus_seq()?;
 
         let Some(pane) = self.pane_tree.pane_mut(pane_id) else {
-            return Err(report!("muxr pane is missing from active tab").attach(format!("pane_id={pane_id}")));
+            return Err(report!("Pane is missing from active tab").attach(format!("pane_id={pane_id}")));
         };
 
         pane.set_focus_seq(focus_seq);

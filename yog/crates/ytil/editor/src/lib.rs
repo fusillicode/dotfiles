@@ -50,7 +50,7 @@ impl FromStr for Editor {
         match value {
             "hx" => Ok(Self::Hx),
             "nvim" | "nv" => Ok(Self::Nvim),
-            unknown => Err(report!("unknown editor").attach(format!("value={unknown}"))),
+            unknown => Err(report!("Unknown editor").attach(format!("value={unknown}"))),
         }
     }
 }
@@ -86,7 +86,7 @@ impl TryFrom<(&str, i64, &[WeztermPane])> for FileToOpen {
         let mut source_pane_absolute_cwd = panes
             .iter()
             .find(|pane| pane.pane_id == pane_id)
-            .ok_or_else(|| report!("missing pane"))
+            .ok_or_else(|| report!("Missing pane"))
             .attach_with(|| format!("pane_id={pane_id} panes={panes:#?}"))?
             .absolute_cwd();
 
@@ -95,7 +95,7 @@ impl TryFrom<(&str, i64, &[WeztermPane])> for FileToOpen {
         Ok(Self::from_str(
             source_pane_absolute_cwd
                 .to_str()
-                .ok_or_else(|| report!("cannot get path str"))
+                .ok_or_else(|| report!("Cannot get path str"))
                 .attach_with(|| format!("path={}", source_pane_absolute_cwd.display()))?,
         )
         .context("error parsing file to open")
@@ -112,7 +112,7 @@ impl FromStr for FileToOpen {
 
         let path = parts
             .next()
-            .ok_or_else(|| report!("file path missing"))
+            .ok_or_else(|| report!("File path missing"))
             .attach_with(|| format!("str={s}"))?;
 
         let line_nbr = parts
@@ -136,7 +136,7 @@ impl FromStr for FileToOpen {
             .context("error checking if file exists")
             .attach_with(|| format!("path={path:?}"))?
         {
-            Err(report!("file missing")).attach_with(|| format!("path={path}"))?;
+            Err(report!("File missing")).attach_with(|| format!("path={path}"))?;
         }
 
         Ok(Self {

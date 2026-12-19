@@ -75,7 +75,7 @@ pub fn build_ansi_display_items(display_texts: &[String]) -> rootcause::Result<V
     }
 
     if items.len() != display_texts.len() {
-        return Err(report!("failed to build ANSI display items")
+        return Err(report!("Failed to build ANSI display items")
             .attach(format!("expected={}", display_texts.len()))
             .attach(format!("actual={}", items.len())));
     }

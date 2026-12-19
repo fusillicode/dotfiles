@@ -93,7 +93,7 @@ impl TerminalSnapshot {
 
     pub(crate) fn apply_update(&mut self, update: Self) -> rootcause::Result<Vec<u16>> {
         if self.size != update.size {
-            return Err(rootcause::report!("muxr terminal snapshot update changed size"));
+            return Err(rootcause::report!("Terminal snapshot update changed size"));
         }
 
         self.cursor = update.cursor;
@@ -110,7 +110,7 @@ impl TerminalSnapshot {
             let target = self
                 .rows
                 .get_mut(usize::from(row.row()))
-                .ok_or_else(|| rootcause::report!("muxr terminal snapshot update row is outside its cache"))?;
+                .ok_or_else(|| rootcause::report!("Terminal snapshot update row is outside its cache"))?;
 
             *target = row;
         }
@@ -306,7 +306,7 @@ impl TerminalState {
     pub fn visible_top_row(&self) -> rootcause::Result<u64> {
         let grid = &self.rio.terminal().grid;
         let retained_top = grid.history_size().saturating_sub(grid.display_offset());
-        let retained_top = u64::try_from(retained_top).context("muxr pane visible top row overflowed")?;
+        let retained_top = u64::try_from(retained_top).context("Pane visible top row overflowed")?;
 
         Ok(grid.lines_evicted().saturating_add(retained_top))
     }

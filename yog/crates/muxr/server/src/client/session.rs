@@ -271,7 +271,7 @@ pub async fn handle_client(
 
     bridge_handle
         .await
-        .map_err(|error| report!("muxr server pty bridge task panicked").attach(format!("{error}")))?;
+        .map_err(|error| report!("Server PTY bridge task panicked").attach(format!("{error}")))?;
 
     let result = match result {
         Ok(()) => restore_result.map(|_| ()),

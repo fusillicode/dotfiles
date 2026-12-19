@@ -51,7 +51,7 @@ impl FromStr for CmdKind {
             "lint" => Ok(Self::Lint),
             "release-native" => Ok(Self::ReleaseNative),
             "test" => Ok(Self::Test),
-            unknown => rootcause::bail!("unknown evoke ci command: {unknown}\n{CI_USAGE}"),
+            unknown => rootcause::bail!("Unknown evoke ci command: {unknown}\n{CI_USAGE}"),
         }
     }
 }
@@ -69,7 +69,7 @@ pub fn cmd_from_args(args: &[String]) -> rootcause::Result<Option<CmdKind>> {
     let command = rest.next().map_or("all", String::as_str);
 
     if let Some(extra) = rest.next() {
-        rootcause::bail!("unexpected extra evoke ci arg: {extra}\n{CI_USAGE}");
+        rootcause::bail!("Unexpected extra evoke ci arg: {extra}\n{CI_USAGE}");
     }
 
     Ok(Some(command.parse()?))
@@ -134,7 +134,7 @@ fn run_native_auditable_build(workspace_root: &Path, metadata: &Metadata) -> roo
     let package_names = metadata.native_bin_package_names();
 
     if package_names.is_empty() {
-        rootcause::bail!("no native binary packages found for auditable build");
+        rootcause::bail!("No native binary packages found for auditable build");
     }
 
     let mut command = ytil_cmd::silent_cmd("cargo");
@@ -158,7 +158,7 @@ fn git_root(workspace_root: &Path) -> rootcause::Result<String> {
         .current_dir(workspace_root);
 
     let output = command.output().context("failed to spawn git rev-parse")?;
-    output.status.exit_ok().context("git rev-parse failed")?;
+    output.status.exit_ok().context("Failed to run git rev-parse")?;
 
     Ok(std::str::from_utf8(&output.stdout)
         .context("failed to decode git rev-parse stdout")?

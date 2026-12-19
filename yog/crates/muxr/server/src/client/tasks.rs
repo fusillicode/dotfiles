@@ -136,5 +136,5 @@ async fn read_client_handshake(connection: &mut ServerConnection) -> rootcause::
 async fn join_client_task(handle: JoinHandle<rootcause::Result<()>>) -> rootcause::Result<()> {
     handle
         .await
-        .unwrap_or_else(|error| Err(report!("muxr server client task panicked").attach(format!("{error}"))))
+        .unwrap_or_else(|error| Err(report!("Server client task panicked").attach(format!("{error}"))))
 }

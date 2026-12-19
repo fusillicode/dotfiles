@@ -290,7 +290,7 @@ pub fn find_latest_installed_rust_toolchain(
         &installed_rust_toolchains,
         unqualified_rustc_commit_date,
     ) else {
-        return Err(report!("no matching installed Rust toolchain found")
+        return Err(report!("No matching installed Rust toolchain found")
             .attach(format!("requested_rust_toolchain={requested_rust_toolchain:?}")));
     };
 
@@ -336,13 +336,13 @@ impl FromStr for InstalledRustToolchain {
             Some(year) if year.len() != 4 || !year.chars().all(|character| character.is_ascii_digit()) => None,
             Some(year) => {
                 let month = components.next().ok_or_else(|| {
-                    report!("installed Rust toolchain date is missing a month")
+                    report!("Installed Rust toolchain date is missing a month")
                         .attach(format!("toolchain_name={value:?}"))
                         .attach(format!("year={year:?}"))
                 })?;
 
                 let day = components.next().ok_or_else(|| {
-                    report!("installed Rust toolchain date is missing a day")
+                    report!("Installed Rust toolchain date is missing a day")
                         .attach(format!("toolchain_name={value:?}"))
                         .attach(format!("year={year:?}"))
                 })?;

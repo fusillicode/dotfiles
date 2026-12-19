@@ -22,10 +22,10 @@ impl TerminalSize {
     /// - Columns or rows are zero.
     pub fn new(cols: u16, rows: u16) -> rootcause::Result<Self> {
         let cols =
-            TerminalDimension::try_new(cols).map_err(|_| report!("invalid muxr terminal size").attach("cols=0"))?;
+            TerminalDimension::try_new(cols).map_err(|_| report!("Invalid muxr terminal size").attach("cols=0"))?;
 
         let rows =
-            TerminalDimension::try_new(rows).map_err(|_| report!("invalid muxr terminal size").attach("rows=0"))?;
+            TerminalDimension::try_new(rows).map_err(|_| report!("Invalid muxr terminal size").attach("rows=0"))?;
 
         Ok(Self { cols, rows })
     }

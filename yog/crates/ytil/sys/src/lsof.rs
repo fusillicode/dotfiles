@@ -58,14 +58,14 @@ fn parse_lsof_output(output: &str) -> rootcause::Result<Vec<ProcessDescription>>
     for mut line in &output.lines().chunks(3) {
         let pid = line
             .next()
-            .ok_or_else(|| report!("error missing pid in lsof line"))?
+            .ok_or_else(|| report!("Error missing pid in lsof line"))?
             .trim_start_matches('p');
 
-        line.next().ok_or_else(|| report!("error missing f in lsof line"))?;
+        line.next().ok_or_else(|| report!("Error missing f in lsof line"))?;
 
         let cwd = line
             .next()
-            .ok_or_else(|| report!("error missing cwd in lsof line"))?
+            .ok_or_else(|| report!("Error missing cwd in lsof line"))?
             .trim_start_matches('n');
 
         out.push(ProcessDescription {

@@ -68,7 +68,7 @@ fn database_path() -> rootcause::Result<PathBuf> {
         if error.kind() == ErrorKind::NotFound {
             report!("Codex log database not found").attach(format!("path={}", database_path.display()))
         } else {
-            report!("cannot read Codex log database metadata")
+            report!("Cannot read Codex log database metadata")
                 .attach(format!("path={} error={error}", database_path.display()))
         }
     })?;

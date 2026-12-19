@@ -67,15 +67,15 @@ struct Batch {
 impl Batch {
     fn prepare(raw: &[OsString]) -> rootcause::Result<Self> {
         let [directory, json] = raw else {
-            return Err(report!("agg checku requires a log directory and a JSON argument"));
+            return Err(report!("Pass a log directory and a JSON argument to agg checku"));
         };
 
-        let json = json.to_str().ok_or_else(|| report!("check arguments must be UTF-8"))?;
+        let json = json.to_str().ok_or_else(|| report!("Check arguments must be UTF-8"))?;
         // The plan is Unicode-only. Python also accepted surrogate-escaped Unix bytes.
         let commands = serde_json::from_str::<Vec<Vec<String>>>(json).context("invalid check arguments")?;
 
         if commands.is_empty() {
-            return Err(report!("agg checku requires at least one command"));
+            return Err(report!("Pass at least one command to agg checku"));
         }
 
         let checks = commands
@@ -88,7 +88,7 @@ impl Batch {
             .context("cannot resolve check log directory")?;
 
         if parent.to_str().is_none() {
-            return Err(report!("check log directory must be UTF-8"));
+            return Err(report!("Check log directory must be UTF-8"));
         }
 
         let mut builder = tempfile::Builder::new();
@@ -125,7 +125,7 @@ impl Check {
             .code()
             .map(u32::cast_signed)
             .or_else(|| status.signal().map(i32::saturating_neg))
-            .ok_or_else(|| report!("check exit code unavailable").attach(format!("{status:?}")))?;
+            .ok_or_else(|| report!("Check exit code unavailable").attach(format!("{status:?}")))?;
 
         Ok(Outcome::Exited { exit_code })
     }
@@ -193,12 +193,12 @@ impl TryFrom<Vec<String>> for Check {
         let program = argv
             .next()
             .filter(|program| !program.is_empty())
-            .ok_or_else(|| report!("each check requires a nonempty executable"))?;
+            .ok_or_else(|| report!("Each check requires a nonempty executable"))?;
 
         let argv = argv.collect::<Vec<_>>();
 
         if program.contains('\0') || argv.iter().any(|arg| arg.contains('\0')) {
-            return Err(report!("check arguments cannot contain NUL bytes"));
+            return Err(report!("Check arguments cannot contain NUL bytes"));
         }
 
         Ok(Self { program, args: argv })

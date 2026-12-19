@@ -70,7 +70,7 @@ impl SrcSkills {
 fn link_skill(skill_dir: &Path, destination_dir: &Path) -> rootcause::Result<SyncOutcome> {
     let skill_name = skill_dir
         .file_name()
-        .ok_or_else(|| report!("skill directory has no name"))?;
+        .ok_or_else(|| report!("Skill directory has no name"))?;
 
     let destination = destination_dir.join(skill_name);
 

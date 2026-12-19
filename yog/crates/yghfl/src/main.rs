@@ -56,7 +56,7 @@ fn main() -> rootcause::Result<()> {
         wezterm_pane_text
             .lines()
             .nth_back(1)
-            .ok_or_else(|| report!("missing hx status line"))
+            .ok_or_else(|| report!("Missing hx status line"))
             .attach_with(|| format!("pane_id={} text={wezterm_pane_text:#?}", hx_pane.pane_id))?,
     )?;
 
@@ -68,9 +68,9 @@ fn main() -> rootcause::Result<()> {
 
     let get_github_repo_url = thread::spawn(move || -> rootcause::Result<Url> {
         match &ytil_gh::get_repo_urls(&git_repo_root_path_clone)?.as_slice() {
-            &[] => Err(report!("missing GitHub repo URL").attach(format!("repo_path={git_repo_root_path_clone:#?}")))?,
+            &[] => Err(report!("Missing GitHub repo URL").attach(format!("repo_path={git_repo_root_path_clone:#?}")))?,
             &[one] => Ok(one.clone()),
-            multi => Err(report!("multiple GitHub repo URLs")
+            multi => Err(report!("Multiple GitHub repo URLs")
                 .attach(format!("URLs={multi:#?} repo_path={git_repo_root_path_clone:#?}")))?,
         }
     });
@@ -127,7 +127,7 @@ fn build_github_link<'a>(
             component
                 .as_os_str()
                 .to_str()
-                .ok_or_else(|| report!("path component invalid utf-8"))
+                .ok_or_else(|| report!("Path component invalid utf-8"))
                 .attach_with(|| format!("component={component:#?}"))?,
         );
     }
@@ -138,7 +138,7 @@ fn build_github_link<'a>(
     github_link
         .path_segments_mut()
         .map_err(|()| {
-            report!("cannot extend url with segments").attach(format!("url={github_repo_url} segments={segments:#?}"))
+            report!("Cannot extend url with segments").attach(format!("url={github_repo_url} segments={segments:#?}"))
         })?
         .extend(&segments);
 

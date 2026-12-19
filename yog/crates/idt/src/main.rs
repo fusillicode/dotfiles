@@ -76,13 +76,13 @@ fn main() -> rootcause::Result<()> {
     let Some(dev_tools_dir) = args.first() else {
         writeln!(stderr, "{}", include_str!("../help.txt"))?;
 
-        return Err(report!("missing dev_tools_dir arg").attach(format!("args={args:#?}")));
+        return Err(report!("Missing dev_tools_dir arg").attach(format!("args={args:#?}")));
     };
 
     let Some(bin_dir) = args.get(1) else {
         writeln!(stderr, "{}", include_str!("../help.txt"))?;
 
-        return Err(report!("missing bin_dir arg").attach(format!("args={args:#?}")));
+        return Err(report!("Missing bin_dir arg").attach(format!("args={args:#?}")));
     };
 
     let dev_tools_dir = dev_tools_dir.trim_end_matches('/');

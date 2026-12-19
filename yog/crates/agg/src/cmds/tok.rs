@@ -35,16 +35,16 @@ impl TryFrom<Vec<OsString>> for Opts {
             .iter()
             .find(|argument| argument.to_string_lossy().starts_with('-') && argument.as_os_str() != "-")
         {
-            return Err(report!("unknown agg tok option").attach(format!("option={}", argument.to_string_lossy())));
+            return Err(report!("Unknown agg tok option").attach(format!("option={}", argument.to_string_lossy())));
         }
 
         let input = match (text, positionals.as_slice()) {
             (Some(text), []) => Input::Text(text),
-            (Some(_), _) => return Err(report!("agg tok cannot combine --text with a file or stdin")),
+            (Some(_), _) => return Err(report!("Cannot combine --text with a file or stdin in agg tok")),
             (None, [path]) if path == "-" => Input::Stdin,
             (None, [path]) => Input::File(PathBuf::from(path)),
-            (None, []) => return Err(report!("agg tok requires a file, --text value, or - for stdin")),
-            (None, _) => return Err(report!("agg tok accepts exactly one file or stdin input")),
+            (None, []) => return Err(report!("Pass a file, --text value, or - for stdin to agg tok")),
+            (None, _) => return Err(report!("Pass exactly one file or - for stdin to agg tok")),
         };
 
         Ok(Self { encoding, input })
@@ -79,7 +79,7 @@ impl Input {
 
 pub fn run(options: &Opts, stdout: &mut impl Write) -> rootcause::Result<()> {
     let encoding = tiktoken::get_encoding(&options.encoding).ok_or_else(|| {
-        report!("unknown token encoding")
+        report!("Unknown token encoding")
             .attach(format!("encoding={}", options.encoding))
             .attach(format!("supported={}", tiktoken::list_encodings().join(", ")))
     })?;
@@ -139,7 +139,7 @@ mod tests {
         assert_that!(
             run(&options, &mut Vec::new()),
             err(displays_as(all!(
-                contains_substring("unknown token encoding"),
+                contains_substring("Unknown token encoding"),
                 contains_substring("encoding=unknown"),
                 contains_substring(DEFAULT_ENCODING)
             )))

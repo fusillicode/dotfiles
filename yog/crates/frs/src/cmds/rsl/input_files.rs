@@ -99,7 +99,7 @@ fn is_regular_file(path: &Path) -> rootcause::Result<bool> {
     match fs::symlink_metadata(path) {
         Ok(metadata) => Ok(metadata.file_type().is_file()),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(report!("could not inspect Git-selected Rust file")
+        Err(error) => Err(report!("Could not inspect Git-selected Rust file")
             .attach(format!("path={}", path.display()))
             .attach(error)),
     }

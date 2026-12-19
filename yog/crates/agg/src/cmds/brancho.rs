@@ -46,22 +46,22 @@ impl TryFrom<Vec<OsString>> for Opts {
         let [branch_type, description]: [OsString; 2] = args
             .finish()
             .try_into()
-            .map_err(|_| report!("agg brancho requires a type and one description"))?;
+            .map_err(|_| report!("Pass a type and one description to agg brancho"))?;
 
         let branch_type = branch_type
             .into_string()
-            .map_err(|_| report!("branch type must be UTF-8"))?;
+            .map_err(|_| report!("Branch type must be UTF-8"))?;
 
         let description = description
             .into_string()
-            .map_err(|_| report!("branch description must be UTF-8"))?;
+            .map_err(|_| report!("Branch description must be UTF-8"))?;
 
         if description.starts_with("--") {
-            return Err(report!("unknown agg brancho option").attach(format!("option={description:?}")));
+            return Err(report!("Unknown agg brancho option").attach(format!("option={description:?}")));
         }
 
         let branch_type = branch_type.parse::<BranchType>().map_err(|_| {
-            report!("invalid branch type")
+            report!("Invalid branch type")
                 .attach(format!("type={branch_type:?}"))
                 .attach(format!("allowed types: {}", BranchType::VARIANTS.join(", ")))
         })?;
@@ -70,7 +70,7 @@ impl TryFrom<Vec<OsString>> for Opts {
 
         if !description.as_bytes().iter().any(u8::is_ascii_alphanumeric) {
             return Err(report!(
-                "empty branch slug: include ASCII letters or digits in the description"
+                "Empty branch slug: include ASCII letters or digits in the description"
             ));
         }
 
@@ -86,7 +86,7 @@ pub fn run(opts: &Opts, stdout: &mut impl Write) -> rootcause::Result<()> {
     let name = opts.branch_name();
 
     if !Branch::name_is_valid(&name).context("cannot validate Git branch name")? {
-        return Err(report!("invalid Git branch name").attach(format!("branch={name:?}")));
+        return Err(report!("Invalid Git branch name").attach(format!("branch={name:?}")));
     }
 
     // Use git2 to check the refs already on disk and keep this preflight independent
@@ -128,7 +128,7 @@ impl TryFrom<String> for Ticket {
         });
 
         if !valid {
-            return Err(report!("invalid branch ticket: expected <non-empty prefix>-<digits>")
+            return Err(report!("Invalid branch ticket: expected <non-empty prefix>-<digits>")
                 .attach(format!("ticket={value:?}")));
         }
 
@@ -171,7 +171,7 @@ fn check_collisions(repository: &Repository, name: &str) -> rootcause::Result<()
 }
 
 fn collision(name: &str, reference: &str) -> Report {
-    report!("branch name collision: try a more descriptive name without a numeric suffix")
+    report!("Branch name collision: try a more descriptive name without a numeric suffix")
         .attach(format!("branch={name:?}"))
         .attach(format!("conflicting ref={reference:?}"))
 }

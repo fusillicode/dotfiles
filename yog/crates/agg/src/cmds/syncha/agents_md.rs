@@ -33,7 +33,7 @@ impl AgentsMd {
 
         match fs::metadata(&path) {
             Ok(metadata) if metadata.is_file() => Ok(Some(Self { path })),
-            Ok(_) => Err(report!("source AGENTS.md must be a file").attach(path.display().to_string())),
+            Ok(_) => Err(report!("Source AGENTS.md must be a file").attach(path.display().to_string())),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(error) => Err(report!(error).attach(path.display().to_string()).into()),
         }
