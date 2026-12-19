@@ -23,6 +23,7 @@ pub fn path_parts(path: &Path) -> Option<Vec<String>> {
         if idx != last_segment && !matches!(&segment.arguments, PathArguments::None) {
             return None;
         }
+
         parts.push(segment.ident.to_string());
     }
 
@@ -65,6 +66,7 @@ pub fn normalize_path(current_module: &[String], parts: &[String]) -> Vec<String
                 } else {
                     normalized.pop();
                 }
+
                 first_item = first_item.saturating_add(1);
             }
         }
@@ -74,6 +76,7 @@ pub fn normalize_path(current_module: &[String], parts: &[String]) -> Vec<String
     if let Some(suffix) = parts.get(first_item..) {
         normalized.extend(suffix.iter().cloned());
     }
+
     normalized
 }
 

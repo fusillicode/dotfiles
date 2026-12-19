@@ -104,6 +104,7 @@ impl Rule for ItemQualificationRule {
             edits: SourceEditor::new(ctx.source),
             findings: Vec::new(),
         };
+
         let idx = common::module_idx(ctx.file);
 
         for scope in &idx.scopes {
@@ -124,6 +125,7 @@ impl Change<'_> {
     fn add_to_plan(&self, plan: &mut RulePlan<'_>) -> rootcause::Result<()> {
         plan.edits.replace_span(self.span, self.name)?;
         plan.record_fixable(self);
+
         Ok(())
     }
 }
@@ -187,11 +189,13 @@ fn analyze_scope(
         .iter()
         .map(|parts| resolve_path(idx, scope, parts))
         .collect();
+
     let types: HashSet<_> = visitor
         .types
         .iter()
         .map(|parts| resolve_path(idx, scope, parts))
         .collect();
+
     let mut imports = ImportEdits::new(scope, info);
     let mut planned_imports = HashMap::new();
     let local = common::local_names(scope.items);
@@ -202,6 +206,7 @@ fn analyze_scope(
 
     for item in visitor.paths {
         let path = item.parts.join("::");
+
         let Some(name) = item.parts.last() else {
             continue;
         };
@@ -212,10 +217,12 @@ fn analyze_scope(
 
         let target = resolve_path(idx, scope, &item.parts);
         let is_trait = traits.contains(&target);
+
         let binding = info
             .imports
             .iter()
             .find(|binding| binding.name == *name && resolve_path(idx, scope, &binding.source_path) == target);
+
         let binding = if binding.is_none() && is_trait {
             info.imports
                 .iter()
@@ -223,10 +230,12 @@ fn analyze_scope(
         } else {
             binding
         };
+
         let short_name = binding
             .map(|binding| &binding.name)
             .or_else(|| planned_imports.get(&target))
             .unwrap_or(name);
+
         let change = Change {
             span: item.span,
             path: &path,
@@ -239,6 +248,7 @@ fn analyze_scope(
         }
 
         let same_module = item.is_local_definition(scope, info);
+
         if (same_module || short_name != name) && local.contains(short_name) {
             let reason = if local.has_unknown_bindings() {
                 ImportError::UnknownBindings
@@ -247,11 +257,13 @@ fn analyze_scope(
                     name: short_name.clone(),
                 }
             };
+
             plan.record_blocked(&change, reason);
             continue;
         }
 
         let needs_import = !same_module && binding.is_none() && !planned_imports.contains_key(&target);
+
         let reason = if needs_import && item.conditional {
             Some(common::conditional_code_reason())
         } else if needs_import && is_trait {
@@ -366,9 +378,11 @@ impl ItemPaths {
         }
 
         let segments: Vec<_> = path.segments.iter().collect();
+
         let type_position = segments
             .iter()
             .position(|segment| segment.ident.to_string().chars().next().is_some_and(char::is_uppercase))?;
+
         let end = type_position.saturating_add(1);
         let prefix = segments.get(..end)?;
 
@@ -383,6 +397,7 @@ impl ItemPaths {
         }
 
         let span = prefix.first()?.ident.span().join(prefix.last()?.ident.span())?;
+
         Some(ItemPath {
             span,
             parts,
@@ -425,6 +440,7 @@ impl<'ast> Visit<'ast> for ItemPaths {
         if let Some(path) = self.path_prefix(path) {
             self.paths.push(path);
         }
+
         visit::visit_path(self, path);
     }
 
@@ -432,6 +448,7 @@ impl<'ast> Visit<'ast> for ItemPaths {
         if let Some((path, _)) = &item.trait_ {
             self.record_trait(path);
         }
+
         visit::visit_item_impl(self, item);
     }
 
@@ -442,9 +459,11 @@ impl<'ast> Visit<'ast> for ItemPaths {
 
     fn visit_type_path(&mut self, path: &'ast TypePath) {
         self.record_qualified_trait(path.qself.as_ref(), &path.path);
+
         if path.qself.is_none() {
             self.record_type(&path.path);
         }
+
         visit::visit_type_path(self, path);
     }
 
@@ -455,25 +474,31 @@ impl<'ast> Visit<'ast> for ItemPaths {
 
     fn visit_expr_struct(&mut self, expression: &'ast ExprStruct) {
         self.record_qualified_trait(expression.qself.as_ref(), &expression.path);
+
         if expression.qself.is_none() {
             self.record_type(&expression.path);
         }
+
         visit::visit_expr_struct(self, expression);
     }
 
     fn visit_pat_struct(&mut self, pattern: &'ast PatStruct) {
         self.record_qualified_trait(pattern.qself.as_ref(), &pattern.path);
+
         if pattern.qself.is_none() {
             self.record_type(&pattern.path);
         }
+
         visit::visit_pat_struct(self, pattern);
     }
 
     fn visit_pat_tuple_struct(&mut self, pattern: &'ast PatTupleStruct) {
         self.record_qualified_trait(pattern.qself.as_ref(), &pattern.path);
+
         if pattern.qself.is_none() {
             self.record_type(&pattern.path);
         }
+
         visit::visit_pat_tuple_struct(self, pattern);
     }
 

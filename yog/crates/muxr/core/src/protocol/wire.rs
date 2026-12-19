@@ -55,6 +55,7 @@ impl ProtocolFrame {
         let mut frame = BytesMut::with_capacity(1_usize.saturating_add(payload.len()));
         frame.extend_from_slice(&[kind as u8]);
         frame.extend_from_slice(payload);
+
         Self(frame.freeze())
     }
 }
@@ -78,6 +79,7 @@ impl TryFrom<&ClientRequest> for ProtocolFrame {
     fn try_from(request: &ClientRequest) -> Result<Self, Self::Error> {
         let payload = rkyv::to_bytes::<rkyv::rancor::Error>(request)
             .map_err(|error| report!("failed to serialize muxr protocol frame").attach(format!("{error:?}")))?;
+
         Ok(Self::from(payload.as_slice()))
     }
 }
@@ -90,8 +92,10 @@ impl TryFrom<&ServerEvent> for ProtocolFrame {
             && render_update_hyperlink_presence(update) == RenderHyperlinkPresence::Present
         {
             let wire_update = HyperlinkTableRenderUpdate::from_domain(update)?;
+
             let payload = rkyv::to_bytes::<rkyv::rancor::Error>(&wire_update)
                 .map_err(|error| report!("failed to serialize muxr protocol frame").attach(format!("{error:?}")))?;
+
             return Ok(Self::from_payload(
                 ProtocolFrameKind::HyperlinkTableRender,
                 payload.as_slice(),
@@ -100,6 +104,7 @@ impl TryFrom<&ServerEvent> for ProtocolFrame {
 
         let payload = rkyv::to_bytes::<rkyv::rancor::Error>(event)
             .map_err(|error| report!("failed to serialize muxr protocol frame").attach(format!("{error:?}")))?;
+
         Ok(Self::from(payload.as_slice()))
     }
 }
@@ -200,8 +205,10 @@ pub fn encode_client_request(request: &ClientRequest) -> rootcause::Result<Proto
 /// - The decoded request cannot be deserialized into valid domain values.
 pub fn decode_client_request(line: &[u8]) -> rootcause::Result<ClientRequest> {
     let payload = decode_domain_payload(line)?;
+
     let archived = rkyv::access::<Archived<ClientRequest>, rkyv::rancor::Error>(&payload)
         .map_err(|error| report!("failed to validate muxr protocol frame").attach(format!("{error:?}")))?;
+
     rkyv::deserialize::<ClientRequest, rkyv::rancor::Error>(archived)
         .map_err(|error| report!("failed to deserialize muxr protocol frame").attach(format!("{error:?}")))
 }
@@ -222,19 +229,23 @@ pub fn encode_server_event(event: &ServerEvent) -> rootcause::Result<ProtocolFra
 pub fn decode_server_event(line: &[u8]) -> rootcause::Result<ServerEvent> {
     let (kind, payload) = protocol_payload(line)?;
     let payload = align_protocol_payload(payload);
+
     match kind {
         ProtocolFrameKind::Domain => {
             let archived = rkyv::access::<Archived<ServerEvent>, rkyv::rancor::Error>(&payload)
                 .map_err(|error| report!("failed to validate muxr protocol frame").attach(format!("{error:?}")))?;
+
             rkyv::deserialize::<ServerEvent, rkyv::rancor::Error>(archived)
                 .map_err(|error| report!("failed to deserialize muxr protocol frame").attach(format!("{error:?}")))
         }
         ProtocolFrameKind::HyperlinkTableRender => {
             let archived = rkyv::access::<Archived<HyperlinkTableRenderUpdate>, rkyv::rancor::Error>(&payload)
                 .map_err(|error| report!("failed to validate muxr protocol frame").attach(format!("{error:?}")))?;
+
             let update = rkyv::deserialize::<HyperlinkTableRenderUpdate, rkyv::rancor::Error>(archived)
                 .map_err(|error| report!("failed to deserialize muxr protocol frame").attach(format!("{error:?}")))?
                 .into_domain()?;
+
             Ok(ServerEvent::Render(update))
         }
     }
@@ -269,6 +280,7 @@ impl HyperlinkTableRenderUpdate {
     fn from_domain(update: &RenderUpdate) -> rootcause::Result<Self> {
         let mut table = HyperlinkTableBuilder::default();
         let frame = HyperlinkTableRenderFrame::from_domain(update, &mut table)?;
+
         Ok(Self {
             frame,
             hyperlinks: table.into_uris(),
@@ -279,6 +291,7 @@ impl HyperlinkTableRenderUpdate {
         let mut hyperlinks = ResolvedHyperlinks::new(self.hyperlinks)?;
         let update = self.frame.into_domain(&mut hyperlinks)?;
         hyperlinks.validate_all_used()?;
+
         Ok(update)
     }
 }
@@ -417,9 +430,11 @@ impl HyperlinkTableRenderCell {
                     .attach("reason=wide continuation must not carry text"));
             }
         };
+
         if let Some(id) = self.hyperlink_id {
             cell = cell.with_hyperlink(hyperlinks.resolve(id)?);
         }
+
         Ok(cell)
     }
 }
@@ -435,12 +450,15 @@ impl HyperlinkTableBuilder {
         if let Some(id) = self.by_uri.get(hyperlink.uri()) {
             return Ok(*id);
         }
+
         let id = u32::try_from(self.uris.len())?
             .checked_add(1)
             .ok_or_else(|| report!("muxr hyperlink table id overflowed"))?;
+
         let uri = hyperlink.uri().to_owned();
         self.by_uri.insert(uri.clone(), id);
         self.uris.push(uri);
+
         Ok(id)
     }
 
@@ -458,13 +476,17 @@ impl ResolvedHyperlinks {
     fn new(uris: Vec<String>) -> rootcause::Result<Self> {
         let mut seen = HashSet::with_capacity(uris.len());
         let mut hyperlinks = Vec::with_capacity(uris.len());
+
         for uri in uris {
             if !seen.insert(uri.clone()) {
                 return Err(report!("invalid muxr hyperlink table").attach("reason=duplicate uri"));
             }
+
             hyperlinks.push(RenderHyperlink::new(uri)?);
         }
+
         let references = vec![HyperlinkReference::Unreferenced; hyperlinks.len()];
+
         Ok(Self { hyperlinks, references })
     }
 
@@ -474,16 +496,20 @@ impl ResolvedHyperlinks {
                 .attach("reason=id must be nonzero")
                 .attach(format!("id={id}")));
         };
+
         let Some(hyperlink) = self.hyperlinks.get(index) else {
             return Err(report!("invalid muxr hyperlink table id")
                 .attach("reason=id is outside hyperlink table")
                 .attach(format!("id={id}"))
                 .attach(format!("table_len={}", self.hyperlinks.len())));
         };
+
         let Some(reference) = self.references.get_mut(index) else {
             return Err(report!("invalid muxr hyperlink table bookkeeping"));
         };
+
         *reference = HyperlinkReference::Referenced;
+
         Ok(hyperlink.clone())
     }
 
@@ -495,6 +521,7 @@ impl ResolvedHyperlinks {
         {
             return Ok(());
         }
+
         Err(report!("invalid muxr hyperlink table").attach("reason=unused uri"))
     }
 }
@@ -507,11 +534,13 @@ enum HyperlinkReference {
 
 fn decode_domain_payload(frame: &[u8]) -> rootcause::Result<AlignedVec> {
     let (kind, payload) = protocol_payload(frame)?;
+
     if kind != ProtocolFrameKind::Domain {
         return Err(report!("invalid muxr protocol frame kind")
             .attach("expected=domain")
             .attach(format!("actual={kind:?}")));
     }
+
     Ok(align_protocol_payload(payload))
 }
 
@@ -519,10 +548,13 @@ fn protocol_payload(frame: &[u8]) -> rootcause::Result<(ProtocolFrameKind, &[u8]
     let Some((&kind, payload)) = frame.split_first() else {
         return Err(report!("empty muxr protocol frame"));
     };
+
     let kind = ProtocolFrameKind::try_from(kind)?;
+
     if payload.is_empty() {
         return Err(report!("empty muxr protocol payload"));
     }
+
     Ok((kind, payload))
 }
 
@@ -530,6 +562,7 @@ fn align_protocol_payload(payload: &[u8]) -> AlignedVec {
     // Socket buffers have arbitrary byte alignment; rkyv checked access requires aligned archived bytes.
     let mut aligned = AlignedVec::with_capacity(payload.len());
     aligned.extend_from_slice(payload);
+
     aligned
 }
 
@@ -615,6 +648,7 @@ mod tests {
             decode_client_request(encode_client_request(&request)?.as_bytes())?,
             eq(request)
         );
+
         Ok(())
     }
 
@@ -640,6 +674,7 @@ mod tests {
         #[case] event: ServerEvent,
     ) -> rootcause::Result<()> {
         assert_that!(decode_server_event(encode_server_event(&event)?.as_bytes())?, eq(event));
+
         Ok(())
     }
 
@@ -649,6 +684,7 @@ mod tests {
         let encoded = encode_server_event(&event)?;
 
         assert_that!(decode_server_event(encoded.as_bytes()), err(anything()));
+
         Ok(())
     }
 
@@ -666,9 +702,11 @@ mod tests {
             ),
             pane_regions: pane_regions_snapshot()?,
         });
+
         let encoded = encode_server_event(&event)?;
 
         assert_that!(decode_server_event(encoded.as_bytes()), err(anything()));
+
         Ok(())
     }
 
@@ -683,9 +721,11 @@ mod tests {
                 vec![self::pane_snapshot(1, "shell")?],
             )?],
         ));
+
         let encoded = encode_server_event(&event)?;
 
         assert_that!(decode_server_event(encoded.as_bytes()), err(anything()));
+
         Ok(())
     }
 
@@ -708,6 +748,7 @@ mod tests {
             format!("{error:?}"),
             contains_substring("invalid muxr protocol frame kind")
         );
+
         Ok(())
     }
 
@@ -719,25 +760,31 @@ mod tests {
         let second = encode_server_event(&event)?;
 
         assert_that!(second.as_bytes(), eq(first.as_bytes()));
+
         let ServerEvent::Render(RenderUpdate::Baseline(decoded)) = decode_server_event(first.as_bytes())? else {
             return Err(report!("expected decoded render baseline"));
         };
+
         let row = decoded
             .rows()
             .first()
             .ok_or_else(|| report!("expected decoded render row"))?;
+
         let first_link = row
             .cells()
             .first()
             .and_then(RenderCell::hyperlink)
             .ok_or_else(|| report!("expected first decoded hyperlink"))?;
+
         let second_link = row
             .cells()
             .get(1)
             .and_then(RenderCell::hyperlink)
             .ok_or_else(|| report!("expected second decoded hyperlink"))?;
+
         assert_that!(first_link.uri(), eq("https://example.com"));
         assert_that!(first_link.shares_uri_with(second_link), eq(true));
+
         Ok(())
     }
 
@@ -754,6 +801,7 @@ mod tests {
         let encoded = encode_hyperlink_table_render_update(&wire_update)?;
 
         assert_that!(decode_server_event(encoded.as_bytes()), err(anything()));
+
         Ok(())
     }
 
@@ -761,9 +809,11 @@ mod tests {
     fn test_hyperlink_table_render_when_url_frame_is_encoded_is_smaller_than_direct_domain_encoding()
     -> rootcause::Result<()> {
         let uri = "https://example.com/muxr/performance/reference";
+
         let cells = (0..320)
             .map(|_| render_cell("x").with_hyperlink_uri(uri))
             .collect::<rootcause::Result<Vec<_>>>()?;
+
         let event = ServerEvent::Render(RenderUpdate::Baseline(RenderBaseline::new(
             1,
             terminal_size(320, 1)?,
@@ -775,6 +825,7 @@ mod tests {
             },
             vec![RenderRowSpan::new(0, 0, cells)?],
         )?));
+
         let direct_payload = rkyv::to_bytes::<rkyv::rancor::Error>(&event)
             .map_err(|error| report!("failed to serialize direct comparison frame").attach(format!("{error:?}")))?;
 
@@ -782,6 +833,7 @@ mod tests {
         let direct_size = 1_usize.saturating_add(direct_payload.len());
 
         assert_that!(table_frame.as_bytes().len(), lt(direct_size));
+
         Ok(())
     }
 
@@ -818,6 +870,7 @@ mod tests {
     fn layout_snapshot() -> rootcause::Result<LayoutSnapshot> {
         let active_tab = TabId::new(1)?;
         let active_pane = PaneId::new(1)?;
+
         let pane = PaneSnapshot {
             tracked_process_state: TrackedProcessState::None,
             cwd: "/tmp".to_owned(),
@@ -826,7 +879,9 @@ mod tests {
             id: active_pane,
             title: "shell".to_owned(),
         };
+
         let tab = TabSnapshot::new(active_tab, "default", active_pane, vec![pane])?;
+
         LayoutSnapshot::new(active_tab, vec![tab])
     }
 
@@ -993,6 +1048,7 @@ mod tests {
                 width: RenderCellWidth::Narrow,
             })
             .collect::<Vec<_>>();
+
         Ok(HyperlinkTableRenderUpdate {
             frame: HyperlinkTableRenderFrame::Baseline {
                 cursor: RenderCursor {
@@ -1012,6 +1068,7 @@ mod tests {
     fn encode_hyperlink_table_render_update(update: &HyperlinkTableRenderUpdate) -> rootcause::Result<ProtocolFrame> {
         let payload = rkyv::to_bytes::<rkyv::rancor::Error>(update)
             .map_err(|error| report!("failed to serialize raw hyperlink-table frame").attach(format!("{error:?}")))?;
+
         Ok(ProtocolFrame::from_payload(
             ProtocolFrameKind::HyperlinkTableRender,
             payload.as_slice(),

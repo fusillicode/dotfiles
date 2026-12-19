@@ -59,9 +59,11 @@ pub enum KeyResolution {
 
 pub fn resolve_key(keybindings: &KeybindingsConfig, input_mode: ServerInputMode, key: &ClientKey) -> KeyResolution {
     let mode = KeybindingMode::from(input_mode);
+
     let Some(action) = keybindings.resolve(mode, key) else {
         return KeyResolution::Raw;
     };
+
     let next_mode = match action {
         KeybindingAction::EnterResizeMode => ServerInputMode::Resize,
         KeybindingAction::ExitResizeMode => ServerInputMode::Normal,
@@ -93,6 +95,7 @@ pub fn resolve_key(keybindings: &KeybindingsConfig, input_mode: ServerInputMode,
         | KeybindingAction::SplitPaneRight
         | KeybindingAction::TogglePaneFullscreen => input_mode,
     };
+
     let cmd = match action {
         KeybindingAction::ClosePane => ClientCmd::ClosePane,
         KeybindingAction::CreateTab => ClientCmd::Tab(TabCmd::Create),
@@ -124,6 +127,7 @@ pub fn resolve_key(keybindings: &KeybindingsConfig, input_mode: ServerInputMode,
         KeybindingAction::SplitPaneRight => ClientCmd::SplitPane(PaneSplitAxis::Vertical),
         KeybindingAction::TogglePaneFullscreen => ClientCmd::TogglePaneFullscreen,
     };
+
     KeyResolution::Cmd { cmd, next_mode }
 }
 
@@ -208,20 +212,24 @@ fn legacy_key_input_bytes(key: &ClientKey) -> Option<Vec<u8>> {
 
 fn legacy_kitty_char_input_bytes(character: char, modifiers: ClientKeyModifiers) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
+
     if modifiers.alt {
         bytes.push(b'\x1b');
     }
+
     if modifiers.ctrl {
         bytes.push(legacy_control_byte(character)?);
     } else {
         let mut buffer = [0; 4];
         bytes.extend(character.encode_utf8(&mut buffer).as_bytes());
     }
+
     Some(bytes)
 }
 
 fn legacy_control_byte(character: char) -> Option<u8> {
     let byte = u8::try_from(u32::from(character)).ok()?;
+
     match byte {
         b'a'..=b'z' => byte.to_ascii_uppercase().checked_sub(b'@'),
         b'A'..=b'Z' => byte.checked_sub(b'@'),
@@ -263,6 +271,7 @@ const fn kitty_key_number(code: ClientKeyCode) -> Option<u16> {
 
 fn serialize_kitty_key(key_number: u16, modifiers: ClientKeyModifiers) -> Vec<u8> {
     let modifier_number = kitty_modifier_number(modifiers);
+
     if modifier_number == 1 {
         format!("\x1b[{key_number}u").into_bytes()
     } else {
@@ -298,13 +307,17 @@ impl KittyKeyboardSequence {
         let Some(body_end) = bytes.len().checked_sub(1) else {
             return Self::Other;
         };
+
         let Some(body) = bytes.get(2..body_end) else {
             return Self::Other;
         };
+
         let mut parts = body.split(|byte| *byte == b';');
+
         if parts.next().and_then(crate::keyboard_input::parse_ascii_u16).is_none() {
             return Self::Other;
         }
+
         match (parts.next(), parts.next()) {
             (None, None) => Self::Kitty,
             (Some(modifier), None) if parse_ascii_u16(modifier).is_some() => Self::Kitty,
@@ -319,13 +332,16 @@ fn parse_ascii_u16(raw: &[u8]) -> Option<u16> {
     }
 
     let mut value = 0_u16;
+
     for byte in raw {
         if !byte.is_ascii_digit() {
             return None;
         }
+
         let digit = u16::from(byte.saturating_sub(b'0'));
         value = value.checked_mul(10)?.checked_add(digit)?;
     }
+
     Some(value)
 }
 
@@ -567,6 +583,7 @@ mod tests {
         #[case] cmd: ClientCmd,
     ) {
         let input_mode = ServerInputMode::Normal;
+
         let key = ClientKey {
             code,
             modifiers,
@@ -622,6 +639,7 @@ mod tests {
     #[test]
     fn test_resolve_key_when_unbound_key_arrives_returns_raw() {
         let input_mode = ServerInputMode::Normal;
+
         let key = ClientKey {
             code: ClientKeyCode::Char('x'),
             modifiers: ClientKeyModifiers::NONE,
@@ -648,6 +666,7 @@ mod tests {
         #[case] cmd: ClientCmd,
     ) {
         let input_mode = ServerInputMode::Resize;
+
         let key = ClientKey {
             code,
             modifiers: ClientKeyModifiers::NONE,
@@ -670,6 +689,7 @@ mod tests {
             modifiers: ClientKeyModifiers::SHIFT_ALT,
             raw_bytes: b"\x1bR".to_vec(),
         };
+
         let exit = ClientKey {
             code: ClientKeyCode::Esc,
             modifiers: ClientKeyModifiers::NONE,

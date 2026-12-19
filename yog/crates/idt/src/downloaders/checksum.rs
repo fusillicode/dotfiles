@@ -45,6 +45,7 @@ pub fn check_download(path: &Path, source: Option<&ChecksumSource>) -> rootcause
     let Some(source) = source else {
         return Ok(ChecksumOutcome::Unavailable);
     };
+
     let start = Instant::now();
     let expected = download_and_find_checksum(source.checksums_url, source.filename)?;
     verify(path, &expected)?;
@@ -71,9 +72,11 @@ pub fn compute_sha256(path: &Path) -> rootcause::Result<String> {
             .read(&mut buf)
             .context("error reading file for checksum")
             .attach_with(|| format!("path={}", path.display()))?;
+
         if n == 0 {
             break;
         }
+
         hasher.update(
             buf.get(..n)
                 .ok_or_else(|| report!("error slicing buffer"))
@@ -150,11 +153,13 @@ fn parse_checksum(content: &str, filename: &str) -> rootcause::Result<String> {
     // Standard multiline format: `<hash>  <filename>` or `<hash> <filename>`
     for line in trimmed.lines() {
         let line = line.trim();
+
         // Split at first whitespace
         if let Some((hash, rest)) = line.split_once(' ') {
             let rest = rest.trim_start();
             // The filename in checksums files may have leading `*` (binary mode indicator)
             let entry_filename = rest.strip_prefix('*').unwrap_or(rest);
+
             if entry_filename == filename {
                 return Ok(hash.to_owned());
             }
@@ -187,6 +192,7 @@ mod tests {
     #[test]
     fn test_parse_checksum_returns_error_when_not_found() {
         let content = "abc123  foo.tar.gz\ndef456  bar.zip\n";
+
         assert_that!(
             (parse_checksum(content, "missing.txt")).map(|_| ()),
             err(displays_as(contains_substring("error checksum entry not found")))
@@ -230,6 +236,7 @@ mod tests {
             &file_path,
             "0000000000000000000000000000000000000000000000000000000000000000",
         );
+
         assert_that!(verify_result.as_ref(), err(anything()));
         let err = verify_result.expect_err("mismatched hash should fail verification");
         assert_that!(err.to_string(), contains_substring("error checksum mismatch"));

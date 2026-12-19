@@ -97,6 +97,7 @@ impl RenderInput {
                             .attach(format!("pane={}", region.id))
                     })?
                     .pane_render_metadata()?;
+
                 PaneRegionSnapshot::new(
                     region.id,
                     region.area.origin.col,
@@ -109,6 +110,7 @@ impl RenderInput {
                 .and_then(|region| region.with_wrapped_rows(metadata.visible_row_wraps().to_vec()))
             })
             .collect::<rootcause::Result<Vec<_>>>()?;
+
         PaneRegionsSnapshot::new(regions)
     }
 
@@ -129,6 +131,7 @@ impl RenderInput {
         // Compare the complete newest state with the compositor's last sent frame so no earlier pane damage is lost
         // with the discarded input.
         self.damage = ClientRenderDmg::Full;
+
         self
     }
 }
@@ -167,6 +170,7 @@ impl RenderWorker {
             .generation
             .checked_add(1)
             .ok_or_else(|| rootcause::report!("muxr render generation overflowed"))?;
+
         Ok(self.generation)
     }
 
@@ -178,6 +182,7 @@ impl RenderWorker {
         if self.attached.is_some() {
             return Err(rootcause::report!("muxr render worker already owns an event writer"));
         }
+
         let output = Arc::new(OutputShared {
             closed: AtomicBool::new(false),
             state: Mutex::new(OutputState {
@@ -186,16 +191,20 @@ impl RenderWorker {
             }),
             wake: Notify::new(),
         });
+
         let sender = RenderWorkerSender {
             output: Arc::clone(&output),
         };
+
         let task = tokio::spawn(async move {
             Self::run_output(RenderComposer::default(), writer, output, write_timeout).await;
         });
+
         self.attached = Some(AttachedRenderWorker {
             sender: sender.clone(),
             task: Some(task),
         });
+
         Ok(sender)
     }
 
@@ -203,6 +212,7 @@ impl RenderWorker {
         if self.attached.is_none() {
             return Err(rootcause::report!("muxr render worker has no event writer"));
         }
+
         Ok(input)
     }
 
@@ -210,12 +220,15 @@ impl RenderWorker {
         let Some(attached) = &mut self.attached else {
             return Ok(());
         };
+
         attached.sender.output.closed.store(true, Ordering::Release);
         attached.sender.output.wake.notify_waiters();
+
         if let Some(task) = attached.task.take() {
             task.await
                 .map_err(|error| rootcause::report!("muxr render/output worker panicked").attach(error.to_string()))?;
         }
+
         Ok(())
     }
 
@@ -226,25 +239,31 @@ impl RenderWorker {
         write_timeout: Duration,
     ) {
         let mut pane_regions = None;
+
         loop {
             let command = loop {
                 let notified = output.wake.notified();
                 let mut state = output.state.lock().await;
                 let closed = output.closed.load(Ordering::Acquire);
+
                 let command = if closed {
                     state.queue.mandatory.pop_front().map(ServerOutputCommand::Mandatory)
                 } else {
                     state.queue.pop()
                 };
+
                 if let Some(command) = command {
                     break command;
                 }
+
                 if closed {
                     return;
                 }
+
                 drop(state);
                 notified.await;
             };
+
             let result = match command {
                 ServerOutputCommand::Mandatory(MandatoryOutput {
                     event,
@@ -252,21 +271,26 @@ impl RenderWorker {
                     delivered,
                 }) => {
                     let write_result = Self::write_event(&mut writer, &event, write_timeout).await;
+
                     if let Some(delivered) = delivered {
                         let delivery = write_result
                             .as_ref()
                             .map(|()| Instant::now())
                             .map_err(|failure| failure.reason);
+
                         let _sent = delivered.send(delivery);
                     }
+
                     if let (Some(lifecycle), Err(failure)) = (lifecycle, &write_result) {
                         lifecycle.record(failure.reason);
                     }
+
                     if write_result.is_ok()
                         && let ServerEvent::Attached(attached) = &event
                     {
                         pane_regions = Some(attached.pane_regions.clone());
                     }
+
                     write_result.map_err(WorkerCommandFailure::from_write)
                 }
                 ServerOutputCommand::Render(input) => {
@@ -274,9 +298,12 @@ impl RenderWorker {
                         let next_regions = input
                             .pane_regions()
                             .map_err(|error| WorkerCommandFailure::from_local(&error))?;
+
                         let force_regions = input.force_baseline && composer.has_baseline();
+
                         let render = Self::compose(&mut composer, &input)
                             .map_err(|error| WorkerCommandFailure::from_local(&error))?;
+
                         if force_regions || pane_regions.as_ref() != Some(&next_regions) {
                             Self::write_event(
                                 &mut writer,
@@ -285,18 +312,22 @@ impl RenderWorker {
                             )
                             .await
                             .map_err(WorkerCommandFailure::from_write)?;
+
                             pane_regions = Some(next_regions);
                         }
+
                         if let Some(render) = render {
                             Self::write_event(&mut writer, &ServerEvent::Render(render), write_timeout)
                                 .await
                                 .map_err(WorkerCommandFailure::from_write)?;
                         }
+
                         Ok(())
                     }
                     .await
                 }
             };
+
             if let Err(failure) = result {
                 let reason = failure.reason.unwrap_or(ClientEventSendFailure::SendFailed);
                 let mut state = output.state.lock().await;
@@ -305,10 +336,13 @@ impl RenderWorker {
                 state.queue.fail_deliveries(reason);
                 output.closed.store(true, Ordering::Release);
                 drop(state);
+
                 for lifecycle in abandoned_lifecycles {
                     lifecycle.record(reason);
                 }
+
                 output.wake.notify_waiters();
+
                 return;
             }
         }
@@ -337,6 +371,7 @@ impl RenderWorker {
             active_pane: input.active_pane,
             pane_layout: &input.pane_layout,
         };
+
         if input.force_baseline {
             return composer
                 .render_baseline_with_snapshot(
@@ -348,6 +383,7 @@ impl RenderWorker {
                 )
                 .map(Some);
         }
+
         composer.render_diff_with_snapshot(
             input.pane_render,
             layout,
@@ -364,6 +400,7 @@ impl Drop for RenderWorker {
         let Some(attached) = &self.attached else {
             return;
         };
+
         attached.sender.output.closed.store(true, Ordering::Release);
         attached.sender.output.wake.notify_waiters();
     }
@@ -379,9 +416,11 @@ impl RenderWorkerSender {
         if let Some(error) = &state.failure {
             return Err(rootcause::report!("muxr render/output worker failed").attach(error.clone()));
         }
+
         if self.output.closed.load(Ordering::Acquire) {
             return Err(rootcause::report!("muxr render/output worker is closed"));
         }
+
         Ok(())
     }
 }
@@ -393,17 +432,21 @@ impl ServerEventSink for RenderWorkerSender {
         state.queue.push_mandatory(event.clone())?;
         drop(state);
         self.output.wake.notify_one();
+
         Ok(())
     }
 
     async fn send_event_and_render(&mut self, event: &ServerEvent, input: &RenderInput) -> rootcause::Result<()> {
         let mut state = self.output.state.lock().await;
         self.ensure_open(&state)?;
+
         state
             .queue
             .push_mandatory_and_replace_render(event.clone(), input.clone())?;
+
         drop(state);
         self.output.wake.notify_one();
+
         Ok(())
     }
 
@@ -413,6 +456,7 @@ impl ServerEventSink for RenderWorkerSender {
         state.queue.push_lifecycle(event.clone())?;
         drop(state);
         self.output.wake.notify_one();
+
         Ok(())
     }
 
@@ -423,6 +467,7 @@ impl ServerEventSink for RenderWorkerSender {
         state.queue.push_heartbeat(delivered)?;
         drop(state);
         self.output.wake.notify_one();
+
         Ok(delivery)
     }
 
@@ -432,6 +477,7 @@ impl ServerEventSink for RenderWorkerSender {
         let _queued = state.queue.replace_render(input.clone());
         drop(state);
         self.output.wake.notify_one();
+
         Ok(())
     }
 }
@@ -472,11 +518,13 @@ impl ServerOutputQueue {
         if self.mandatory.len() == self.mandatory_limit {
             return Err(rootcause::report!("muxr server mandatory output queue is full"));
         }
+
         self.mandatory.push_back(MandatoryOutput {
             event,
             lifecycle: None,
             delivered: None,
         });
+
         Ok(self.replace_render(input))
     }
 
@@ -484,6 +532,7 @@ impl ServerOutputQueue {
         let replaced = self.pending_render.is_some();
         let input = if replaced { input.with_complete_damage() } else { input };
         self.pending_render = Some(input);
+
         if replaced {
             QueueRender::Replaced
         } else {
@@ -509,6 +558,7 @@ impl ServerOutputQueue {
                 ));
             }
         };
+
         self.push_mandatory_output(MandatoryOutput {
             event,
             lifecycle: Some(lifecycle),
@@ -528,7 +578,9 @@ impl ServerOutputQueue {
         if self.mandatory.len() == self.mandatory_limit {
             return Err(rootcause::report!("muxr server mandatory output queue is full"));
         }
+
         self.mandatory.push_back(command);
+
         Ok(())
     }
 
@@ -552,6 +604,7 @@ impl ServerOutputQueue {
         {
             return None;
         }
+
         self.mandatory
             .pop_front()
             .map(ServerOutputCommand::Mandatory)
@@ -655,8 +708,10 @@ mod tests {
         let Some(ServerOutputCommand::Render(input)) = queue.pop() else {
             return Err(rootcause::report!("expected pending render"));
         };
+
         assert_that!(input.generation, eq(2));
         assert_that!(input.damage, eq(ClientRenderDmg::Full));
+
         Ok(())
     }
 
@@ -675,11 +730,13 @@ mod tests {
         ) {
             return Err(rootcause::report!("expected mandatory event before render"));
         }
+
         if !matches!(queue.pop(), Some(ServerOutputCommand::Render(_))) {
             return Err(rootcause::report!(
                 "expected non-superseded render after mandatory event"
             ));
         }
+
         Ok(())
     }
 
@@ -701,12 +758,15 @@ mod tests {
         ) {
             return Err(rootcause::report!("expected atomic mandatory event before successor"));
         }
+
         let Some(ServerOutputCommand::Render(input)) = queue.pop() else {
             return Err(rootcause::report!("expected atomic successor render"));
         };
+
         assert_that!(input.generation, eq(2));
         assert_that!(input.damage, eq(ClientRenderDmg::Full));
         assert_that!(queue.pop(), none());
+
         Ok(())
     }
 
@@ -715,6 +775,7 @@ mod tests {
         let mut queue = ServerOutputQueue::new(1);
         queue.push_lifecycle(ServerEvent::Detached)?;
         assert_that!(queue.pop(), none());
+
         let Some(MandatoryOutput {
             event: ServerEvent::Detached,
             lifecycle: Some(LifecycleEvent::Detached),
@@ -723,6 +784,7 @@ mod tests {
         else {
             return Err(rootcause::report!("expected lifecycle command"));
         };
+
         Ok(())
     }
 
@@ -731,6 +793,7 @@ mod tests {
         let mut queue = ServerOutputQueue::new(2);
         queue.push_mandatory(ServerEvent::Ping)?;
         queue.push_lifecycle(ServerEvent::Detached)?;
+
         if !matches!(
             queue.pop(),
             Some(ServerOutputCommand::Mandatory(MandatoryOutput {
@@ -740,21 +803,26 @@ mod tests {
         ) {
             return Err(rootcause::report!("expected earlier mandatory command"));
         }
+
         let abandoned_lifecycles = queue.lifecycle_events();
         assert_that!(abandoned_lifecycles.len(), eq(1));
 
         let session = SessionName::default_name()?;
+
         let log = crate::session::tracing::collect_test_log(&session, || {
             let span = tracing::info_span!("muxr_session", session = %session);
             let _guard = span.enter();
+
             for lifecycle in abandoned_lifecycles {
                 lifecycle.record(ClientEventSendFailure::Timeout);
             }
+
             Ok(())
         })?;
 
         assert_that!(log, contains_substring("kind=\"detach_ack_send_failed\""));
         assert_that!(log, contains_substring("reason=\"timeout\""));
+
         Ok(())
     }
 
@@ -762,8 +830,10 @@ mod tests {
     fn test_superseded_render_does_not_generate_a_baseline_inside_worker_composer() -> rootcause::Result<()> {
         let mut composer = RenderComposer::default();
         let first_input = input(1)?;
+
         let first = RenderWorker::compose(&mut composer, &first_input)?
             .ok_or_else(|| rootcause::report!("initial worker render was empty"))?;
+
         if !matches!(first, RenderUpdate::Baseline(_)) {
             return Err(rootcause::report!("initial worker render was not a baseline"));
         }
@@ -771,11 +841,13 @@ mod tests {
         let successor_input = input(2)?;
         let successor = RenderWorker::compose(&mut composer, &successor_input)?;
         assert_that!(matches!(successor, Some(RenderUpdate::Baseline(_))), eq(false));
+
         Ok(())
     }
 
     fn input(generation: u64) -> rootcause::Result<RenderInput> {
         let config = MuxrConfig::new()?;
+
         Ok(RenderInput::new(
             generation,
             PaneRenderConfig {

@@ -61,6 +61,7 @@ impl Installer for Starship<'_> {
             .exec()
             .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
             .map_err(From::from);
+
         Some(res)
     }
 }

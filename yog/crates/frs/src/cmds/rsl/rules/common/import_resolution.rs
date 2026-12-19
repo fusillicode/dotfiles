@@ -49,6 +49,7 @@ pub fn use_bindings(tree: &UseTree, current_module: &[String]) -> UseBindings {
                 } else {
                     let mut path = prefix;
                     path.push(name.ident.to_string());
+
                     bindings.bindings.push(ImportBinding {
                         span: tree.span(),
                         name: name.ident.to_string(),
@@ -61,6 +62,7 @@ pub fn use_bindings(tree: &UseTree, current_module: &[String]) -> UseBindings {
                 if rename.rename != "_" {
                     let mut path = prefix;
                     path.push(rename.ident.to_string());
+
                     bindings.bindings.push(ImportBinding {
                         span: tree.span(),
                         name: rename.rename.to_string(),
@@ -73,6 +75,7 @@ pub fn use_bindings(tree: &UseTree, current_module: &[String]) -> UseBindings {
                 bindings
                     .glob_imports
                     .push(path_resolution::normalize_path(current_module, &prefix));
+
                 bindings.unknown = true;
             }
         }
@@ -99,6 +102,7 @@ pub fn has_name_clash_parts(idx: &ModuleIdx<'_>, current_module: &[String], part
     let Some(scope) = idx.info.get(current_module) else {
         return true;
     };
+
     if scope.unknown_imports {
         return true;
     }
@@ -106,9 +110,11 @@ pub fn has_name_clash_parts(idx: &ModuleIdx<'_>, current_module: &[String], part
     let Some(name) = parts.last() else {
         return true;
     };
+
     let Some(target_module_parts) = parts.get(..parts.len().saturating_sub(1)) else {
         return true;
     };
+
     let target_module = path_resolution::normalize_path(current_module, target_module_parts);
     let target_path = path_resolution::normalize_path(current_module, parts);
 
@@ -128,30 +134,37 @@ pub fn imported_binding<'idx>(
     name: &str,
 ) -> Option<&'idx ImportBinding> {
     let scope = idx.info.get(current_module)?;
+
     if let Some(binding) = direct_imported_binding(scope, name) {
         return Some(binding);
     }
 
     let mut candidate = None;
+
     for glob_module in &scope.glob_imports {
         let Some(glob_scope) = idx.info.get(glob_module) else {
             // TODO: Resolve explicit imports exported by modules outside this file.
             continue;
         };
+
         let Some(binding) = direct_imported_binding(glob_scope, name) else {
             continue;
         };
+
         if candidate.is_some() {
             // TODO: Resolve ambiguous explicit imports exported by multiple glob sources.
             return None;
         }
+
         candidate = Some(binding);
     }
+
     candidate
 }
 
 fn direct_imported_binding<'idx>(scope: &'idx ScopeInfo, name: &str) -> Option<&'idx ImportBinding> {
     let mut bindings = scope.imports.iter().filter(|binding| binding.name == name);
     let binding = bindings.next()?;
+
     bindings.next().is_none().then_some(binding)
 }

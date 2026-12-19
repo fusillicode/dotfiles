@@ -27,6 +27,7 @@ impl SessionKey {
     /// Returns an error when the session identifier is empty.
     pub fn new(agent: Agent, id: impl Into<String>) -> rootcause::Result<Self> {
         let id = SessionId::try_new(id.into()).map_err(|_| report!("invalid session id"))?;
+
         Ok(Self { agent, id })
     }
 
@@ -52,8 +53,10 @@ impl FromStr for SessionKey {
         let Some((agent, id)) = value.split_once(':') else {
             return Err(report!("invalid session key").attach(format!("value={value}")));
         };
+
         let agent =
             Agent::from_name(agent).map_err(|err| report!("invalid session key agent").attach(err.to_string()))?;
+
         Self::new(agent, id).map_err(|_| report!("invalid session key").attach(format!("value={value}")))
     }
 }
@@ -108,6 +111,7 @@ impl Session {
     /// supported resume command.
     pub fn build_resume_command(&self) -> rootcause::Result<(&'static str, Vec<String>)> {
         let workspace = self.workspace.to_str().context("non-utf8 workspace dir".to_owned())?;
+
         match self.agent {
             Agent::Claude => Ok(("claude", vec!["--resume".into(), self.id.clone()])),
             Agent::Codex => Ok((
@@ -131,13 +135,16 @@ impl Session {
 
     fn build_codex_resume_args(&self, workspace: &str, is_zellij: bool) -> Vec<String> {
         let mut args = vec!["resume".into(), self.id.clone()];
+
         // In Zellij, Codex's mouse-aware TUI captures wheel events before
         // Zellij can use them for inline scrollback. Keep inline mode only
         // outside Zellij, where terminal scrollback works as intended.
         if !is_zellij {
             args.push("--no-alt-screen".into());
         }
+
         args.extend(["--cd".into(), workspace.into()]);
+
         args
     }
 }
@@ -157,12 +164,15 @@ impl SearchTextBuilder {
         }
 
         let snippet = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+
         let Some(snippet) = (!snippet.is_empty()).then_some(snippet) else {
             return;
         };
+
         if self.last_snippet.as_ref().is_some_and(|last| last == &snippet) {
             return;
         }
+
         if self.first_snippet.is_none() {
             self.first_snippet = Some(snippet.clone());
         }
@@ -172,6 +182,7 @@ impl SearchTextBuilder {
 
     pub fn build(self, fallback: &str) -> String {
         let fallback = fallback.split_whitespace().collect::<Vec<_>>().join(" ");
+
         let Some(fallback) = (!fallback.is_empty()).then_some(fallback) else {
             return self.snippets_text;
         };
@@ -182,22 +193,27 @@ impl SearchTextBuilder {
 
         let mut search_text = String::new();
         let mut last_snippet = None::<String>;
+
         if !push_normalized_snippet(&mut search_text, &mut last_snippet, &fallback) {
             return search_text;
         }
+
         if self.snippets_text.is_empty() {
             return search_text;
         }
 
         let separator_len = usize::from(!search_text.is_empty());
+
         if search_text.len().saturating_add(separator_len) >= SEARCH_TEXT_MAX_BYTES {
             return search_text;
         }
+
         if !search_text.is_empty() {
             search_text.push(' ');
         }
 
         let remaining = SEARCH_TEXT_MAX_BYTES.saturating_sub(search_text.len());
+
         if let Some(truncated) = truncate_to_boundary(&self.snippets_text, remaining) {
             search_text.push_str(truncated);
         }
@@ -209,6 +225,7 @@ impl SearchTextBuilder {
         if self.reached_limit || snippet.is_empty() || self.last_snippet.as_deref() == Some(snippet) {
             return;
         }
+
         if self.first_snippet.is_none() {
             self.first_snippet = Some(snippet.to_owned());
         }
@@ -226,23 +243,28 @@ struct SessionId(String);
 
 fn push_normalized_snippet(search_text: &mut String, last_snippet: &mut Option<String>, snippet: &str) -> bool {
     let separator_len = usize::from(!search_text.is_empty());
+
     if search_text.len().saturating_add(separator_len) >= SEARCH_TEXT_MAX_BYTES {
         return false;
     }
+
     if !search_text.is_empty() {
         search_text.push(' ');
     }
 
     let remaining = SEARCH_TEXT_MAX_BYTES.saturating_sub(search_text.len());
+
     if remaining == 0 {
         return false;
     }
 
     let snippet_len = snippet.len();
+
     truncate_to_boundary(snippet, remaining).is_some_and(|truncated| {
         let is_full_snippet = truncated.len() == snippet_len;
         search_text.push_str(truncated);
         *last_snippet = Some(snippet.to_owned());
+
         is_full_snippet
     })
 }
@@ -251,16 +273,20 @@ fn truncate_to_boundary(text: &str, max_bytes: usize) -> Option<&str> {
     if max_bytes == 0 {
         return None;
     }
+
     if text.len() <= max_bytes {
         return Some(text);
     }
 
     let mut end = 0;
+
     for (idx, ch) in text.char_indices() {
         let next = idx.saturating_add(ch.len_utf8());
+
         if next > max_bytes {
             break;
         }
+
         end = next;
     }
 
@@ -337,10 +363,12 @@ mod tests {
             created_at,
             updated_at: created_at,
         };
+
         let codex = Session {
             agent: Agent::Codex,
             ..claude.clone()
         };
+
         let cursor = Session {
             agent: Agent::Cursor,
             ..claude.clone()
@@ -351,6 +379,7 @@ mod tests {
         let (_, claude_args) = claude_command_result.expect("Claude session should build resume command");
         assert_that!(claude_args, eq(vec!["--resume".to_owned(), "session-id".to_owned()]));
         let workspace_str = workspace.to_str().expect("workspace test path should be utf8");
+
         assert_that!(
             codex.build_codex_resume_args(workspace_str, false),
             eq(vec![
@@ -370,9 +399,11 @@ mod tests {
                 workspace_str.to_owned(),
             ])
         );
+
         let cursor_command_result = cursor.build_resume_command();
         assert_that!(cursor_command_result, ok(anything()));
         let (_, cursor_args) = cursor_command_result.expect("Cursor session should build resume command");
+
         assert_that!(
             cursor_args,
             eq(vec![
@@ -407,9 +438,11 @@ mod tests {
     #[test]
     fn test_search_text_builder_normalizes_dedupes_and_falls_back() {
         let mut builder = SearchTextBuilder::default();
+
         for snippet in ["  fallback  ", "first\nline", "", "first line", "second\tline"] {
             builder.push(snippet);
         }
+
         let search_text = builder.build("fallback");
 
         assert_that!(search_text, eq("fallback first line second line"));

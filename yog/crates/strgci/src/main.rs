@@ -22,8 +22,10 @@ const SHORT_HASH_LEN: usize = 7;
 #[ytil_sys::main]
 fn main() -> rootcause::Result<()> {
     let args = cli::get();
+
     if args.has_help() {
         writeln!(io::stdout(), "{}", include_str!("../help.txt"))?;
+
         return Ok(());
     }
 
@@ -35,6 +37,7 @@ fn main() -> rootcause::Result<()> {
     let short_hash = hash.get(..SHORT_HASH_LEN).unwrap_or(&hash);
 
     let commit_epoch = commit.time().seconds();
+
     let commit_seconds_delta = u64::try_from(Timestamp::now().as_second().saturating_sub(commit_epoch).max(0))
         .context("negative time delta after clamp")?;
 
@@ -75,6 +78,7 @@ fn write_commit_relative_time(out: &mut impl Write, secs: u64) -> std::io::Resul
 /// Writes up to `max` characters of `s`, appending `…` when the string is longer.
 fn write_commit_truncated_msg(out: &mut impl Write, commit_msg: &str, max: usize) -> std::io::Result<()> {
     let boundary = commit_msg.char_indices().nth(max).map(|(i, _)| i);
+
     match boundary {
         Some(i) => write!(out, "{}…", commit_msg.get(..i).unwrap_or(commit_msg)),
         None => out.write_all(commit_msg.as_bytes()),
@@ -136,6 +140,7 @@ mod tests {
     fn collect(f: impl FnOnce(&mut Vec<u8>) -> std::io::Result<()>) -> String {
         let mut buf = Vec::new();
         f(&mut buf).unwrap();
+
         String::from_utf8(buf).unwrap()
     }
 }

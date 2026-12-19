@@ -50,6 +50,7 @@ pub fn run(
         .attach_with(|| format!("url={url}"))?;
 
     let mut file = File::create(&tmp_file).context("error creating tmp file")?;
+
     std::io::copy(&mut resp.into_body().as_reader(), &mut file)
         .context("error writing download to tmp file")
         .attach_with(|| format!("url={url}"))?;

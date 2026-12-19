@@ -26,6 +26,7 @@ static SERVER_BUILD_LOCK: Mutex<()> = Mutex::new(());
 
 fn run_muxr<const N: usize>(home: &Path, args: [&str; N]) -> rootcause::Result<Output> {
     ensure_server_binary()?;
+
     let child = Command::new(env!("CARGO_BIN_EXE_muxr"))
         .args(args)
         .env("HOME", home)
@@ -42,6 +43,7 @@ fn run_muxr<const N: usize>(home: &Path, args: [&str; N]) -> rootcause::Result<O
 
 fn run_muxr_with_stdin<const N: usize>(home: &Path, args: [&str; N], input: &[u8]) -> rootcause::Result<Output> {
     ensure_server_binary()?;
+
     let mut child = Command::new(env!("CARGO_BIN_EXE_muxr"))
         .args(args)
         .env("HOME", home)
@@ -56,6 +58,7 @@ fn run_muxr_with_stdin<const N: usize>(home: &Path, args: [&str; N], input: &[u8
     let Some(mut stdin) = child.stdin.take() else {
         return Err(report!("failed to open muxr cli test stdin"));
     };
+
     stdin.write_all(input).context("failed to write muxr cli test stdin")?;
     drop(stdin);
 
@@ -70,12 +73,15 @@ fn ensure_server_binary() -> rootcause::Result<()> {
     let _guard = SERVER_BUILD_LOCK
         .lock()
         .map_err(|_| report!("muxr server build lock poisoned"))?;
+
     if SERVER_BUILD.get().is_none() {
         build_server_binary()?;
+
         SERVER_BUILD
             .set(())
             .map_err(|()| report!("muxr server build cache was already initialized"))?;
     }
+
     Ok(())
 }
 
@@ -85,14 +91,17 @@ fn build_server_binary() -> rootcause::Result<()> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let manifest = workspace_manifest_string()?;
     let muxr_executable = Path::new(env!("CARGO_BIN_EXE_muxr"));
+
     let profile_dir = muxr_executable.parent().ok_or_else(|| {
         report!("muxr test binary has no parent dir").attach(format!("path={}", muxr_executable.display()))
     })?;
+
     let target_dir = profile_dir.parent().ok_or_else(|| {
         report!("muxr test binary has no target dir").attach(format!("path={}", muxr_executable.display()))
     })?;
 
     let mut cmd = Command::new(cargo);
+
     cmd.args([
         "build",
         "--manifest-path",
@@ -102,17 +111,21 @@ fn build_server_binary() -> rootcause::Result<()> {
         "--bin",
         SERVER_EXECUTABLE,
     ]);
+
     // Coverage/nextest can run `muxr` from a target dir that differs from inherited `CARGO_TARGET_DIR`; build the
     // sibling server into the tested binary's target dir so the production sibling lookup is exercised.
     cmd.arg("--target-dir").arg(target_dir);
+
     if profile_dir.file_name().is_some_and(|profile| profile == "release") {
         cmd.arg("--release");
     }
 
     let status = cmd.status().context("failed to build muxr server for cli smoke")?;
+
     if !status.success() {
         return Err(report!("muxr server build failed").attach(format!("status={status}")));
     }
+
     Ok(())
 }
 
@@ -122,6 +135,7 @@ fn workspace_manifest_string() -> rootcause::Result<String> {
         .join("Cargo.toml")
         .canonicalize()
         .context("failed to resolve yog workspace manifest")?;
+
     Ok(manifest.to_string_lossy().into_owned())
 }
 
@@ -138,9 +152,11 @@ fn wait_for_muxr_output(mut child: Child) -> rootcause::Result<Output> {
         if started_at.elapsed() > PROCESS_TIMEOUT {
             // Public CLI smoke tests must fail fast when launch or attach blocks.
             drop(child.kill());
+
             let output = child
                 .wait_with_output()
                 .context("failed to collect timed-out muxr cli test cmd output")?;
+
             return Err(report!("timed out waiting for muxr cli test cmd")
                 .attach(format!("stdout={}", String::from_utf8_lossy(&output.stdout)))
                 .attach(format!("stderr={}", String::from_utf8_lossy(&output.stderr))));
@@ -164,6 +180,7 @@ fn assert_success(context: &str, output: &Output) -> rootcause::Result<()> {
 
 fn read_pid(paths: &SessionPaths) -> rootcause::Result<String> {
     wait_for_path(&paths.pid)?;
+
     Ok(fs::read_to_string(&paths.pid).context("failed to read muxr cli test pid")?)
 }
 
@@ -171,6 +188,7 @@ fn session_paths(home: &Path, session: &SessionName) -> SessionPaths {
     let state_root = home.join(".local").join("state").join("muxr");
     let root = state_root.join("sessions").join(session.as_ref());
     let mut socket_hash = SOCKET_HASH_OFFSET;
+
     for byte in session.as_ref().bytes() {
         socket_hash ^= u64::from(byte);
         socket_hash = socket_hash.wrapping_mul(SOCKET_HASH_PRIME);
@@ -223,6 +241,7 @@ fn test_muxr_start_when_session_is_reused_attaches_to_same_server_and_cleans_up_
         .prefix("muxr-cli.")
         .tempdir_in("/tmp")
         .context("failed to create muxr cli test home")?;
+
     let session: SessionName = "cli_public".parse()?;
     let paths = session_paths(home.path(), &session);
 
@@ -241,6 +260,7 @@ fn test_muxr_start_when_session_is_reused_attaches_to_same_server_and_cleans_up_
     assert_that!(paths.socket.exists(), eq(false));
     assert_that!(paths.pid.exists(), eq(false));
     assert_that!(paths.layout.exists(), eq(true));
+
     Ok(())
 }
 
@@ -250,6 +270,7 @@ fn test_muxr_when_no_args_and_no_sessions_starts_default_session() -> rootcause:
         .prefix("muxr-cli.")
         .tempdir_in("/tmp")
         .context("failed to create muxr cli test home")?;
+
     let session = SessionName::default_name()?;
     let paths = session_paths(home.path(), &session);
 
@@ -261,5 +282,6 @@ fn test_muxr_when_no_args_and_no_sessions_starts_default_session() -> rootcause:
     let exit = run_muxr_with_stdin(home.path(), ["start", session.as_ref()], b"exit\n")?;
     assert_success("default exit", &exit)?;
     wait_for_cleanup(&paths)?;
+
     Ok(())
 }

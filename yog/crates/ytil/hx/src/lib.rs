@@ -40,6 +40,7 @@ impl FromStr for HxStatusLine {
             .position(|x| x == &"`")
             .ok_or_else(|| report!("error missing left path separator"))
             .attach_with(|| format!("elements={elements:#?}"))?;
+
         let path_right_separator_idx = elements
             .iter()
             .rposition(|x| x == &"`")
@@ -47,10 +48,12 @@ impl FromStr for HxStatusLine {
             .attach_with(|| format!("elements={elements:#?}"))?;
 
         let path_slice_range = path_left_separator_idx..path_right_separator_idx;
+
         let path_slice = elements
             .get(path_slice_range.clone())
             .ok_or_else(|| report!("error invalid path slice indices"))
             .attach_with(|| format!("range={path_slice_range:#?}"))?;
+
         let ["`", path] = path_slice else {
             return Err(report!("missing path").attach(format!("elements={elements:#?}")));
         };
@@ -152,6 +155,7 @@ mod tests {
             line: HxCoordinate::try_new(line).expect("positive line must be accepted"),
             column: HxCoordinate::try_new(column).expect("positive column must be accepted"),
         };
+
         let actual = format!("{line}:{column}")
             .parse::<HxCursorPosition>()
             .expect("positive coordinates must parse");
@@ -177,6 +181,7 @@ mod tests {
         let result = HxStatusLine::from_str(
             "      ● 1 ` src/utils.rs `                                                                  1 sel  1 char  W ● 1  42:33 ",
         );
+
         let expected = HxStatusLine {
             file_path: "src/utils.rs".into(),
             position: HxCursorPosition {
@@ -193,6 +198,7 @@ mod tests {
         let result = HxStatusLine::from_str(
             "⣷      ` src/utils.rs `                                                                  1 sel  1 char  W ● 1  33:42 ",
         );
+
         let expected = HxStatusLine {
             file_path: "src/utils.rs".into(),
             position: HxCursorPosition {

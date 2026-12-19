@@ -54,6 +54,7 @@ impl FromStr for MruBuffer {
                 .get(..is_unlisted_idx)
                 .ok_or_else(|| report!("error extracting buffer id"))
                 .attach_with(|| format!("mru_buffer_line={mru_buffer_line:?}"))?;
+
             id.parse()
                 .context("error parsing buffer id")
                 .attach_with(|| format!("id={id:?} mru_buffer_line={mru_buffer_line:?}"))?
@@ -116,6 +117,7 @@ pub enum BufferKind {
 impl<T: AsRef<str>> From<T> for BufferKind {
     fn from(value: T) -> Self {
         let str = value.as_ref();
+
         if str.starts_with("term://") {
             Self::Term
         } else if str.starts_with("Grug FAR") {
@@ -157,13 +159,17 @@ fn parse_mru_buffers_output(mru_buffers_output: &str) -> rootcause::Result<Vec<M
     if mru_buffers_output.is_empty() {
         return Ok(vec![]);
     }
+
     let mut out = vec![];
+
     for mru_buffer_line in mru_buffers_output.lines() {
         if mru_buffer_line.is_empty() {
             continue;
         }
+
         out.push(MruBuffer::from_str(mru_buffer_line)?);
     }
+
     Ok(out)
 }
 
@@ -261,6 +267,7 @@ mod tests {
     #[case("1u%a  file.txt", "error finding opening quote")]
     fn test_from_str_when_invalid_input_returns_error(#[case] input: &str, #[case] expected_err_substr: &str) {
         let result = MruBuffer::from_str(input);
+
         assert_that!(
             (result).map(|_| ()),
             err(displays_as(contains_substring(expected_err_substr)))

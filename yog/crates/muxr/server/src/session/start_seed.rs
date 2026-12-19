@@ -27,6 +27,7 @@ pub struct SessionStartSeed {
 impl SessionStartSeed {
     pub fn load(config: &ServerConfig, metadata: SessionMetadata) -> rootcause::Result<Self> {
         let persisted_layout = persisted::load_metadata(&config.paths, &config.session)?;
+
         match (persisted_layout, config.external_layout.as_deref()) {
             (Some(_), Some(layout_path)) => Err(report!("muxr external layout can only seed a new session")
                 .attach(format!("layout={}", layout_path.display()))
@@ -37,6 +38,7 @@ impl SessionStartSeed {
             }),
             (None, Some(layout_path)) => {
                 let external_layout = load_external_layout(layout_path)?;
+
                 Self::from_external_layout(
                     &config.session,
                     &external_layout,
@@ -61,22 +63,28 @@ impl SessionStartSeed {
 
         let mut tabs = Vec::new();
         let mut startup_cmds = Vec::new();
+
         for (tab_index, external_tab) in external_layout.tabs().iter().enumerate() {
             let tab_id = TabId::new(layout_id(tab_index, "tab")?)?;
             let pane_id = PaneId::new(layout_id(tab_index, "pane")?)?;
+
             let external_pane = external_tab.panes().first().ok_or_else(|| {
                 report!("muxr external layout tab has no panes").attach(format!("tab_index={tab_index}"))
             })?;
+
             if external_tab.panes().len() > 1 {
                 return Err(report!("muxr external layout tab has unsupported multiple panes")
                     .attach(format!("tab_index={tab_index}")));
             }
 
             let pane_cmd = pane_startup_cmd(external_pane, default_shell_cmd)?;
+
             if external_pane.cmd().is_some() {
                 startup_cmds.push((pane_id, pane_cmd.clone()));
             }
+
             let cmd_label = pane_cmd.label_with_args();
+
             tabs.push(Tab {
                 active_pane: pane_id,
                 id: tab_id,
@@ -98,12 +106,15 @@ impl SessionStartSeed {
             .first()
             .map(|tab| tab.id)
             .ok_or_else(|| report!("muxr external layout has no tabs"))?;
+
         let layout = SessionLayout {
             active_tab,
             entries: tabs,
             session: session.clone(),
         };
+
         layout.snapshot()?;
+
         Ok(Self { layout, startup_cmds })
     }
 }
@@ -114,12 +125,15 @@ fn load_external_layout(path: &Path) -> rootcause::Result<ExternalSessionLayout>
             .attach(format!("path={}", path.display()))
             .attach(format!("error={error}"))
     })?;
+
     let layout: ExternalSessionLayout = serde_json::from_slice(&bytes).map_err(|error| {
         report!("failed to parse muxr external layout")
             .attach(format!("path={}", path.display()))
             .attach(format!("error={error}"))
     })?;
+
     layout.validate()?;
+
     Ok(layout)
 }
 
@@ -127,6 +141,7 @@ fn pane_startup_cmd(external_pane: &ExternalLayoutPane, default_shell_cmd: &Shel
     let Some(cmd) = external_pane.cmd() else {
         return Ok(default_shell_cmd.clone());
     };
+
     ShellCmd::with_args(cmd.trim(), external_pane.args().iter().cloned())
 }
 
@@ -134,6 +149,7 @@ fn layout_id(index: usize, kind: &str) -> rootcause::Result<u32> {
     let number = index
         .checked_add(1)
         .ok_or_else(|| report!("muxr external layout {kind} index overflowed"))?;
+
     u32::try_from(number).map_err(|_| report!("muxr external layout {kind} index overflowed"))
 }
 
@@ -150,6 +166,7 @@ mod tests {
         let tempdir = tempfile::tempdir()?;
         let mut config = server_test_helpers::server_config(tempdir.path(), "work")?;
         let layout_path = tempdir.path().join("work.json");
+
         std::fs::write(
             &layout_path,
             r#"{
@@ -159,6 +176,7 @@ mod tests {
                 ]
             }"#,
         )?;
+
         config.external_layout = Some(layout_path);
 
         let seed = SessionStartSeed::load(
@@ -196,6 +214,7 @@ mod tests {
                 .len(),
             eq(1)
         );
+
         Ok(())
     }
 
@@ -205,6 +224,7 @@ mod tests {
         let tempdir = tempfile::tempdir()?;
         let mut config = server_test_helpers::server_config(tempdir.path(), "work")?;
         std::fs::create_dir_all(&config.paths.root)?;
+
         let initial = SessionLayout::initial(
             &config.session,
             SessionMetadata {
@@ -213,6 +233,7 @@ mod tests {
                 started_at: 1,
             },
         )?;
+
         crate::state::persisted::write_metadata(&config.paths, &initial)?;
         config.external_layout = Some(tempdir.path().join("work.json"));
 
@@ -228,6 +249,7 @@ mod tests {
             .map(|_| ()),
             err(anything())
         );
+
         Ok(())
     }
 
@@ -249,6 +271,7 @@ mod tests {
             .map(|_| ()),
             err(anything())
         );
+
         Ok(())
     }
 }

@@ -38,6 +38,7 @@ impl TryFrom<Buffer> for BufferWithPath {
 
     fn try_from(value: Buffer) -> Result<Self, Self::Error> {
         let path = value.get_name().map(|s| s.to_string_lossy().into_owned())?;
+
         Ok(Self {
             path,
             buffer: Box::new(value),
@@ -67,6 +68,7 @@ impl DiagnosticsFilters {
         let mut filters = TyposLspFilter::filters();
         filters.extend(HarperLsFilter::filters());
         filters.push(Box::new(RelatedInfoFilter::new(lsp_diags)?));
+
         Ok(Self(filters))
     }
 }
@@ -85,6 +87,7 @@ impl DiagnosticsFilter for DiagnosticsFilters {
                 return Ok(true);
             }
         }
+
         Ok(false)
     }
 }
@@ -128,12 +131,15 @@ impl TryFrom<&Dictionary> for DiagnosticLocation {
         let lnum = value
             .get_t::<Integer>("lnum")
             .and_then(|n| usize::try_from(n).map_err(From::from))?;
+
         let col = value
             .get_t::<Integer>("col")
             .and_then(|n| usize::try_from(n).map_err(From::from))?;
+
         let end_col = value
             .get_t::<Integer>("end_col")
             .and_then(|n| usize::try_from(n).map_err(From::from))?;
+
         let end_lnum = value
             .get_t::<Integer>("end_lnum")
             .and_then(|n| usize::try_from(n).map_err(From::from))?;
@@ -141,6 +147,7 @@ impl TryFrom<&Dictionary> for DiagnosticLocation {
         if lnum > end_lnum {
             bail!("inconsistent line boundaries lnum {lnum} > end_lnum {end_lnum}");
         }
+
         if lnum == end_lnum && col > end_col {
             bail!("inconsistent col boundaries col {col} > end_col {end_col} on same line");
         }
@@ -163,6 +170,7 @@ mod tests {
     #[test]
     fn test_try_from_valid_dictionary_succeeds() {
         let dict = create_diag(0, 1, 2, 3);
+
         assert_that!(
             DiagnosticLocation::try_from(&dict),
             ok(eq(DiagnosticLocation {
@@ -177,6 +185,7 @@ mod tests {
     #[test]
     fn test_try_from_missing_lnum_key_fails() {
         let dict = ytil_noxi::dict! { col: 1_i64, end_col: 3_i64, end_lnum: 2_i64 };
+
         assert_that!(
             DiagnosticLocation::try_from(&dict),
             err(displays_as(contains_substring("missing dict value")))
@@ -186,6 +195,7 @@ mod tests {
     #[test]
     fn test_try_from_wrong_type_for_lnum_fails() {
         let dict = ytil_noxi::dict! { lnum: "not_an_int", col: 1_i64, end_col: 3_i64, end_lnum: 2_i64 };
+
         assert_that!(
             DiagnosticLocation::try_from(&dict),
             err(all!(
@@ -204,6 +214,7 @@ mod tests {
     #[test]
     fn test_try_from_lnum_greater_than_end_lnum_fails() {
         let dict = create_diag(2, 1, 0, 3);
+
         assert_that!(
             DiagnosticLocation::try_from(&dict),
             err(displays_as(all!(
@@ -216,6 +227,7 @@ mod tests {
     #[test]
     fn test_try_from_col_greater_than_end_col_fails() {
         let dict = create_diag(0, 3, 0, 1);
+
         assert_that!(
             DiagnosticLocation::try_from(&dict),
             err(displays_as(all!(
@@ -228,6 +240,7 @@ mod tests {
     #[test]
     fn test_try_from_equal_boundaries_succeeds() {
         let dict = create_diag(1, 2, 1, 2);
+
         assert_that!(
             DiagnosticLocation::try_from(&dict),
             ok(eq(DiagnosticLocation {

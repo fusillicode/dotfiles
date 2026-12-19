@@ -23,7 +23,9 @@ impl Pane {
         if !matches!(self.attention_state, PaneAttentionState::NeedsAttention) {
             return PaneAttentionChange::Unchanged;
         }
+
         self.attention_state = PaneAttentionState::Idle;
+
         PaneAttentionChange::Changed
     }
 }
@@ -31,11 +33,13 @@ impl Pane {
 impl SessionLayout {
     pub fn acknowledge_active_pane_attention(&mut self) -> rootcause::Result<PaneAttentionChange> {
         let active_pane = self.active_pane_id()?;
+
         let Some(pane) = self.pane_mut(active_pane) else {
             return Err(
                 report!("muxr active pane is missing from server layout").attach(format!("pane_id={active_pane}"))
             );
         };
+
         Ok(pane.acknowledge_attention())
     }
 
@@ -52,6 +56,7 @@ impl SessionLayout {
 
 pub fn apply_attention_tint(mut style: RenderStyle, bg_tint: RenderColor) -> RenderStyle {
     style.bg = tinted_background(style.bg, bg_tint);
+
     style
 }
 
@@ -83,6 +88,7 @@ fn blend_channel(base: u8, tint: u8) -> u8 {
         .saturating_add(u16::from(tint).saturating_mul(TINT_WEIGHT))
         .checked_div(TOTAL_WEIGHT)
         .unwrap_or_else(|| u16::from(u8::MAX));
+
     u8::try_from(value).unwrap_or(u8::MAX)
 }
 
@@ -104,12 +110,15 @@ mod tests {
     fn test_attention_pane_ids_when_pane_needs_generic_attention_returns_pane() -> rootcause::Result<()> {
         let mut layout = layout()?;
         let pane_id = PaneId::new(1)?;
+
         let Some(pane) = layout.pane_mut(pane_id) else {
             return Err(report!("expected pane"));
         };
+
         pane.attention_state = PaneAttentionState::NeedsAttention;
 
         assert_that!(layout.attention_pane_ids(), eq(vec![pane_id]));
+
         Ok(())
     }
 
@@ -117,9 +126,11 @@ mod tests {
     fn test_focus_pane_direction_when_target_needs_generic_attention_clears_attention() -> rootcause::Result<()> {
         let mut layout = layout()?;
         let pane_id = PaneId::new(1)?;
+
         let Some(pane) = layout.pane_mut(pane_id) else {
             return Err(report!("expected pane"));
         };
+
         pane.attention_state = PaneAttentionState::NeedsAttention;
 
         assert_that!(
@@ -128,6 +139,7 @@ mod tests {
         );
 
         assert_that!(layout.attention_pane_ids(), eq(Vec::<PaneId>::new()));
+
         Ok(())
     }
 
@@ -154,6 +166,7 @@ mod tests {
             bg: RenderColor::Default,
             fg: RenderColor::Default,
         };
+
         let tint = RenderColor::Rgb { r: 80, g: 0, b: 0 };
 
         let updated = apply_attention_tint(style, tint);
@@ -166,6 +179,7 @@ mod tests {
         let session: SessionName = "work".parse()?;
         let mut layout = SessionLayout::initial(&session, metadata("sh", 1))?;
         layout.split_active_pane(MuxrConfig::new()?.layout, metadata("sh", 2), PaneSplitAxis::Vertical)?;
+
         Ok(layout)
     }
 

@@ -53,6 +53,7 @@ pub trait DictionaryExt {
 impl DictionaryExt for Dictionary {
     fn get_t<T: OxiExtract>(&self, key: &str) -> rootcause::Result<T::Out> {
         let value = self.get(key).ok_or_else(|| no_value_matching(&[key], self))?;
+
         T::extract_from_dict(key, value, self)
     }
 
@@ -67,6 +68,7 @@ impl DictionaryExt for Dictionary {
 
         for key in keys {
             let Some(obj) = current.get(key) else { return Ok(None) };
+
             current = Self::try_from(obj.clone())
                 .context("unexpected object kind")
                 .attach_with(|| {
@@ -97,6 +99,7 @@ mod tests {
     #[test]
     fn test_get_t_missing_key_errors() {
         let d = dict! { other: 1 };
+
         assert_that!(
             (d.get_t::<nvim_oxi::String>("name")).map(|_| ()),
             err(result_of!(
@@ -121,6 +124,7 @@ mod tests {
     #[test]
     fn test_get_dict_intermediate_wrong_type_errors() {
         let d = dict! { root: dict! { leaf: 1 } };
+
         assert_that!(
             (d.get_dict(&["root", "leaf", "value"])).map(|_| ()),
             err(result_of!(
@@ -133,6 +137,7 @@ mod tests {
     #[test]
     fn test_get_required_dict_missing_errors() {
         let d = dict! { root: dict! { leaf: 1 } };
+
         assert_that!(
             (d.get_required_dict(&["root", "branch"])).map(|_| ()),
             err(result_of!(

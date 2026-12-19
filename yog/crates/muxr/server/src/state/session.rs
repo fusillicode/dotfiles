@@ -102,9 +102,11 @@ impl SessionLayout {
         terminal_titles: &[(PaneId, Option<String>)],
     ) -> rootcause::Result<LayoutSnapshot> {
         let mut snapshot_fields = PaneSnapshotFields::default();
+
         for (pane_id, terminal_title) in terminal_titles {
             snapshot_fields.set_terminal_title(*pane_id, terminal_title.clone());
         }
+
         self.snapshot_with_runtime_metadata(&snapshot_fields)
     }
 
@@ -117,6 +119,7 @@ impl SessionLayout {
             .iter()
             .map(|tab| tab.snapshot_with_runtime_metadata(snapshot_fields))
             .collect::<rootcause::Result<Vec<_>>>()?;
+
         LayoutSnapshot::new(self.active_tab, tabs)
     }
 
@@ -142,6 +145,7 @@ impl SessionLayout {
 
     pub fn active_tab_mut(&mut self) -> rootcause::Result<&mut Tab> {
         let active_tab = self.active_tab;
+
         self.entries.iter_mut().find(|tab| tab.id == active_tab).ok_or_else(|| {
             report!("muxr active tab is missing from server layout").attach(format!("active_tab={active_tab}"))
         })
@@ -159,9 +163,11 @@ impl SessionLayout {
     /// Return pane ids in layout order.
     pub fn pane_ids(&self) -> Vec<PaneId> {
         let mut ids = Vec::new();
+
         for tab in &self.entries {
             tab.pane_tree.append_pane_ids(&mut ids);
         }
+
         ids
     }
 
@@ -185,11 +191,13 @@ impl SessionLayout {
     /// Apply path-like terminal titles to pane cwd metadata.
     pub fn sync_terminal_titles(&mut self, terminal_titles: &[(PaneId, Option<String>)]) -> PaneMetadataSync {
         let mut sync = PaneMetadataSync::Unchanged;
+
         for (pane_id, title) in terminal_titles {
             if let Some(pane) = self.pane_mut(*pane_id) {
                 sync = sync.merge(pane.sync_terminal_title(title.as_deref()));
             }
         }
+
         sync
     }
 
@@ -213,18 +221,22 @@ impl SessionLayout {
 
     pub fn remove_tab_at(&mut self, tab_index: usize) -> rootcause::Result<()> {
         self.entries.remove(tab_index);
+
         if !self.entries.iter().any(|tab| tab.id == self.active_tab) {
             let next_tab_index = if tab_index >= self.entries.len() {
                 tab_index.saturating_sub(1)
             } else {
                 tab_index
             };
+
             let next_tab = self
                 .entries
                 .get(next_tab_index)
                 .ok_or_else(|| report!("muxr next tab is missing after pane removal"))?;
+
             self.active_tab = next_tab.id;
         }
+
         Ok(())
     }
 
@@ -292,6 +304,7 @@ pub mod test_helpers {
 
     pub fn layout(raw: &str) -> rootcause::Result<SessionLayout> {
         let session: SessionName = raw.parse()?;
+
         SessionLayout::initial(&session, metadata("sh", 1))
     }
 
@@ -305,9 +318,11 @@ pub mod test_helpers {
 
     pub fn force_balanced_test_split_ratio(layout: &mut SessionLayout) -> rootcause::Result<()> {
         let ratio = PaneSplitRatio::new(BALANCED_TEST_SPLIT_RATIO)?;
+
         for tab in &mut layout.entries {
             force_balanced_pane_tree_split_ratio(&mut tab.pane_tree, ratio);
         }
+
         Ok(())
     }
 
@@ -322,6 +337,7 @@ pub mod test_helpers {
 
     pub fn layout_active_tab_pane_ids(layout: &SessionLayout) -> rootcause::Result<Vec<String>> {
         let snapshot = layout.snapshot()?;
+
         let active_tab = snapshot
             .tabs()
             .iter()

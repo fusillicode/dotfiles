@@ -23,6 +23,7 @@ impl<T: AsRef<str>> StringExt for T {
 
         let mut trimmed: String = chars.into_iter().take(at.saturating_sub(1)).collect();
         trimmed.push_str(with.unwrap_or("…"));
+
         trimmed
     }
 }

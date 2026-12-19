@@ -15,8 +15,10 @@ use crate::cmds::start;
 
 pub fn run(stdout: &mut impl Write, stderr: &mut impl Write) -> rootcause::Result<()> {
     let sessions = muxr_client::list_sessions()?;
+
     if sessions.is_empty() {
         start::run(&SessionName::default_name()?, None)?;
+
         return Ok(());
     }
 
@@ -27,11 +29,13 @@ pub fn run(stdout: &mut impl Write, stderr: &mut impl Write) -> rootcause::Resul
     )?
     else {
         writeln!(stdout, "No sessions selected")?;
+
         return Ok(());
     };
 
     let Some(action) = ytil_tui::minimal_select::<SessionAction>(SessionAction::iter().collect())? else {
         writeln!(stdout, "No action selected")?;
+
         return Ok(());
     };
 
@@ -39,6 +43,7 @@ pub fn run(stdout: &mut impl Write, stderr: &mut impl Write) -> rootcause::Resul
         .iter()
         .map(|session| session.name().clone())
         .collect::<Vec<_>>();
+
     execute_session_action(action, &sessions, stdout, stderr)
 }
 
@@ -66,6 +71,7 @@ fn execute_session_action(
     match action {
         SessionAction::Attach => {
             let session = ytil_tui::require_single(selected, "sessions")?;
+
             start::run(session, None)
         }
         SessionAction::Delete => delete_selected_sessions(selected, muxr_client::delete_session, stdout, stderr),
@@ -103,6 +109,7 @@ where
 
 fn delete_session_message(session: &SessionName, outcome: SessionDeleteOutcome) -> String {
     let deleted = format!("{}", "Deleted".red().bold());
+
     match outcome {
         SessionDeleteOutcome::LiveDeleted => {
             format!("{deleted} {session}; stopped live server and removed state")
@@ -121,6 +128,7 @@ fn delete_session_message(session: &SessionName, outcome: SessionDeleteOutcome) 
 
 fn delete_session_failure_message(session: &SessionName, error: impl fmt::Display) -> String {
     let failed = format!("{}", "Failed".red().bold());
+
     format!("{failed} to delete session {session}: {error}")
 }
 
@@ -147,6 +155,7 @@ mod tests {
             .into_iter()
             .map(str::parse)
             .collect::<rootcause::Result<Vec<SessionName>>>()?;
+
         let mut attempted = Vec::new();
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
@@ -155,6 +164,7 @@ mod tests {
             &selected,
             |session| {
                 attempted.push(session.to_string());
+
                 if session.as_ref() == "bad" {
                     Err(report!("delete failed"))
                 } else {
@@ -170,6 +180,7 @@ mod tests {
         let stdout = String::from_utf8(stdout)?;
         let stderr = String::from_utf8(stderr)?;
         let deleted = format!("{}", "Deleted".red().bold());
+
         assert_that!(
             stdout,
             eq(format!(
@@ -178,6 +189,7 @@ mod tests {
         );
         assert_that!(stderr, contains_substring("to delete session bad:"));
         assert_that!(stderr, contains_substring("delete failed"));
+
         Ok(())
     }
 
@@ -189,6 +201,7 @@ mod tests {
             .expect_err("expected attach multi-selection error");
 
         assert_that!(error.to_string(), contains_substring("expected exactly one selection"));
+
         Ok(())
     }
 
@@ -214,6 +227,7 @@ mod tests {
         #[case] expected: String,
     ) -> rootcause::Result<()> {
         assert_that!(delete_session_message(&listed_session("work")?, outcome), eq(expected));
+
         Ok(())
     }
 
@@ -227,6 +241,7 @@ mod tests {
             starts_with(format!("{} to delete session work:", "Failed".red().bold()))
         );
         assert_that!(message, contains_substring("delete failed"));
+
         Ok(())
     }
 

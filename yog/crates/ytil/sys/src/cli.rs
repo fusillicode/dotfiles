@@ -40,6 +40,7 @@ impl Args<String> for Arguments {
 pub fn get() -> Vec<String> {
     let mut args = env::args();
     args.next();
+
     args.collect::<Vec<String>>()
 }
 

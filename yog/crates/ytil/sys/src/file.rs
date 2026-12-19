@@ -47,18 +47,23 @@ pub enum FileCmdOutput {
 pub fn exec_file_cmd(path: &str) -> rootcause::Result<FileCmdOutput> {
     let stdout_bytes = Command::new("file").args(["-I", path]).exec()?.stdout;
     let stdout = std::str::from_utf8(&stdout_bytes)?.to_lowercase();
+
     if stdout.contains(" inode/directory;") {
         return Ok(FileCmdOutput::Directory(path.to_owned()));
     }
+
     if stdout.contains(" text/") || stdout.contains(" application/json") {
         return Ok(FileCmdOutput::TextFile(path.to_owned()));
     }
+
     if stdout.contains(" application/") {
         return Ok(FileCmdOutput::BinaryFile(path.to_owned()));
     }
+
     if stdout.contains(" no such file or directory") {
         return Ok(FileCmdOutput::NotFound(path.to_owned()));
     }
+
     Ok(FileCmdOutput::Unknown(path.to_owned()))
 }
 
@@ -79,13 +84,16 @@ pub fn ln_sf<P: AsRef<Path>>(target: &P, link: &P) -> rootcause::Result<()> {
                 .attach_with(|| format!("link={}", link.as_ref().display()))?;
         }
     }
+
     #[cfg(not(target_arch = "wasm32"))]
     std::os::unix::fs::symlink(target.as_ref(), link.as_ref())
         .context("error creating symlink")
         .attach_with(|| format!("target={} link={}", target.as_ref().display(), link.as_ref().display()))?;
+
     #[cfg(target_arch = "wasm32")]
     Err(report!("symlink is not supported on wasm32"))
         .attach_with(|| format!("target={} link={}", target.as_ref().display(), link.as_ref().display()))?;
+
     Ok(())
 }
 
@@ -101,17 +109,21 @@ pub fn ln_sf_files_in_dir<P: AsRef<Path>>(target_dir: P, link_dir: P) -> rootcau
         .attach_with(|| format!("path={}", target_dir.as_ref().display()))?
     {
         let target = target.context("error getting target entry")?.path();
+
         if target.is_file() {
             let target_name = target
                 .file_name()
                 .ok_or_else(|| report!("error missing filename for target"))
                 .attach_with(|| format!("path={}", target.display()))?;
+
             let link = link_dir.as_ref().join(target_name);
+
             ln_sf(&target, &link)
                 .context("error linking file from directory")
                 .attach_with(|| format!("target={} link={}", target.display(), link.display()))?;
         }
     }
+
     Ok(())
 }
 
@@ -195,12 +207,14 @@ pub fn chmod_x_files_in_dir<P: AsRef<Path>>(dir: P) -> rootcause::Result<()> {
         .attach_with(|| format!("path={}", dir.as_ref().display()))?
     {
         let target = target_res.context("error getting directory entry")?.path();
+
         if target.is_file() {
             chmod_x(&target)
                 .context("error setting file permissions in directory")
                 .attach_with(|| format!("path={}", target.display()))?;
         }
     }
+
     Ok(())
 }
 
@@ -228,6 +242,7 @@ pub fn atomic_cp(from: &Path, to: &Path) -> rootcause::Result<()> {
         std::process::id(),
         Timestamp::now().display_with_offset(Offset::UTC)
     );
+
     let tmp_path = to
         .parent()
         .ok_or_else(|| report!("error missing parent directory"))
@@ -237,6 +252,7 @@ pub fn atomic_cp(from: &Path, to: &Path) -> rootcause::Result<()> {
     std::fs::copy(from, &tmp_path)
         .context("error copying file to temp")
         .attach_with(|| format!("from={} temp={}", from.display(), tmp_path.display()))?;
+
     std::fs::rename(&tmp_path, to)
         .context("error renaming file")
         .attach_with(|| format!("from={} to={}", tmp_path.display(), to.display()))?;
@@ -266,6 +282,7 @@ pub fn find_matching_recursively_in_dir(
         {
             let entry = entry.context("error getting entry")?;
             let path = entry.path();
+
             let file_type = entry
                 .file_type()
                 .context("error getting file type")
@@ -275,6 +292,7 @@ pub fn find_matching_recursively_in_dir(
                 if matching_file_fn(&entry) {
                     manifests.push(path);
                 }
+
                 continue;
             }
 
@@ -285,6 +303,7 @@ pub fn find_matching_recursively_in_dir(
             if skip_dir_fn(&entry) {
                 continue;
             }
+
             queue.push_back(path);
         }
     }
@@ -336,6 +355,7 @@ mod tests {
             |e| e.path().extension().and_then(|s| s.to_str()) == Some("txt"),
             |_| false,
         );
+
         assert_that!(res.as_ref().map(|_| ()), ok(eq(())));
         let mut found = res.expect("recursive file search should succeed");
         found.sort();

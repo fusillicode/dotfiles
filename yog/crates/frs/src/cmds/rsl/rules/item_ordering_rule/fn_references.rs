@@ -27,10 +27,13 @@ pub(super) fn collect_fn_name_candidates(block: &Block, attributes: &[Attribute]
         scope,
         candidate_names: Vec::new(),
     };
+
     for attribute in attributes {
         collector.visit_attribute(attribute);
     }
+
     collector.visit_block(block);
+
     collector.candidate_names
 }
 
@@ -44,6 +47,7 @@ impl FnNameCandidateCollector {
         let Ok(arguments) = Punctuated::<Expr, syn::Token![,]>::parse_terminated.parse2(tokens) else {
             return;
         };
+
         for expression in &arguments {
             self.visit_expr(expression);
         }
@@ -54,6 +58,7 @@ impl FnNameCandidateCollector {
 
         while let Some(tokens) = pending.last_mut() {
             let remaining = tokens.as_slice();
+
             let consumed = match remaining {
                 [TokenTree::Punct(punct), TokenTree::Ident(_), ..] if punct.as_char() == '$' => 2,
                 [TokenTree::Group(group), ..] => {
@@ -70,6 +75,7 @@ impl FnNameCandidateCollector {
                 }
                 [TokenTree::Ident(_), ..] => {
                     let (segments, rest) = take_identifier_path(remaining);
+
                     let is_macro_invocation =
                         matches!(rest.first(), Some(TokenTree::Punct(punct)) if punct.as_char() == '!');
 
@@ -98,6 +104,7 @@ impl<'ast> Visit<'ast> for FnNameCandidateCollector {
         {
             self.candidate_names.push(name);
         }
+
         visit::visit_expr_call(self, expression);
     }
 
@@ -106,9 +113,11 @@ impl<'ast> Visit<'ast> for FnNameCandidateCollector {
     fn visit_attribute(&mut self, attribute: &'ast Attribute) {
         let mut segments = attribute.path().segments.iter();
         let first = segments.next();
+
         let is_case_attribute = first.is_some_and(|segment| segment.ident == "case")
             || (first.is_some_and(|segment| segment.ident == "rstest")
                 && segments.next().is_some_and(|segment| segment.ident == "case"));
+
         if is_case_attribute && let Meta::List(list) = &attribute.meta {
             self.scan_attribute_arguments(list.tokens.clone());
         }
@@ -124,8 +133,10 @@ fn take_identifier_path(tokens: &[TokenTree]) -> (Vec<&Ident>, &[TokenTree]) {
     let [TokenTree::Ident(first), rest @ ..] = tokens else {
         return (Vec::new(), tokens);
     };
+
     let mut remaining = rest;
     let mut segments = vec![first];
+
     while let [
         TokenTree::Punct(first),
         TokenTree::Punct(second),
@@ -136,9 +147,11 @@ fn take_identifier_path(tokens: &[TokenTree]) -> (Vec<&Ident>, &[TokenTree]) {
         if first.as_char() != ':' || second.as_char() != ':' {
             break;
         }
+
         segments.push(next);
         remaining = rest;
     }
+
     (segments, remaining)
 }
 
@@ -147,12 +160,14 @@ fn local_called_fn_name(path: &ExprPath, scope: FnPathScope) -> Option<String> {
     if path.qself.is_some() || path.path.leading_colon.is_some() {
         return None;
     }
+
     match_local_fn_path(path.path.segments.iter().map(|segment| &segment.ident), scope)
 }
 
 fn match_local_fn_path<'a>(mut segments: impl Iterator<Item = &'a Ident>, scope: FnPathScope) -> Option<String> {
     let first = segments.next()?;
     let second = segments.next();
+
     match (scope, second) {
         (FnPathScope::ModuleFns, None) => Some(first.to_string()),
         (FnPathScope::ModuleFns, Some(second)) if first == "self" && segments.next().is_none() => {

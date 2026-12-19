@@ -27,11 +27,13 @@ pub fn prepare_session_dirs(paths: &SessionPaths) -> rootcause::Result<()> {
         .root
         .parent()
         .ok_or_else(|| report!("muxr session root has no parent"))?;
+
     let logs_root = paths.logs_root()?;
     let socket_root = socket_root(paths)?;
     let state_root = state_root(paths)?;
 
     fs::create_dir_all(state_root).context("failed to create muxr state root")?;
+
     fs::set_permissions(state_root, fs::Permissions::from_mode(PRIVATE_DIR_MODE))
         .context("failed to secure muxr state root permissions")?;
 
@@ -54,6 +56,7 @@ pub fn secure_socket_file(path: &Path) -> rootcause::Result<()> {
     // The directory is private, but the socket itself should not be group/other accessible if copied or moved.
     fs::set_permissions(path, fs::Permissions::from_mode(PRIVATE_SOCKET_MODE))
         .context("failed to secure muxr socket file permissions")?;
+
     Ok(())
 }
 
@@ -94,6 +97,7 @@ mod tests {
         let paths = SessionPaths::from_sessions_root_path(&tempdir.path().join("sessions"), &session)?;
         let state_root = crate::session::files::tests::state_root(&paths)?;
         fs::create_dir_all(state_root).context("failed to create test state root")?;
+
         fs::set_permissions(state_root, fs::Permissions::from_mode(0o755))
             .context("failed to make test state root public")?;
 
@@ -103,6 +107,7 @@ mod tests {
         assert_that!(paths.root.is_dir(), eq(true));
         assert_that!(paths.panes.is_dir(), eq(true));
         assert_that!(paths.logs_root()?.is_dir(), eq(true));
+
         Ok(())
     }
 
@@ -113,10 +118,12 @@ mod tests {
 
         let log = crate::session::tracing::collect_test_log(&session, || {
             crate::session::files::tests::remove_server_file("remove_socket", &tempdir.path().join("missing.sock"));
+
             Ok(())
         })?;
 
         assert_that!(log, not(contains_substring("kind=\"server_file_cleanup_failed\"")));
+
         Ok(())
     }
 

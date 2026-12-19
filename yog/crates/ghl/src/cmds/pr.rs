@@ -16,6 +16,7 @@ pub fn run(stdout: &mut impl Write) -> rootcause::Result<()> {
 
     let title = pr_title_from_branch_name(branch.name_no_origin())?;
     let pr_url = pr::create(&title)?;
+
     writeln!(
         stdout,
         "{} title={title:?} pr_url={pr_url:?}",
@@ -33,22 +34,27 @@ fn pr_title_from_branch_name(branch_name: &str) -> rootcause::Result<String> {
         .next()
         .ok_or_else(|| report!("error malformed branch_name"))
         .attach_with(|| format!("branch_name={branch_name:?}"))?;
+
     let issue_number: usize = x
         .parse()
         .context("error parsing issue number")
         .attach_with(|| format!("branch_name={branch_name:?} issue_number={x:?}"))?;
 
     let mut title = String::with_capacity(branch_name.len());
+
     for (i, word) in parts.enumerate() {
         if i > 0 {
             title.push(' ');
         }
+
         if i == 0 {
             let mut chars = word.chars();
+
             if let Some(first) = chars.next() {
                 for c in first.to_uppercase() {
                     title.push(c);
                 }
+
                 title.push_str(chars.as_str());
             }
         } else {

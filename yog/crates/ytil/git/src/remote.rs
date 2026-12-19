@@ -18,6 +18,7 @@ pub fn get_default(repo: &Repository) -> rootcause::Result<Reference<'_>> {
             return Ok(default_remote_ref);
         }
     }
+
     bail!("error missing default remote")
 }
 
@@ -30,15 +31,19 @@ pub fn get_default(repo: &Repository) -> rootcause::Result<Reference<'_>> {
 /// - If URL has an unsupported protocol.
 pub fn get_https_urls(repo: &Repository) -> rootcause::Result<Vec<String>> {
     let mut https_urls = vec![];
+
     for remote_name in repo.remotes()?.iter().filter_map(Result::ok).flatten() {
         let remote = repo.find_remote(remote_name)?;
+
         let url = remote
             .url()
             .context("error invalid URL for remote")
             .attach_with(|| format!("remote={remote_name:?}"))?;
+
         let url = map_to_https_url(url)?;
         https_urls.push(url);
     }
+
     Ok(https_urls)
 }
 
@@ -64,9 +69,11 @@ impl GitProvider {
 
         for (name, _) in resp.headers() {
             let name = name.as_str();
+
             if name.contains("gitlab") {
                 return Ok(Some(Self::GitLab));
             }
+
             if name.contains("github") {
                 return Ok(Some(Self::GitHub));
             }
@@ -80,6 +87,7 @@ fn map_to_https_url(url: &str) -> rootcause::Result<String> {
     if url.starts_with("https://") {
         return Ok(url.to_owned());
     }
+
     if let Some(rest) = url
         .strip_prefix("ssh://")
         .and_then(|no_ssh| no_ssh.strip_prefix("git@"))
@@ -87,6 +95,7 @@ fn map_to_https_url(url: &str) -> rootcause::Result<String> {
     {
         return Ok(format!("https://{}", rest.replace(':', "/").trim_end_matches(".git")));
     }
+
     Err(report!("error unsupported protocol for URL").attach(format!("url={url}")))
 }
 

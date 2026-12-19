@@ -14,16 +14,21 @@ mod fix;
 /// - Repo maintenance fails.
 pub fn run(mut cli_args: Arguments, stdout: &mut impl Write, stderr: &mut impl Write) -> rootcause::Result<()> {
     let command = cli_args.subcommand()?;
+
     match command.as_deref() {
         None => {
             if cli_args.contains("--help") {
                 write!(stdout, "{}", crate::cmds::Help::Repo.text())?;
+
                 return Ok(());
             }
+
             if cli_args.finish().is_empty() {
                 writeln!(stderr, "{}", crate::cmds::Help::Repo.text())?;
+
                 return Err(report!("missing frs repo command"));
             }
+
             Err(report!("missing repo subcommand"))
         }
         Some("fix") => fix::run(cli_args, stdout, stderr),

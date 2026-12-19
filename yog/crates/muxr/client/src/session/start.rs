@@ -25,6 +25,7 @@ pub fn cleanup_stale_session_files(paths: &SessionPaths) -> rootcause::Result<()
     // Structured rejections stop before cleanup; unusable attach failures may be stale incompatible servers.
     remove_file_if_exists(&paths.socket)?;
     remove_file_if_exists(&paths.pid)?;
+
     Ok(())
 }
 
@@ -40,12 +41,14 @@ pub fn spawn_server_process(
             .attach(format!("expected={}", server_executable.display()))
             .attach("run the muxr install/build step so muxr-server is installed next to muxr"));
     }
+
     let logs_dir = paths.logs_root()?;
     let mut cmd = server_cmd(session, server_executable, external_layout);
 
     let child = cmd.spawn().context("failed to spawn muxr server")?;
     let pid = child.id();
     drop(child);
+
     Ok(SpawnedServer {
         log_locator: ServerLogLocator {
             file_pattern: SessionPaths::server_log_file_pattern(session, pid),
@@ -57,15 +60,18 @@ pub fn spawn_server_process(
 
 fn server_cmd(session: &SessionName, server_executable: &Path, external_layout: Option<&Path>) -> Command {
     let mut cmd = Command::new(server_executable);
+
     let runner_args = ServerRunnerArgs {
         external_layout: external_layout.map(Path::to_path_buf),
         session: session.clone(),
     };
+
     cmd.args(runner_args.argv())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .process_group(0);
+
     cmd
 }
 
@@ -100,6 +106,7 @@ mod tests {
 
         assert_that!(paths.pid.exists(), eq(false));
         assert_that!(paths.socket.exists(), eq(false));
+
         Ok(())
     }
 
@@ -113,6 +120,7 @@ mod tests {
         cleanup_stale_session_files(&paths)?;
 
         assert_that!(paths.socket.exists(), eq(false));
+
         Ok(())
     }
 
@@ -124,6 +132,7 @@ mod tests {
 
         assert_that!(cmd.get_program(), eq(OsStr::new("/tmp/custom-muxr")));
         assert_that!(args.as_slice(), eq([OsStr::new("work")]));
+
         Ok(())
     }
 
@@ -142,6 +151,7 @@ mod tests {
                 OsStr::new("../.config/muxr/layouts/work.json")
             ])
         );
+
         Ok(())
     }
 
@@ -156,6 +166,7 @@ mod tests {
             spawn_server_process(&session, &paths, &missing_runner, None).map(|_| ()),
             err(displays_as(contains_substring("missing muxr server runner")))
         );
+
         Ok(())
     }
 

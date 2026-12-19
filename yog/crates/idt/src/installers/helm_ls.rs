@@ -20,14 +20,17 @@ pub struct HelmLs<'a> {
 impl SystemDependent for HelmLs<'_> {
     fn target_arch_and_os(&self) -> (&str, &str) {
         let SysInfo { os, arch } = self.sys_info;
+
         let os = match os {
             Os::MacOs => "darwin",
             Os::Linux => "linux",
         };
+
         let arch = match arch {
             Arch::Arm => "arm64",
             Arch::X86 => "amd64",
         };
+
         (arch, os)
     }
 }

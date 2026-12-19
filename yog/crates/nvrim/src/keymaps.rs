@@ -84,6 +84,7 @@ fn set_all(_: ()) {
         r#"yy:let @+ = expand("%") . ":" . line(".")<cr>"#,
         &default_opts,
     );
+
     set(
         &[Mode::Visual],
         "<leader>yf",
@@ -94,6 +95,7 @@ fn set_all(_: ()) {
         ),
         &default_opts,
     );
+
     set(&[Mode::Visual], "y", "ygv<esc>", &default_opts);
     set(&[Mode::Visual], "p", r#""_dP"#, &default_opts);
 
@@ -149,11 +151,13 @@ fn visual_esc(_: ()) -> String {
             notify::error(format!("error getting current line | error={err:#?}"));
         })
         .unwrap_or(0);
+
     let visual_line: i64 = api::call_function("line", ("v",))
         .inspect_err(|err| {
             notify::error(format!("error getting visual line | error={err:#?}"));
         })
         .unwrap_or(0);
+
     format!(
         ":<c-u>'{}<cr>{}",
         if current_line < visual_line { "<" } else { ">" },

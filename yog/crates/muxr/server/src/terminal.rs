@@ -95,20 +95,26 @@ impl TerminalSnapshot {
         if self.size != update.size {
             return Err(rootcause::report!("muxr terminal snapshot update changed size"));
         }
+
         self.cursor = update.cursor;
         self.row_wraps = update.row_wraps;
         let changed_rows = update.rows.iter().map(RenderRowSpan::row).collect();
+
         if matches!(update.scope, TerminalSnapshotScope::Full) {
             self.rows = update.rows;
+
             return Ok(changed_rows);
         }
+
         for row in update.rows {
             let target = self
                 .rows
                 .get_mut(usize::from(row.row()))
                 .ok_or_else(|| rootcause::report!("muxr terminal snapshot update row is outside its cache"))?;
+
             *target = row;
         }
+
         Ok(changed_rows)
     }
 }
@@ -136,12 +142,15 @@ impl TerminalTextTail {
     pub(crate) fn candidate_line_spans(&self) -> impl DoubleEndedIterator<Item = impl Iterator<Item = &str>> {
         self.lines.iter().enumerate().map(move |(index, range)| {
             let mut previous_end = range.start;
+
             self.lines.iter().skip(index).filter_map(move |line| {
                 // Soft-wrapped candidates overlap. Their suffix rows must not be appended a second time.
                 if line.start < previous_end {
                     return None;
                 }
+
                 previous_end = line.end;
+
                 self.text.get(line.clone())
             })
         })
@@ -188,11 +197,13 @@ impl TerminalState {
         }
 
         let arrived_at = Instant::now();
+
         // Measure this write independently. Grid rows keep their dirty flags until rendered.
         // A pending full redraw also invalidates the previous viewport snapshot.
         if self.rio.terminal().is_fully_damaged() {
             self.rendered_viewport = None;
         }
+
         self.rio.terminal_mut().reset_damage();
 
         let cursor_before = self.rio.terminal().cursor_shape;
@@ -203,11 +214,13 @@ impl TerminalState {
         let filtered_input = self.input_filter.process(bytes);
         let bytes = filtered_input.as_ref();
         let terminal_control = self.control_parser.process(bytes);
+
         let events = self
             .rio
             .advance_with_alternate_screen_controls(bytes, &terminal_control.alternate_screen);
 
         let terminal = self.rio.terminal();
+
         let cursor_values_changed =
             terminal.cursor_shape != cursor_before || terminal.blinking_cursor != blinking_before;
 
@@ -225,6 +238,7 @@ impl TerminalState {
         };
 
         let mut replies = TerminalReplies::default();
+
         for reply in events.replies {
             replies.push(reply);
         }
@@ -247,10 +261,12 @@ impl TerminalState {
             if control::is_cursor_redraw(bytes) {
                 return TerminalProcessOutcome::MetadataDirty { replies };
             }
+
             self.dmg = Some(ScreenDmg {
                 generation: self.dmg.map_or(1, |dmg| dmg.generation.wrapping_add(1)),
                 arrived_at,
             });
+
             TerminalProcessOutcome::ScreenDirty { replies }
         } else if mouse_protocol_before != self.mouse_protocol() {
             TerminalProcessOutcome::MetadataDirty { replies }
@@ -283,6 +299,7 @@ impl TerminalState {
     pub fn scroll_to_bottom(&mut self) -> TerminalScrollMove {
         let before = self.rio.terminal().display_offset();
         self.rio.terminal_mut().scroll_display(Scroll::Bottom);
+
         Self::scroll_move(before, self.rio.terminal().display_offset())
     }
 
@@ -290,11 +307,13 @@ impl TerminalState {
         let grid = &self.rio.terminal().grid;
         let retained_top = grid.history_size().saturating_sub(grid.display_offset());
         let retained_top = u64::try_from(retained_top).context("muxr pane visible top row overflowed")?;
+
         Ok(grid.lines_evicted().saturating_add(retained_top))
     }
 
     pub fn visible_row_wraps(&self) -> Vec<RowWrap> {
         let terminal = self.rio.terminal();
+
         (0..terminal.screen_lines())
             .map(|row| render::row_wrap(&terminal.grid[render::visible_line(terminal, row)]))
             .collect()
@@ -335,6 +354,7 @@ impl TerminalState {
 
     pub fn mouse_protocol(&self) -> Option<TerminalMouseProtocol> {
         let terminal_mode = self.rio.terminal().mode();
+
         let mode = if terminal_mode.contains(Mode::MOUSE_MOTION) {
             TerminalMouseProtocolMode::AnyMotion
         } else if terminal_mode.contains(Mode::MOUSE_DRAG) {
@@ -360,6 +380,7 @@ impl TerminalState {
 
     pub fn render_snapshot(&mut self, requested_scope: TerminalSnapshotScope) -> rootcause::Result<TerminalSnapshot> {
         let rendered_viewport = self.rendered_viewport()?;
+
         let viewport_changed = self
             .rendered_viewport
             .is_none_or(|previous_viewport| previous_viewport != rendered_viewport);
@@ -375,10 +396,12 @@ impl TerminalState {
 
         let snapshot = self.snapshot_rows(scope)?;
         let terminal = self.rio.terminal_mut();
+
         for row in snapshot.rows() {
             let line = render::visible_line(terminal, usize::from(row.row()));
             terminal.grid[line].dirty = false;
         }
+
         terminal.reset_damage();
         self.rendered_viewport = Some(rendered_viewport);
 
@@ -389,16 +412,21 @@ impl TerminalState {
         let terminal = self.rio.terminal();
         let history = i32::try_from(terminal.grid.history_size()).unwrap_or(i32::MAX);
         let screen_lines = i32::try_from(terminal.screen_lines()).unwrap_or(i32::MAX);
+
         if !terminal.mode().contains(Mode::ALT_SCREEN) {
             return render::scrollback_grid_dump(terminal, history.saturating_neg()..screen_lines, style);
         }
 
         let alternate_dump = render::scrollback_grid_dump(terminal, 0..screen_lines, style);
+
         let mut dump = self.rio.with_primary_screen(|primary| {
             let history = i32::try_from(primary.grid.history_size()).unwrap_or(i32::MAX);
+
             render::scrollback_grid_dump(primary, history.saturating_neg()..0, style)
         });
+
         dump.extend_from_slice(&alternate_dump);
+
         dump
     }
 
@@ -417,11 +445,14 @@ impl TerminalState {
     fn scroll_lines(&mut self, direction: PaneScrollDirection, lines: usize) -> TerminalScrollMove {
         let before = self.rio.terminal().display_offset();
         let lines = i32::try_from(lines).unwrap_or(i32::MAX);
+
         let delta = match direction {
             PaneScrollDirection::Down => lines.saturating_neg(),
             PaneScrollDirection::Up => lines,
         };
+
         self.rio.terminal_mut().scroll_display(Scroll::Delta(delta));
+
         Self::scroll_move(before, self.rio.terminal().display_offset())
     }
 
@@ -506,6 +537,7 @@ impl TerminalMouseProtocol {
     pub const fn event_report(self, event: ClientMouseEvent) -> TerminalMouseEventReport {
         let is_motion = event.button & 32 != 0;
         let is_release = matches!(event.phase, ClientMouseEventPhase::Release);
+
         let report = match self.mode {
             TerminalMouseProtocolMode::Press => !is_release && !is_motion,
             TerminalMouseProtocolMode::PressRelease => !is_motion,
@@ -513,6 +545,7 @@ impl TerminalMouseProtocol {
             TerminalMouseProtocolMode::ButtonMotion => !(event.button & 32 != 0 && event.button & 0b11 == 0b11),
             TerminalMouseProtocolMode::AnyMotion => true,
         };
+
         if report {
             TerminalMouseEventReport::Report
         } else {
@@ -652,9 +685,11 @@ pub fn paste_input_bytes(bytes: &[u8], paste_mode: TerminalPasteMode) -> Vec<u8>
                     .saturating_add(bytes.len())
                     .saturating_add(BRACKETED_PASTE_END.len()),
             );
+
             framed.extend_from_slice(BRACKETED_PASTE_START);
             framed.extend_from_slice(bytes);
             framed.extend_from_slice(BRACKETED_PASTE_END);
+
             framed
         }
     }

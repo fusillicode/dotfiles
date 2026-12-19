@@ -20,8 +20,10 @@ use ytil_sys::file;
 #[ytil_sys::main]
 fn main() -> rootcause::Result<()> {
     let args = cli::get();
+
     if args.has_help() {
         writeln!(io::stdout(), "{}", include_str!("../help.txt"))?;
+
         return Ok(());
     }
 
@@ -93,6 +95,7 @@ mod tests {
                 column: HxCoordinate::try_new(column).expect("test column should be positive"),
             },
         };
+
         assert_that!(format_hx_status_line(&status), ok(eq(expected)));
     }
 }

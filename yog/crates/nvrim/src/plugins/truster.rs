@@ -65,6 +65,7 @@ fn run_test_in_wezterm(test_runner: &str, test_name: &str) -> Option<()> {
         notify::error(format!(
             "error WezTerm pane not found | pane_id={cur_pane_id:#?} panes={wez_panes:#?}"
         ));
+
         return None;
     };
 
@@ -72,6 +73,7 @@ fn run_test_in_wezterm(test_runner: &str, test_name: &str) -> Option<()> {
         notify::error(format!(
             "error finding sibling pane to run test | current_pane={cur_pane:#?} panes={wez_panes:#?} test={test_name}"
         ));
+
         return None;
     };
 
@@ -98,6 +100,7 @@ fn run_test_in_nvim_term(test_runner: &str, test_name: &str) -> Option<()> {
         notify::error(format!(
             "error no terminal buffer found | test_runner={test_runner:?} test_name={test_name:?}",
         ));
+
         return None;
     };
 

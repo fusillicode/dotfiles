@@ -26,6 +26,7 @@ impl SessionLayout {
         let tab_index = self.active_tab_index()?;
         let tab_id = TabId::new(self.next_tab_number()?)?;
         let pane_id = PaneId::new(self.next_pane_number()?)?;
+
         let insert_index = tab_index
             .checked_add(1)
             .ok_or_else(|| report!("muxr tab insert index overflowed"))?;
@@ -48,7 +49,9 @@ impl SessionLayout {
                 title: format!("tab {}", tab_id.get()),
             },
         );
+
         self.active_tab = tab_id;
+
         Ok(pane_id)
     }
 }
@@ -56,6 +59,7 @@ impl SessionLayout {
 pub fn handle_create_tab_cmd_client(state: &mut ClientSessionState<'_>) -> rootcause::Result<TabCreateClientOutcome> {
     let previous_pane = state.layout.active_pane_id()?;
     let new_pane_id = handle_create_tab_cmd(state.config, state.layout, state.runtimes, &state.terminal_size)?;
+
     Ok(TabCreateClientOutcome {
         new_pane_id,
         previous_pane,
@@ -70,6 +74,7 @@ fn handle_create_tab_cmd(
 ) -> rootcause::Result<PaneId> {
     let pane_id = handle_create_tab(layout, config, runtimes, terminal_size)?;
     persisted::write_metadata(&config.paths, layout)?;
+
     Ok(pane_id)
 }
 
@@ -83,6 +88,7 @@ fn handle_create_tab(
     let metadata = crate::server::active_pane_session_metadata(config, layout)?;
     let previous_layout = layout.clone();
     let pane_id = layout.create_tab(metadata)?;
+
     crate::pane::runtime::spawn_pane_or_restore_layout(
         layout,
         previous_layout,
@@ -118,6 +124,7 @@ mod tests {
             &mut runtimes,
             &TerminalSize::new(80, 24)?,
         );
+
         assert_that!(create_result, err(anything()));
 
         assert_that!(layout, eq(initial_layout));
@@ -126,6 +133,7 @@ mod tests {
             eq(crate::pane::runtime::PaneRuntimeSetStatus::Empty)
         );
         assert_that!(config.paths.layout.exists(), eq(false));
+
         Ok(())
     }
 }

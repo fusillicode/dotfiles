@@ -80,6 +80,7 @@ impl Tab {
         direction: PaneFocusDirection,
     ) -> rootcause::Result<PaneFocusChange> {
         let layout = self.pane_layout(size)?;
+
         let active_region = layout
             .regions()
             .iter()
@@ -88,6 +89,7 @@ impl Tab {
                 report!("muxr active pane is missing from active tab layout")
                     .attach(format!("active_pane={}", self.active_pane))
             })?;
+
         let Some(next_pane_id) = layout
             .regions()
             .iter()
@@ -107,6 +109,7 @@ impl Tab {
             let Some(pane) = self.pane_tree.pane_mut(pane_id) else {
                 return Err(report!("muxr pane is missing from active tab").attach(format!("pane_id={pane_id}")));
             };
+
             return Ok(
                 if pane.acknowledge_attention() == crate::pane::attention::PaneAttentionChange::Changed {
                     PaneFocusChange::Changed
@@ -117,12 +120,15 @@ impl Tab {
         }
 
         let focus_seq = self.next_focus_seq()?;
+
         let Some(pane) = self.pane_tree.pane_mut(pane_id) else {
             return Err(report!("muxr pane is missing from active tab").attach(format!("pane_id={pane_id}")));
         };
+
         pane.set_focus_seq(focus_seq);
         let _acknowledged = pane.acknowledge_attention();
         self.active_pane = pane_id;
+
         Ok(PaneFocusChange::Changed)
     }
 }
@@ -136,10 +142,13 @@ pub fn handle_focus_pane_at_client_request(
     if state.scrollback_editor.is_some() {
         return Ok(PaneFocusClientOutcome::Unchanged);
     }
+
     if state.pane_fullscreen.visible_pane_id(state.layout)?.is_some() {
         return Ok(PaneFocusClientOutcome::Unchanged);
     }
+
     let previous_pane = state.layout.active_pane_id()?;
+
     if handle_focus_pane_at_request_with_tracked_process_ack(
         position,
         state.config,
@@ -152,7 +161,9 @@ pub fn handle_focus_pane_at_client_request(
     {
         return Ok(PaneFocusClientOutcome::Unchanged);
     }
+
     write_active_pane_focus_events(previous_pane, state)?;
+
     Ok(PaneFocusClientOutcome::Focused {
         render: PaneFocusRender::SendLayoutAndRenderDiff,
     })
@@ -163,6 +174,7 @@ pub fn handle_focus_pane_cmd_client(
     state: &mut ClientSessionState<'_>,
 ) -> rootcause::Result<PaneFocusClientOutcome> {
     let previous_pane = state.layout.active_pane_id()?;
+
     if handle_focus_pane_cmd_with_tracked_process_ack(
         direction,
         state.config,
@@ -175,7 +187,9 @@ pub fn handle_focus_pane_cmd_client(
     {
         return Ok(PaneFocusClientOutcome::Unchanged);
     }
+
     write_active_pane_focus_events(previous_pane, state)?;
+
     let render = if fullscreen::clear_active_tab_for_layout_mutation(state)
         == crate::pane::fullscreen::PaneFullscreenChange::Cleared
     {
@@ -183,11 +197,13 @@ pub fn handle_focus_pane_cmd_client(
     } else {
         PaneFocusRender::SendLayoutAndRenderDiff
     };
+
     Ok(PaneFocusClientOutcome::Focused { render })
 }
 
 pub fn write_active_pane_focus_events(previous_pane: PaneId, state: &ClientSessionState<'_>) -> rootcause::Result<()> {
     let next_pane = state.layout.active_pane_id()?;
+
     write_pane_focus_transition(previous_pane, next_pane, state.runtimes)
 }
 
@@ -201,6 +217,7 @@ fn handle_focus_pane_cmd_with_tracked_process_ack(
     now: Instant,
 ) -> rootcause::Result<PaneFocusChange> {
     let focus_change = handle_focus_pane_cmd(direction, config, layout, terminal_size)?;
+
     if focus_change == PaneFocusChange::Changed {
         let _acknowledged = pane_tracked_processes.acknowledge_active_pane_attention(
             config.user_config.as_ref(),
@@ -209,6 +226,7 @@ fn handle_focus_pane_cmd_with_tracked_process_ack(
             now,
         )?;
     }
+
     Ok(focus_change)
 }
 
@@ -219,9 +237,11 @@ fn handle_focus_pane_cmd(
     terminal_size: &TerminalSize,
 ) -> rootcause::Result<PaneFocusChange> {
     let focus_change = layout.focus_pane_direction(terminal_size, direction)?;
+
     if focus_change == PaneFocusChange::Changed {
         persisted::write_metadata(&config.paths, layout)?;
     }
+
     Ok(focus_change)
 }
 
@@ -235,6 +255,7 @@ fn handle_focus_pane_at_request_with_tracked_process_ack(
     now: Instant,
 ) -> rootcause::Result<PaneFocusChange> {
     let focus_change = handle_focus_pane_at_request(position, config, layout, terminal_size)?;
+
     if focus_change == PaneFocusChange::Changed {
         let _acknowledged = pane_tracked_processes.acknowledge_active_pane_attention(
             config.user_config.as_ref(),
@@ -243,6 +264,7 @@ fn handle_focus_pane_at_request_with_tracked_process_ack(
             now,
         )?;
     }
+
     Ok(focus_change)
 }
 
@@ -253,9 +275,11 @@ fn handle_focus_pane_at_request(
     terminal_size: &TerminalSize,
 ) -> rootcause::Result<PaneFocusChange> {
     let focus_change = layout.focus_pane_at(terminal_size, position)?;
+
     if focus_change == PaneFocusChange::Changed {
         persisted::write_metadata(&config.paths, layout)?;
     }
+
     Ok(focus_change)
 }
 
@@ -269,6 +293,7 @@ fn write_pane_focus_transition(
     for (pane_id, event) in pane_focus_events_for_live_panes(previous_pane, next_pane, &runtimes.pane_ids()) {
         runtimes.handle(pane_id)?.write_focus_event(event)?;
     }
+
     Ok(())
 }
 
@@ -282,12 +307,15 @@ fn pane_focus_events_for_live_panes(
     }
 
     let mut events = Vec::with_capacity(2);
+
     if live_panes.contains(&previous_pane) {
         events.push((previous_pane, TerminalFocusEvent::Lost));
     }
+
     if live_panes.contains(&next_pane) {
         events.push((next_pane, TerminalFocusEvent::Gained));
     }
+
     events
 }
 
@@ -309,12 +337,14 @@ impl PaneAdjacency {
         let other_row = u32::from(other.area.origin.row);
         let other_end_col = other.area.end_col_exclusive();
         let other_end_row = other.area.end_row_exclusive();
+
         let horizontally_overlaps = PaneRangeOverlap::from_ranges(
             region_row,
             u32::from(region.area.size.rows),
             other_row,
             u32::from(other.area.size.rows),
         );
+
         let vertically_overlaps = PaneRangeOverlap::from_ranges(
             region_col,
             u32::from(region.area.size.cols),
@@ -340,6 +370,7 @@ impl PaneAdjacency {
                     && vertically_overlaps == PaneRangeOverlap::Overlap
             }
         };
+
         if adjacent { Self::Adjacent } else { Self::Separate }
     }
 
@@ -390,11 +421,13 @@ mod tests {
         #[case] expected_change: PaneFocusChange,
     ) -> rootcause::Result<()> {
         let mut layout = state_test_helpers::layout("work")?;
+
         layout.split_active_pane(
             MuxrConfig::new()?.layout,
             state_test_helpers::metadata("sh", 2),
             PaneSplitAxis::Vertical,
         )?;
+
         state_test_helpers::force_balanced_test_split_ratio(&mut layout)?;
 
         assert_that!(
@@ -402,6 +435,7 @@ mod tests {
             eq(expected_change)
         );
         assert_that!(layout.active_pane_id()?.to_string(), eq(expected_active_pane));
+
         Ok(())
     }
 
@@ -447,11 +481,13 @@ mod tests {
     ) -> rootcause::Result<()> {
         let previous_pane = PaneId::new(previous_id)?;
         let next_pane = PaneId::new(next_id)?;
+
         let live_panes = live_ids
             .iter()
             .copied()
             .map(PaneId::new)
             .collect::<rootcause::Result<Vec<_>>>()?;
+
         let expected = expected_events
             .iter()
             .map(|&(id, event)| Ok((PaneId::new(id)?, event)))
@@ -461,6 +497,7 @@ mod tests {
             self::pane_focus_events_for_live_panes(previous_pane, next_pane, &live_panes),
             eq(expected)
         );
+
         Ok(())
     }
 
@@ -473,17 +510,20 @@ mod tests {
         #[case] expected_pane: Option<&str>,
     ) -> rootcause::Result<()> {
         let mut layout = state_test_helpers::layout("work")?;
+
         layout.split_active_pane(
             MuxrConfig::new()?.layout,
             state_test_helpers::metadata("sh", 2),
             PaneSplitAxis::Vertical,
         )?;
+
         state_test_helpers::force_balanced_test_split_ratio(&mut layout)?;
 
         let pane_id = layout.active_tab()?.pane_at(&TerminalSize::new(80, 24)?, position)?;
 
         assert_that!(pane_id.map(|id| id.to_string()), eq(expected_pane.map(str::to_owned)));
         assert_that!(layout.active_pane_id()?.to_string(), eq("pane-2"));
+
         Ok(())
     }
 
@@ -498,6 +538,7 @@ mod tests {
         #[case] expected_change: PaneFocusChange,
     ) -> rootcause::Result<()> {
         let mut layout = state_test_helpers::layout("work")?;
+
         layout.split_active_pane(
             MuxrConfig::new()?.layout,
             state_test_helpers::metadata("sh", 2),
@@ -509,6 +550,7 @@ mod tests {
             eq(expected_change)
         );
         assert_that!(layout.active_pane_id()?.to_string(), eq(expected_active_pane));
+
         Ok(())
     }
 
@@ -516,11 +558,13 @@ mod tests {
     fn test_layout_focus_pane_direction_when_multiple_adjacent_panes_exist_uses_recent_focus() -> rootcause::Result<()>
     {
         let mut layout = state_test_helpers::layout("work")?;
+
         layout.split_active_pane(
             MuxrConfig::new()?.layout,
             state_test_helpers::metadata("sh", 2),
             PaneSplitAxis::Vertical,
         )?;
+
         layout.split_active_pane(
             MuxrConfig::new()?.layout,
             state_test_helpers::metadata("sh", 3),
@@ -544,6 +588,7 @@ mod tests {
         );
 
         assert_that!(layout.active_pane_id()?.to_string(), eq("pane-2"));
+
         Ok(())
     }
 }

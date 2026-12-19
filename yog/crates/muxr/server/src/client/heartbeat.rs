@@ -44,9 +44,11 @@ impl HeartbeatStatus for HeartbeatTracker {
         let HeartbeatPhase::Queued(delivery) = &mut self.phase else {
             return ClientSessionFlow::Continue;
         };
+
         match delivery.try_recv() {
             Ok(Ok(delivered_at)) => {
                 self.phase = HeartbeatPhase::AwaitingPong(delivered_at);
+
                 ClientSessionFlow::Continue
             }
             Ok(Err(_)) | Err(tokio::sync::oneshot::error::TryRecvError::Closed) => ClientSessionFlow::Disconnect,
@@ -100,6 +102,7 @@ pub async fn send_if_idle(
         Ok(delivery) => heartbeat.track(delivery),
         Err(_) => return Ok(ClientSessionFlow::Disconnect),
     }
+
     Ok(ClientSessionFlow::Continue)
 }
 
@@ -132,8 +135,10 @@ mod tests {
         delivery_sender
             .send(Ok(delivered_at))
             .map_err(|_| report!("heartbeat delivery receiver unexpectedly dropped"))?;
+
         assert_that!(heartbeat.sync_delivery(), eq(ClientSessionFlow::Continue));
         assert_that!(heartbeat.response_started_at(), eq(Some(delivered_at)));
+
         Ok(())
     }
 

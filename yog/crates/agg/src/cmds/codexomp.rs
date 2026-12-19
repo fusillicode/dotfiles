@@ -30,6 +30,7 @@ pub fn run(stdout: &mut impl Write) -> rootcause::Result<()> {
 
     writeln!(stdout, "{}", "Checkpointing the Codex log database".blue().bold())?;
     let checkpoint = checkpoint_wal(&connection)?;
+
     writeln!(
         stdout,
         "{} busy={} log_frames={} checkpointed_frames={}",
@@ -44,6 +45,7 @@ pub fn run(stdout: &mut impl Write) -> rootcause::Result<()> {
 
     verify_integrity(&connection, "post-vacuum")?;
     let stats = database_stats(&connection)?;
+
     writeln!(
         stdout,
         "{} page_count={} freelist_count={}",
@@ -59,7 +61,9 @@ fn database_path() -> rootcause::Result<PathBuf> {
     let codex_home = env::var_os("CODEX_HOME")
         .filter(|value| !value.is_empty())
         .map_or_else(|| dir::build_home_path(&[".codex"]), |value| Ok(PathBuf::from(value)))?;
+
     let database_path = codex_home.join(DATABASE_FILE_NAME);
+
     let metadata = database_path.metadata().map_err(|error| {
         if error.kind() == ErrorKind::NotFound {
             report!("Codex log database not found").attach(format!("path={}", database_path.display()))
@@ -81,12 +85,15 @@ fn database_path() -> rootcause::Result<PathBuf> {
 fn open_database(database_path: &Path) -> rootcause::Result<Connection> {
     let connection = Connection::open_with_flags(database_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .attach_with(|| format!("cannot open Codex log database | path={}", database_path.display()))?;
+
     connection.busy_timeout(SQLITE_BUSY_TIMEOUT)?;
+
     Ok(connection)
 }
 
 fn verify_integrity(connection: &Connection, phase: &str) -> rootcause::Result<()> {
     let mut statement = connection.prepare("PRAGMA quick_check;")?;
+
     let results = statement
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -112,6 +119,7 @@ fn checkpoint_wal(connection: &Connection) -> rootcause::Result<CheckpointState>
     if checkpoint.busy != 0 {
         return Err(report!("Codex log database WAL checkpoint is busy").attach(format!("checkpoint={checkpoint:#?}")));
     }
+
     if checkpoint.log_frames != checkpoint.checkpointed_frames {
         return Err(report!("Codex log database WAL truncate checkpoint is incomplete")
             .attach(format!("checkpoint={checkpoint:#?}")));

@@ -41,10 +41,12 @@ const NVIM_LIBS_DEFAULT_PATH: &[&str] = &[".config", "nvim", "lua"];
 
 pub fn run(args: &mut Vec<String>, stdout: &mut impl Write) -> rootcause::Result<()> {
     let is_debug = drop_element(args, "--debug");
+
     let bins_path = args.first().cloned().map_or_else(
         || dir::build_home_path(BINS_DEFAULT_PATH),
         |supplied_bins_path| Ok(PathBuf::from(supplied_bins_path)),
     )?;
+
     fs::create_dir_all(&bins_path)?;
 
     let cargo_target_path = args.get(1).cloned().map_or_else(
@@ -52,11 +54,13 @@ pub fn run(args: &mut Vec<String>, stdout: &mut impl Write) -> rootcause::Result
             env::var("CARGO_MANIFEST_DIR").map(|cargo_manifest_dir| {
                 let mut x = PathBuf::from(cargo_manifest_dir);
                 remove_last_n_dirs(&mut x, 2);
+
                 x.join("target")
             })
         },
         |x| Ok(PathBuf::from(x)),
     )?;
+
     let nvim_libs_path = args.get(2).cloned().map_or_else(
         || dir::build_home_path(NVIM_LIBS_DEFAULT_PATH),
         |supplied_nvim_libs_path| Ok(PathBuf::from(supplied_nvim_libs_path)),
@@ -118,7 +122,9 @@ where
     let Some(idx) = vec.iter().position(|x| x == target) else {
         return false;
     };
+
     vec.swap_remove(idx);
+
     true
 }
 
@@ -130,6 +136,7 @@ where
 /// - The final rename or write cannot be performed.
 fn cp(from: &Path, to: &Path, stdout: &mut impl Write) -> rootcause::Result<()> {
     file::atomic_cp(from, to)?;
+
     writeln!(
         stdout,
         "{} {} to {}",
@@ -137,6 +144,7 @@ fn cp(from: &Path, to: &Path, stdout: &mut impl Write) -> rootcause::Result<()> 
         from.display(),
         to.display()
     )?;
+
     Ok(())
 }
 

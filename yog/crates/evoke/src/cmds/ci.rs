@@ -26,6 +26,7 @@ impl CmdKind {
                 Self::Lint.run(workspace_root)?;
                 Self::Test.run(workspace_root)?;
                 Self::ReleaseNative.run(workspace_root)?;
+
                 Self::Audit.run(workspace_root)
             }
             Self::Audit => run_audit(workspace_root),
@@ -59,12 +60,14 @@ pub fn cmd_from_args(args: &[String]) -> rootcause::Result<Option<CmdKind>> {
     let Some(first) = args.first() else {
         return Ok(None);
     };
+
     if first != "ci" {
         return Ok(None);
     }
 
     let mut rest = args.iter().skip(1);
     let command = rest.next().map_or("all", String::as_str);
+
     if let Some(extra) = rest.next() {
         rootcause::bail!("unexpected extra evoke ci arg: {extra}\n{CI_USAGE}");
     }
@@ -75,15 +78,18 @@ pub fn cmd_from_args(args: &[String]) -> rootcause::Result<Option<CmdKind>> {
 fn run_audit(workspace_root: &Path) -> rootcause::Result<()> {
     let metadata = Metadata::read(workspace_root)?;
     run_native_auditable_build(workspace_root, &metadata)?;
+
     audit_native_bins(workspace_root, &metadata)
 }
 
 fn audit_native_bins(workspace_root: &Path, metadata: &Metadata) -> rootcause::Result<()> {
     let mut command = ytil_cmd::silent_cmd("cargo");
     command.args(["audit", "bin"]).current_dir(workspace_root);
+
     for bin_path in metadata.native_audit_bin_paths() {
         command.arg(bin_path);
     }
+
     run_command(&mut command)
 }
 
@@ -93,6 +99,7 @@ fn run_test(workspace_root: &Path) -> rootcause::Result<()> {
     let repo_root = git_root(workspace_root)?;
     let rustflags = format!("--remap-path-prefix={repo_root}/=");
     let mut command = ytil_cmd::silent_cmd("cargo");
+
     command
         .args([
             "llvm-cov",
@@ -108,41 +115,51 @@ fn run_test(workspace_root: &Path) -> rootcause::Result<()> {
         .current_dir(workspace_root)
         .env("CARGO_TARGET_DIR", "target/coverage")
         .env("RUSTFLAGS", rustflags);
+
     run_command(&mut command)
 }
 
 fn run_native_release_build(workspace_root: &Path, cargo_args: &[&str]) -> rootcause::Result<()> {
     let mut command = ytil_cmd::silent_cmd("cargo");
+
     command
         .args(cargo_args)
         .args(["--release", "--workspace"])
         .current_dir(workspace_root);
+
     run_command(&mut command)
 }
 
 fn run_native_auditable_build(workspace_root: &Path, metadata: &Metadata) -> rootcause::Result<()> {
     let package_names = metadata.native_bin_package_names();
+
     if package_names.is_empty() {
         rootcause::bail!("no native binary packages found for auditable build");
     }
 
     let mut command = ytil_cmd::silent_cmd("cargo");
+
     command
         .args(["auditable", "build", "--release"])
         .current_dir(workspace_root);
+
     for package_name in package_names {
         command.args(["--package", package_name]);
     }
+
     run_command(&mut command)
 }
 
 fn git_root(workspace_root: &Path) -> rootcause::Result<String> {
     let mut command = Command::new("git");
+
     command
         .args(["rev-parse", "--show-toplevel"])
         .current_dir(workspace_root);
+
     let output = command.output().context("failed to spawn git rev-parse")?;
     output.status.exit_ok().context("git rev-parse failed")?;
+
     Ok(std::str::from_utf8(&output.stdout)
         .context("failed to decode git rev-parse stdout")?
         .trim()
@@ -152,11 +169,13 @@ fn git_root(workspace_root: &Path) -> rootcause::Result<String> {
 fn run_in_workspace(workspace_root: &Path, program: &str, args: &[&str]) -> rootcause::Result<()> {
     let mut command = ytil_cmd::silent_cmd(program);
     command.args(args).current_dir(workspace_root);
+
     run_command(&mut command)
 }
 
 fn run_command(command: &mut Command) -> rootcause::Result<()> {
     let command_debug = format!("{command:?}");
+
     command
         .status()
         .context("failed to spawn command")
@@ -164,6 +183,7 @@ fn run_command(command: &mut Command) -> rootcause::Result<()> {
         .exit_ok()
         .context("command failed")
         .attach_with(|| format!("command={command_debug}"))?;
+
     Ok(())
 }
 

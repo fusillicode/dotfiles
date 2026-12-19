@@ -30,9 +30,11 @@ fn install_zsh_wrapper_at(path: &Path) -> rootcause::Result<bool> {
     }
 
     let mut updated = content;
+
     if !updated.is_empty() && !updated.ends_with('\n') {
         updated.push('\n');
     }
+
     updated.push_str(crate::cmds::ZSHRC_INSTALL_LINE);
     updated.push('\n');
 

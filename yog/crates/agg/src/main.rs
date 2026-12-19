@@ -22,6 +22,7 @@ fn main() -> rootcause::Result<()> {
         Cmd::Brancho(opts) => cmds::brancho::run(&opts, &mut stdout.lock())?,
         Cmd::Checku(args) => {
             let status = cmds::checku::run(&args, &mut stdout.lock(), &mut stderr.lock())?;
+
             if status != 0 {
                 std::process::exit(status);
             }
@@ -31,6 +32,7 @@ fn main() -> rootcause::Result<()> {
         }
         Cmd::Tok(options) => cmds::tok::run(&options, &mut stdout)?,
     }
+
     Ok(())
 }
 

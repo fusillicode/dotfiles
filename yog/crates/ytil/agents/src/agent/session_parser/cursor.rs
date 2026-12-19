@@ -19,15 +19,18 @@ pub fn parse_chat_meta(json: &str, session_id: String) -> rootcause::Result<Curs
         .attach(format!("meta_json={json}"))?;
 
     let cwd = doc.cwd.trim();
+
     if cwd.is_empty() {
         return Err(report!("Cursor chat meta cwd is empty").attach(format!("session_id={session_id}")));
     }
+
     let workspace_dir = PathBuf::from(cwd);
 
     let created_at = Timestamp::from_millisecond(doc.created_at_ms)
         .context("Cursor createdAtMs is out of range".to_owned())
         .attach(format!("session_id={session_id}"))
         .attach(format!("created_at_ms={}", doc.created_at_ms))?;
+
     let updated_at = match doc.updated_at_ms {
         Some(updated_at_ms) => Timestamp::from_millisecond(updated_at_ms)
             .context("Cursor updatedAtMs is out of range".to_owned())
@@ -57,9 +60,11 @@ pub fn parse_chat_meta(json: &str, session_id: String) -> rootcause::Result<Curs
 
 pub fn build_search_text_from_prompts(session_name: &str, prompts: &[String]) -> String {
     let mut search_text = SearchTextBuilder::default();
+
     for prompt in prompts {
         search_text.push(prompt);
     }
+
     search_text.build(session_name)
 }
 
@@ -80,6 +85,7 @@ impl CursorSession {
         session.name = self.name;
         session.search_text = self.search_text;
         session.updated_at = self.updated_at;
+
         session
     }
 }

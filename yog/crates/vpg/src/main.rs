@@ -27,8 +27,10 @@ mod vault;
 fn main() -> rootcause::Result<()> {
     let mut stdout = io::stdout();
     let args = ytil_sys::cli::get();
+
     if args.has_help() {
         writeln!(stdout, "{}", include_str!("../help.txt"))?;
+
         return Ok(());
     }
 
@@ -37,6 +39,7 @@ fn main() -> rootcause::Result<()> {
     let pgpass_file = PgpassFile::parse(pgpass_content.as_str())?;
 
     let args = ytil_sys::cli::get();
+
     let Some(mut pgpass_entry) = ytil_tui::get_item_from_cli_args_or_select(
         &args,
         |(idx, _)| *idx == 0,
@@ -53,6 +56,7 @@ fn main() -> rootcause::Result<()> {
         std::env::var("VAULT_ADDR")?.bold(),
         "(be sure to have the VPN on!)".bold()
     )?;
+
     vault::log_into_vault_if_required()?;
     let vault_read_output = exec_vault_read_cmd(&pgpass_entry.metadata.vault_path)?;
 
@@ -68,6 +72,7 @@ fn main() -> rootcause::Result<()> {
         pgpass_entry.metadata.alias.green().bold(),
         pgpass_path.display()
     )?;
+
     writeln!(
         stdout,
         "{} credentials updated in {}",
@@ -79,6 +84,7 @@ fn main() -> rootcause::Result<()> {
 
     if Some(true) == ytil_tui::yes_no_select(&format!("Connect to {}? ", pgpass_entry.metadata.alias))? {
         let db_url = pgpass_entry.connection_params.db_url();
+
         writeln!(
             stdout,
             "\nConnecting to {} @\n\n{}\n",
@@ -103,6 +109,7 @@ fn main() -> rootcause::Result<()> {
             "{}",
             format!("pgcli {db_url} terminated by signal.").red().bold()
         )?;
+
         std::process::exit(1);
     }
 

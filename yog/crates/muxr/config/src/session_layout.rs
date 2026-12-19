@@ -18,9 +18,11 @@ impl ExternalSessionLayout {
         if self.tabs.is_empty() {
             return Err(report!("muxr external layout has no tabs"));
         }
+
         for (tab_index, tab) in self.tabs.iter().enumerate() {
             tab.validate(tab_index)?;
         }
+
         Ok(())
     }
 
@@ -35,6 +37,7 @@ impl<'de> Deserialize<'de> for ExternalSessionLayout {
         D: Deserializer<'de>,
     {
         let raw = RawExternalSessionLayout::deserialize(deserializer)?;
+
         let tabs = raw
             .tabs
             .into_iter()
@@ -42,6 +45,7 @@ impl<'de> Deserialize<'de> for ExternalSessionLayout {
             .map(|(index, tab)| ExternalLayoutTab::from_raw(tab, index))
             .collect::<rootcause::Result<Vec<_>>>()
             .map_err(|error| serde::de::Error::custom(format!("{error:#}")))?;
+
         Ok(Self { tabs })
     }
 }
@@ -66,12 +70,14 @@ impl ExternalLayoutTab {
     fn from_raw(raw: RawExternalLayoutTab, tab_index: usize) -> rootcause::Result<Self> {
         let cwd = LayoutCwd::try_new(raw.cwd)
             .map_err(|_| report!("muxr external layout tab cwd is empty").attach(format!("tab_index={tab_index}")))?;
+
         let panes = raw
             .panes
             .into_iter()
             .enumerate()
             .map(|(pane_index, pane)| ExternalLayoutPane::from_raw(pane, tab_index, pane_index))
             .collect::<rootcause::Result<Vec<_>>>()?;
+
         Ok(Self { cwd, panes })
     }
 
@@ -79,9 +85,11 @@ impl ExternalLayoutTab {
         if self.panes.is_empty() {
             return Err(report!("muxr external layout tab has no panes").attach(format!("tab_index={tab_index}")));
         }
+
         for (pane_index, pane) in self.panes.iter().enumerate() {
             pane.validate(tab_index, pane_index)?;
         }
+
         Ok(())
     }
 }
@@ -115,6 +123,7 @@ impl ExternalLayoutPane {
                 })
             })
             .transpose()?;
+
         Ok(Self { args: raw.args, cmd })
     }
 
@@ -124,6 +133,7 @@ impl ExternalLayoutPane {
                 .attach(format!("tab_index={tab_index}"))
                 .attach(format!("pane_index={pane_index}")));
         }
+
         Ok(())
     }
 }
@@ -185,11 +195,13 @@ mod tests {
     fn test_external_session_layout_when_values_have_spaces_preserves_input() -> rootcause::Result<()> {
         let layout: ExternalSessionLayout =
             serde_json::from_str(r#"{"tabs":[{"cwd":" /tmp ","panes":[{"cmd":" shell "}]}]}"#)?;
+
         layout.validate()?;
         let tab = layout.tabs().first().ok_or_else(|| report!("missing fixture tab"))?;
         let pane = tab.panes().first().ok_or_else(|| report!("missing fixture pane"))?;
         assert_that!(tab.cwd(), eq(" /tmp "));
         assert_that!(pane.cmd(), eq(Some(" shell ")));
+
         Ok(())
     }
 
@@ -215,8 +227,10 @@ mod tests {
             .panes()
             .first()
             .ok_or_else(|| report!("expected demo process command pane"))?;
+
         assert_that!(demo_process.cmd(), eq(Some("demo")));
         assert_that!(demo_process.args(), eq(["process", "start"]));
+
         Ok(())
     }
 

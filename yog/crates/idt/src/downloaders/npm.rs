@@ -17,9 +17,11 @@ pub fn run(dev_tools_dir: &Path, tool: &str, packages: &[&str]) -> rootcause::Re
         .attach_with(|| format!("path={}", dev_tools_repo_dir.display()))?;
 
     let mut cmd_args = vec!["install"];
+
     if cfg!(debug_assertions) {
         cmd_args.push("--silent");
     }
+
     let dev_tools_repo_dir_bind = dev_tools_repo_dir.to_string_lossy();
     cmd_args.extend_from_slice(&["--prefix", &dev_tools_repo_dir_bind]);
     cmd_args.extend_from_slice(packages);

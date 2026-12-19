@@ -13,11 +13,14 @@ pub struct Metadata {
 impl Metadata {
     pub fn read(workspace_root: &Path) -> rootcause::Result<Self> {
         let mut command = Command::new("cargo");
+
         command
             .args(["metadata", "--format-version=1", "--no-deps"])
             .current_dir(workspace_root);
+
         let output = command.output().context("failed to spawn cargo metadata")?;
         output.status.exit_ok().context("cargo metadata failed")?;
+
         Self::from_slice(&output.stdout)
     }
 
@@ -29,7 +32,9 @@ impl Metadata {
             .filter(|target| target.is_default_bin())
             .map(|target| Path::new("./target/release").join(&target.name))
             .collect::<Vec<_>>();
+
         paths.sort();
+
         paths
     }
 
@@ -40,7 +45,9 @@ impl Metadata {
             .filter(|package| package.targets.iter().any(Target::is_default_bin))
             .map(|package| package.name.as_str())
             .collect::<Vec<_>>();
+
         package_names.sort_unstable();
+
         package_names
     }
 

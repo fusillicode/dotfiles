@@ -7,6 +7,7 @@ pub(super) fn is_cursor_redraw(bytes: &[u8]) -> bool {
     let Some(commands) = bytes.strip_prefix(b"\x1b") else {
         return false;
     };
+
     commands.split(|byte| *byte == 0x1b).all(|command| match command {
         b"[?25h" | b"[?25l" => true,
         [b'[', params @ .., b'A'..=b'H' | b'd' | b'f' | b'm'] => params
@@ -46,6 +47,7 @@ pub(super) struct ControlParser {
 impl ControlParser {
     pub(super) fn process(&mut self, bytes: &[u8]) -> ControlEffects {
         let mut effects = ControlEffects::default();
+
         for (index, byte) in bytes.iter().enumerate() {
             match self.observe_byte(*byte) {
                 ControlAction::AlternateScreen(control) => {
@@ -54,6 +56,7 @@ impl ControlParser {
                 ControlAction::Cursor(cursor) => effects.cursor = cursor,
                 ControlAction::Reset => {
                     effects.cursor = CursorControl::Reset;
+
                     effects
                         .alternate_screen
                         .push((index.saturating_add(1), AlternateScreenControl::InvalidatePreserved));
@@ -61,6 +64,7 @@ impl ControlParser {
                 ControlAction::Unchanged => {}
             }
         }
+
         effects
     }
 
@@ -84,6 +88,7 @@ impl ControlParser {
             b'\x1b' => CursorControlState::Escape,
             _ => CursorControlState::Ground,
         };
+
         ControlAction::Unchanged
     }
 
@@ -94,10 +99,12 @@ impl ControlParser {
             b']' => self.state = CursorControlState::OscCursorShape(OscCursorShapeState::CommandStart),
             b'c' => {
                 self.state = CursorControlState::Ground;
+
                 return ControlAction::Reset;
             }
             _ => self.state = CursorControlState::Ground,
         }
+
         ControlAction::Unchanged
     }
 
@@ -114,6 +121,7 @@ impl ControlParser {
             b'\x1b' => CursorControlState::Escape,
             _ => CursorControlState::CsiInvalid,
         };
+
         ControlAction::Unchanged
     }
 
@@ -129,6 +137,7 @@ impl ControlParser {
                     alternate_screen,
                     parameter: Self::append_cursor_parameter(parameter, byte),
                 };
+
                 ControlAction::Unchanged
             }
             b';' => {
@@ -136,6 +145,7 @@ impl ControlParser {
                     alternate_screen: alternate_screen.record(parameter),
                     parameter: CursorParameter::Empty,
                 };
+
                 ControlAction::Unchanged
             }
             0x00..=0x17 | 0x19 | 0x1c..=0x1f | 0x7f => {
@@ -143,10 +153,12 @@ impl ControlParser {
                     alternate_screen,
                     parameter,
                 };
+
                 ControlAction::Unchanged
             }
             b'h' | b'l' => {
                 self.state = CursorControlState::Ground;
+
                 match (alternate_screen.record(parameter), byte) {
                     (AlternateScreenParameter::Legacy, b'h') => {
                         ControlAction::AlternateScreen(AlternateScreenControl::EnterLegacy)
@@ -165,14 +177,17 @@ impl ControlParser {
             }
             b'\x18' | b'\x1a' | 0x40..=0x7e => {
                 self.state = CursorControlState::Ground;
+
                 ControlAction::Unchanged
             }
             b'\x1b' => {
                 self.state = CursorControlState::Escape;
+
                 ControlAction::Unchanged
             }
             _ => {
                 self.state = CursorControlState::CsiInvalid;
+
                 ControlAction::Unchanged
             }
         }
@@ -182,6 +197,7 @@ impl ControlParser {
         match byte {
             b'q' => {
                 self.state = CursorControlState::Ground;
+
                 match parameter {
                     CursorParameter::Empty | CursorParameter::Value(0) => {
                         ControlAction::Cursor(CursorControl::DefaultShape)
@@ -192,18 +208,22 @@ impl ControlParser {
             }
             0x00..=0x17 | 0x19 | 0x1c..=0x1f | 0x7f => {
                 self.state = CursorControlState::CsiSpace(parameter);
+
                 ControlAction::Unchanged
             }
             b'\x18' | b'\x1a' | 0x40..=0x7e => {
                 self.state = CursorControlState::Ground;
+
                 ControlAction::Unchanged
             }
             b'\x1b' => {
                 self.state = CursorControlState::Escape;
+
                 ControlAction::Unchanged
             }
             _ => {
                 self.state = CursorControlState::CsiInvalid;
+
                 ControlAction::Unchanged
             }
         }
@@ -215,6 +235,7 @@ impl ControlParser {
             b'\x1b' => CursorControlState::Escape,
             _ => CursorControlState::CsiInvalid,
         };
+
         ControlAction::Unchanged
     }
 
@@ -222,18 +243,22 @@ impl ControlParser {
         match byte {
             b'\x07' | b'\x18' | b'\x1a' => {
                 self.state = CursorControlState::Ground;
+
                 ControlAction::Cursor(state.cursor_control())
             }
             b'\x1b' => {
                 self.state = CursorControlState::Escape;
+
                 ControlAction::Cursor(state.cursor_control())
             }
             0x00..=0x06 | 0x08..=0x17 | 0x19 | 0x1c..=0x1f => {
                 self.state = CursorControlState::OscCursorShape(state);
+
                 ControlAction::Unchanged
             }
             _ => {
                 self.state = CursorControlState::OscCursorShape(state.next(byte));
+
                 ControlAction::Unchanged
             }
         }
@@ -241,6 +266,7 @@ impl ControlParser {
 
     fn append_cursor_parameter(parameter: CursorParameter, byte: u8) -> CursorParameter {
         let digit = u16::from(byte.saturating_sub(b'0'));
+
         match parameter {
             CursorParameter::Empty => CursorParameter::Value(digit),
             CursorParameter::Value(value) => value
@@ -286,6 +312,7 @@ impl OscCursorShapeState {
             Self::CommandFifty if byte == b';' => Self::Prefix(0),
             Self::Prefix(index) if OSC_CURSOR_SHAPE_PREFIX.get(index) == Some(&byte) => {
                 let next = index.saturating_add(1);
+
                 if next == OSC_CURSOR_SHAPE_PREFIX.len() {
                     Self::Value
                 } else {

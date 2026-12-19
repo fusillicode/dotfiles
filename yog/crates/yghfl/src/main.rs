@@ -32,8 +32,10 @@ use ytil_wezterm::WeztermPane;
 #[ytil_sys::main]
 fn main() -> rootcause::Result<()> {
     let args = cli::get();
+
     if args.has_help() {
         writeln!(io::stdout(), "{}", include_str!("../help.txt"))?;
+
         return Ok(());
     }
 
@@ -63,6 +65,7 @@ fn main() -> rootcause::Result<()> {
     let get_git_current_branch = thread::spawn(move || -> rootcause::Result<String> { branch::get_current() });
 
     let git_repo_root_path_clone = git_repo_root_path.clone();
+
     let get_github_repo_url = thread::spawn(move || -> rootcause::Result<Url> {
         match &ytil_gh::get_repo_urls(&git_repo_root_path_clone)?.as_slice() {
             &[] => Err(report!("missing GitHub repo URL").attach(format!("repo_path={git_repo_root_path_clone:#?}")))?,
@@ -118,6 +121,7 @@ fn build_github_link<'a>(
     hx_cursor_position: &'a HxCursorPosition,
 ) -> rootcause::Result<Url> {
     let mut file_path_parts = vec![];
+
     for component in file_path.components() {
         file_path_parts.push(
             component
@@ -130,12 +134,14 @@ fn build_github_link<'a>(
 
     let segments = [&["tree", git_current_branch], file_path_parts.as_slice()].concat();
     let mut github_link = github_repo_url.clone();
+
     github_link
         .path_segments_mut()
         .map_err(|()| {
             report!("cannot extend url with segments").attach(format!("url={github_repo_url} segments={segments:#?}"))
         })?
         .extend(&segments);
+
     github_link.set_fragment(Some(&format!(
         "L{}C{}",
         hx_cursor_position.line, hx_cursor_position.column
@@ -159,6 +165,7 @@ mod tests {
                 file_path: Path::new("~/src/bar/baz.rs").into(),
                 ..Faker.fake()
             };
+
             let hx_pane = WeztermPane {
                 cwd: Path::new("file://hostname/Users/Foo/dev").into(),
                 ..Faker.fake()
@@ -180,6 +187,7 @@ mod tests {
             file_path: Path::new("src/bar/baz.rs").into(),
             ..Faker.fake()
         };
+
         let hx_pane = WeztermPane {
             cwd: Path::new("file://hostname/Users/Foo/dev").into(),
             ..Faker.fake()
@@ -200,6 +208,7 @@ mod tests {
             file_path: Path::new("/Users/Foo/dev/src/bar/baz.rs").into(),
             ..Faker.fake()
         };
+
         let hx_pane = WeztermPane {
             cwd: Path::new("file://hostname/Users/Foo/dev").into(),
             ..Faker.fake()

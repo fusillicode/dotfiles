@@ -39,6 +39,7 @@ pub enum SessionDeleteOutcome {
 /// - The session files cannot be removed.
 pub fn delete_session(session: &SessionName) -> rootcause::Result<SessionDeleteOutcome> {
     let paths = SessionPaths::from_home(session)?;
+
     delete_session_paths(&paths)
 }
 
@@ -53,16 +54,20 @@ fn delete_session_paths(paths: &SessionPaths) -> rootcause::Result<SessionDelete
                 if list::session_state(paths)? == SessionState::Live {
                     return Err(error);
                 }
+
                 remove_session_files(paths)?;
+
                 Ok(SessionDeleteOutcome::LiveVanishedForced)
             }
         },
         SessionState::Stopped => {
             remove_session_files(paths)?;
+
             Ok(SessionDeleteOutcome::StoppedRemoved)
         }
         SessionState::Unknown => {
             remove_session_files(paths)?;
+
             Ok(SessionDeleteOutcome::UnknownForced)
         }
     }
@@ -72,6 +77,7 @@ fn delete_live_session(paths: &SessionPaths) -> rootcause::Result<()> {
     tokio::runtime::Runtime::new()
         .context("failed to build muxr tokio runtime")?
         .block_on(delete_live_session_async(paths))?;
+
     wait_for_session_files_removed(paths)
 }
 
@@ -105,6 +111,7 @@ async fn delete_live_session_async(paths: &SessionPaths) -> rootcause::Result<()
 
 fn wait_for_session_files_removed(paths: &SessionPaths) -> rootcause::Result<()> {
     let started_at = Instant::now();
+
     loop {
         if !paths.root.exists() && !paths.socket.exists() {
             return Ok(());
@@ -122,6 +129,7 @@ fn wait_for_session_files_removed(paths: &SessionPaths) -> rootcause::Result<()>
 
 fn remove_session_files(paths: &SessionPaths) -> rootcause::Result<()> {
     remove_dir_if_exists(&paths.root)?;
+
     remove_file_if_exists(&paths.socket)
 }
 
@@ -160,6 +168,7 @@ mod tests {
 
         assert_that!(outcome, eq(SessionDeleteOutcome::StoppedRemoved));
         assert_that!(paths.root.exists(), eq(false));
+
         Ok(())
     }
 
@@ -179,6 +188,7 @@ mod tests {
         assert_that!(outcome, eq(SessionDeleteOutcome::StoppedRemoved));
         assert_that!(paths.root.exists(), eq(false));
         assert_that!(log_path.exists(), eq(true));
+
         Ok(())
     }
 
@@ -197,6 +207,7 @@ mod tests {
         assert_that!(outcome, eq(SessionDeleteOutcome::UnknownForced));
         assert_that!(paths.root.exists(), eq(false));
         assert_that!(paths.socket.exists(), eq(false));
+
         Ok(())
     }
 
@@ -212,6 +223,7 @@ mod tests {
 
         assert_that!(outcome, eq(SessionDeleteOutcome::UnknownForced));
         assert_that!(paths.root.exists(), eq(false));
+
         Ok(())
     }
 
@@ -226,21 +238,26 @@ mod tests {
         let socket = paths.socket.clone();
         let socket_for_server = paths.socket.clone();
         let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
+
         let server = std::thread::spawn(move || -> rootcause::Result<()> {
             tokio::runtime::Runtime::new()
                 .context("failed to create fake muxr runtime")?
                 .block_on(async move {
                     let listener = muxr_transport::ServerListener::bind(&socket_for_server)?;
+
                     ready_tx.send(()).map_err(|error| {
                         report!("failed to signal fake muxr server readiness").attach(format!("{error}"))
                     })?;
+
                     let mut connection = listener.accept().await?;
                     drop(listener);
                     crate::session::delete::tests::remove_file_if_exists(&socket)?;
                     assert_that!(connection.recv_request().await?, eq(Some(ClientRequest::Ping)));
+
                     connection.send_event(&ServerEvent::Pong).await
                 })
         });
+
         ready_rx
             .recv_timeout(SESSION_PROBE_TIMEOUT)
             .map_err(|error| report!("timed out waiting for fake muxr server").attach(format!("{error}")))?;
@@ -250,9 +267,11 @@ mod tests {
         server
             .join()
             .map_err(|error| report!("fake muxr session thread panicked").attach(format!("{error:?}")))??;
+
         assert_that!(outcome, eq(SessionDeleteOutcome::LiveVanishedForced));
         assert_that!(paths.root.exists(), eq(false));
         assert_that!(paths.socket.exists(), eq(false));
+
         Ok(())
     }
 

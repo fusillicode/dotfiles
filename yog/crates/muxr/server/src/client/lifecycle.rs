@@ -23,11 +23,13 @@ pub fn client_should_exit(
     {
         return ClientLifecycleAction::Exit;
     }
+
     if let Some(started_at) = heartbeat_started_at
         && started_at.elapsed() > client_heartbeat_timeout
     {
         return ClientLifecycleAction::Exit;
     }
+
     // The delete requester already received the explicit ack; attached clients can observe connection close. Waiting
     // to notify a slow attached terminal would delay server-owned cleanup of the selected session.
     if delete_sessions.request_state() == DeleteSessionRequest::Requested {
@@ -120,26 +122,31 @@ mod tests {
             let span = tracing::info_span!("muxr_session", session = %session);
             let _guard = span.enter();
             record_detach_ack_send_failure(Some(ClientEventSendFailure::SendFailed));
+
             Ok(())
         })?;
 
         assert_that!(log, contains_substring("kind=\"detach_ack_send_failed\""));
         assert_that!(log, contains_substring("event=\"detached\""));
         assert_that!(log, contains_substring("reason=\"send_failed\""));
+
         Ok(())
     }
 
     #[test]
     fn test_record_detach_ack_send_failure_when_reason_is_none_is_silent() -> rootcause::Result<()> {
         let session = SessionName::default_name()?;
+
         let log = crate::session::tracing::collect_test_log(&session, || {
             let span = tracing::info_span!("muxr_session", session = %session);
             let _guard = span.enter();
             record_detach_ack_send_failure(None);
+
             Ok(())
         })?;
 
         assert_that!(log, not(contains_substring("kind=\"detach_ack_send_failed\"")));
+
         Ok(())
     }
 }

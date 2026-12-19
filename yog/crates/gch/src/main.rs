@@ -82,15 +82,20 @@ impl Display for Op {
 fn main() -> rootcause::Result<()> {
     let mut stdout = io::stdout();
     let args = cli::get();
+
     if args.has_help() {
         writeln!(stdout, "{}", include_str!("../help.txt"))?;
+
         return Ok(());
     }
+
     let args: Vec<_> = args.iter().map(String::as_str).collect();
 
     let git_status_entries = ytil_git::get_status()?;
+
     if git_status_entries.is_empty() {
         writeln!(stdout, "Working tree clean")?;
+
         return Ok(());
     }
 
@@ -100,15 +105,18 @@ fn main() -> rootcause::Result<()> {
         ytil_tui::minimal_multi_select(renderable_entries, ToString::to_string, ToString::to_string)?
     else {
         writeln!(stdout, "\n\nNo entries selected")?;
+
         return Ok(());
     };
 
     let Some(selected_op) = ytil_tui::minimal_select::<Op>(Op::iter().collect())? else {
         writeln!(stdout, "\n\nNothing operation selected")?;
+
         return Ok(());
     };
 
     let selected_entries = selected_entries.iter().map(Deref::deref).collect::<Vec<_>>();
+
     match selected_op {
         Op::Discard => restore_entries(&selected_entries, args.first().copied(), &mut stdout)?,
         Op::Add => add_entries(&selected_entries, &mut stdout)?,
@@ -131,18 +139,23 @@ fn restore_entries(
         entries.iter().copied().partition(|entry| entry.is_new());
 
     let mut new_entries_in_index = vec![];
+
     for new_entry in &new_entries {
         let absolute_path = new_entry.absolute_path();
+
         if absolute_path.is_file() || absolute_path.is_symlink() {
             fs::remove_file(&absolute_path)?;
         } else if absolute_path.is_dir() {
             fs::remove_dir_all(&absolute_path)?;
         }
+
         writeln!(stdout, "{} {}", "Discarded".red().bold(), new_entry.path.display())?;
+
         if new_entry.is_new_in_index() {
             new_entries_in_index.push(absolute_path.display().to_string());
         }
     }
+
     // Use repo-relative paths for unstaging so we *only* touch the index.
     ytil_git::unstage(new_entries_in_index.iter().map(String::as_str))?;
 
@@ -159,6 +172,7 @@ fn restore_entries(
         .filter(|entry| entry.is_staged() || entry.conflicted)
         .map(|entry| entry.absolute_path().to_string_lossy().into_owned())
         .collect();
+
     ytil_git::unstage(staged_changed_paths.iter().map(String::as_str))?;
 
     let changed_entries_paths = changed_entries
@@ -169,6 +183,7 @@ fn restore_entries(
 
     for changed_entry in changed_entries {
         let from_branch = branch.map(|b| format!(" from {b}")).unwrap_or_default();
+
         writeln!(
             stdout,
             "{} {}{from_branch}",
@@ -176,6 +191,7 @@ fn restore_entries(
             changed_entry.path.display()
         )?;
     }
+
     Ok(())
 }
 
@@ -187,9 +203,11 @@ fn restore_entries(
 fn add_entries(entries: &[&GitStatusEntry], stdout: &mut impl Write) -> rootcause::Result<()> {
     let mut repo = repo::discover(Path::new("."))?;
     ytil_git::add_to_index(&mut repo, entries.iter().map(|entry| entry.path.as_path()))?;
+
     for entry in entries {
         writeln!(stdout, "{} {}", "Added".green().bold(), entry.path.display())?;
     }
+
     Ok(())
 }
 

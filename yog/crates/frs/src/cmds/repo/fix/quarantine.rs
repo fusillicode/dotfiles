@@ -28,16 +28,20 @@ pub fn clean(repos: &[PathBuf], jobs: WorkerCount) -> Vec<RepoCleanup> {
 fn clean_repo(repo: &Path, repos: &[PathBuf], jobs: WorkerCount) -> RepoCleanup {
     let mut failures = Vec::new();
     let mut workers = std::collections::VecDeque::new();
+
     workers.push_back(thread::spawn({
         let repo = repo.to_path_buf();
+
         move || clean_path(&repo)
     }));
+
     let mut directories = match fs::read_dir(repo) {
         Ok(entries) => vec![(repo.to_path_buf(), entries)],
         Err(error) => {
             failures.push(
                 report!("quarantine traversal failed").attach(format!("directory={} error={error}", repo.display())),
             );
+
             Vec::new()
         }
     };
@@ -45,6 +49,7 @@ fn clean_repo(repo: &Path, repos: &[PathBuf], jobs: WorkerCount) -> RepoCleanup 
     while let Some((directory, entries)) = directories.last_mut() {
         let directory = directory.clone();
         let entry = entries.next();
+
         let Some(entry) = entry else {
             directories.pop();
             continue;
@@ -57,19 +62,23 @@ fn clean_repo(repo: &Path, repos: &[PathBuf], jobs: WorkerCount) -> RepoCleanup 
                     report!("quarantine traversal failed")
                         .attach(format!("directory={} error={error}", directory.display())),
                 );
+
                 continue;
             }
         };
 
         let path = entry.path();
+
         let file_type = match entry.file_type() {
             Ok(file_type) => file_type,
             Err(error) => {
                 failures
                     .push(report!("could not inspect path").attach(format!("path={} error={error}", path.display())));
+
                 continue;
             }
         };
+
         if file_type.is_symlink() || repos.iter().any(|nested| nested != repo && path.starts_with(nested)) {
             continue;
         }
@@ -82,21 +91,25 @@ fn clean_repo(repo: &Path, repos: &[PathBuf], jobs: WorkerCount) -> RepoCleanup 
                         report!("quarantine traversal failed")
                             .attach(format!("directory={} error={error}", path.display())),
                     );
+
                     None
                 }
             }
         } else {
             None
         };
+
         if workers.len() >= jobs.into_inner()
             && let Some(worker) = workers.pop_front()
             && let Some(failure) = collect_cleanup(worker)
         {
             failures.push(failure);
         }
+
         if let Some(entries) = child_entries {
             directories.push((path.clone(), entries));
         }
+
         workers.push_back(thread::spawn(move || clean_path(&path)));
     }
 
@@ -116,6 +129,7 @@ fn clean_path(path: &Path) -> rootcause::Result<()> {
     let output = Command::new("xattr").arg(path).output().map_err(|error| {
         report!("could not inspect quarantine metadata").attach(format!("path={} error={error}", path.display()))
     })?;
+
     if !output.status.success() {
         return Err(report!("could not inspect quarantine metadata").attach(format!("path={}", path.display())));
     }
@@ -123,6 +137,7 @@ fn clean_path(path: &Path) -> rootcause::Result<()> {
     let quarantine = String::from_utf8_lossy(&output.stdout)
         .lines()
         .any(|attribute| attribute == "com.apple.quarantine");
+
     if !quarantine {
         return Ok(());
     }
@@ -138,6 +153,7 @@ fn clean_path(path: &Path) -> rootcause::Result<()> {
     if status.success() {
         return Ok(());
     }
+
     Err(report!("could not remove quarantine metadata").attach(format!("path={}", path.display())))
 }
 

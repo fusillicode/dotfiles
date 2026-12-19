@@ -10,8 +10,8 @@ use ytil_agents::agent::session::Session;
 use ytil_agents::agent::session::SessionKey;
 use ytil_agents::agent::session_loader;
 
-use super::sessiol::RenderableSession;
-use super::sessiol::sort_sessions;
+use crate::cmds::sessiol;
+use crate::cmds::sessiol::RenderableSession;
 
 pub fn run(
     args: &[String],
@@ -23,10 +23,13 @@ pub fn run(
         Ok(session_keys) => session_keys,
         Err(error) => {
             writeln!(stderr, "{}", crate::cmds::Help::Sessiolj.text())?;
+
             return Err(error);
         }
     };
+
     let sessions = load_sorted_sessions_by_key(&session_keys)?;
+
     let rows = RenderableSession::from_sessions(sessions, home_dir)
         .into_iter()
         .map(|session| JsonSession::new(&session))
@@ -37,18 +40,21 @@ pub fn run(
         "{}",
         serde_json::to_string(&rows).context("failed to serialize sessions")?
     )?;
+
     Ok(())
 }
 
 fn parse_json_session_keys(args: &[String]) -> rootcause::Result<Vec<SessionKey>> {
     let mut session_keys = Vec::new();
     let mut args = args.iter();
+
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--session" => {
                 let Some(key) = args.next() else {
                     return Err(report!("missing --session value"));
                 };
+
                 session_keys.push(key.parse()?);
             }
             unexpected => {
@@ -56,17 +62,21 @@ fn parse_json_session_keys(args: &[String]) -> rootcause::Result<Vec<SessionKey>
             }
         }
     }
+
     if session_keys.is_empty() {
         return Err(report!("agg sessiolj requires at least one --session"));
     }
+
     session_keys.sort();
     session_keys.dedup();
+
     Ok(session_keys)
 }
 
 fn load_sorted_sessions_by_key(keys: &[SessionKey]) -> rootcause::Result<Vec<Session>> {
     let mut sessions = session_loader::load_sessions_by_key(keys)?;
-    sort_sessions(&mut sessions);
+    sessiol::sort_sessions(&mut sessions);
+
     Ok(sessions)
 }
 
@@ -88,6 +98,7 @@ impl JsonSession {
         let display = session.plain_summary();
         let search = search_corpus(&display, &session.session.search_text);
         let (resume_program, resume_args) = session.session.build_resume_command()?;
+
         Ok(Self {
             agent: session.session.agent.name(),
             workspace: session.session.workspace.clone(),
@@ -105,6 +116,7 @@ impl JsonSession {
 fn search_corpus(display_text: &str, hidden_search: &str) -> String {
     let visible_match_text = normalize_search(display_text);
     let hidden_search = normalize_search(hidden_search);
+
     if hidden_search.is_empty() || hidden_search == visible_match_text {
         visible_match_text
     } else {
@@ -167,6 +179,7 @@ mod tests {
         std::fs::create_dir_all(&workspace).expect("workspace should be created");
         let created_at = Timestamp::from_second(1_700_000_000).expect("test timestamp should be valid");
         let updated_at = Timestamp::from_second(1_700_000_100).expect("test timestamp should be valid");
+
         let session = Session {
             id: "session-id".to_string(),
             agent: Agent::Codex,
@@ -178,6 +191,7 @@ mod tests {
             created_at,
             updated_at,
         };
+
         let renderable_sessions = RenderableSession::from_sessions(vec![session], dir.path());
         let renderable = &renderable_sessions[0];
 

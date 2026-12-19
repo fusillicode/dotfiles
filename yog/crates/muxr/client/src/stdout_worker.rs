@@ -27,6 +27,7 @@ impl StdoutWorker {
     pub fn spawn() -> (StdoutSender, Self, Receiver<String>, UnboundedReceiver<()>) {
         let (failure_sender, failure_receiver) = oneshot::channel();
         let (completed_sender, completed_receiver) = tokio::sync::mpsc::unbounded_channel();
+
         let shared = Arc::new(Shared {
             completed: completed_sender,
             state: Mutex::new(State {
@@ -37,11 +38,14 @@ impl StdoutWorker {
             }),
             wake: Condvar::new(),
         });
+
         let worker_shared = Arc::clone(&shared);
+
         let handle = thread::spawn(move || {
             let mut stdout = io::stdout();
             run(&worker_shared, &mut stdout, failure_sender);
         });
+
         (
             StdoutSender {
                 shared: Arc::clone(&shared),
@@ -63,6 +67,7 @@ impl Drop for StdoutWorker {
             drop(state);
             self.shared.wake.notify_all();
         }
+
         if let Some(handle) = self.handle.take() {
             let _joined = handle.join();
         }
@@ -79,16 +84,20 @@ impl StdoutSender {
         if transaction.is_empty() {
             return Ok(());
         }
+
         let mut state = lock_state(&self.shared)?;
         ensure_open(&state)?;
         reserve_queued_bytes(&state, transaction.len())?;
+
         state.queued_bytes = state
             .queued_bytes
             .checked_add(transaction.len())
             .ok_or_else(|| report!("muxr client stdout queued byte count overflowed"))?;
+
         state.output.push_back(OutputCmd::Render(transaction));
         drop(state);
         self.shared.wake.notify_one();
+
         Ok(())
     }
 }
@@ -123,9 +132,11 @@ fn reserve_queued_bytes(state: &State, additional_bytes: usize) -> rootcause::Re
         .queued_bytes
         .checked_add(additional_bytes)
         .ok_or_else(|| report!("muxr client stdout queued byte count overflowed"))?;
+
     if next > QUEUED_TRANSACTION_BYTE_LIMIT {
         return Err(report!("muxr client stdout queued byte budget is exhausted"));
     }
+
     Ok(())
 }
 
@@ -133,9 +144,11 @@ fn ensure_open(state: &State) -> rootcause::Result<()> {
     if let Some(error) = &state.failed {
         return Err(report!("muxr client stdout worker failed").attach(error.clone()));
     }
+
     if state.closed {
         return Err(report!("muxr client stdout worker is closed"));
     }
+
     Ok(())
 }
 
@@ -152,35 +165,47 @@ fn run(shared: &Shared, stdout: &mut impl Write, failure_sender: Sender<String>)
             let Ok(mut state) = lock_state(shared) else {
                 return;
             };
+
             while !state.closed && state.output.is_empty() {
                 let Ok(next_state) = shared.wake.wait(state) else {
                     return;
                 };
+
                 state = next_state;
             }
+
             if state.closed && state.output.is_empty() {
                 return;
             }
+
             let cmd = state.output.pop_front();
+
             if let Some(cmd) = cmd.as_ref() {
                 state.queued_bytes = state.queued_bytes.saturating_sub(cmd.len());
             }
+
             cmd
         };
+
         let Some(cmd) = cmd else {
             continue;
         };
+
         let OutputCmd::Render(transaction) = cmd;
+
         if let Err(error) = stdout.write_all(&transaction).and_then(|()| stdout.flush()) {
             if let Ok(mut state) = lock_state(shared) {
                 state.failed = Some(error.to_string());
                 state.closed = true;
                 drop(state);
             }
+
             shared.wake.notify_all();
             let _sent = failure_sender.send(error.to_string());
+
             return;
         }
+
         let _sent = shared.completed.send(());
     }
 }
@@ -206,6 +231,7 @@ mod tests {
     #[test]
     fn test_run_when_render_flushes_sends_completion_after_output() {
         let (completed, mut completed_receiver) = tokio::sync::mpsc::unbounded_channel();
+
         let shared = Shared {
             completed,
             state: Mutex::new(State {
@@ -216,6 +242,7 @@ mod tests {
             }),
             wake: Condvar::new(),
         };
+
         let (failure_sender, mut failure_receiver) = tokio::sync::oneshot::channel();
         let mut output = Vec::new();
 
@@ -229,6 +256,7 @@ mod tests {
     #[test]
     fn test_run_when_render_flush_blocks_completion_until_flush_finishes() -> rootcause::Result<()> {
         let (completed, mut completed_receiver) = tokio::sync::mpsc::unbounded_channel();
+
         let shared = Arc::new(Shared {
             completed,
             state: Mutex::new(State {
@@ -239,35 +267,43 @@ mod tests {
             }),
             wake: Condvar::new(),
         });
+
         let (flush_started_sender, flush_started_receiver) = std::sync::mpsc::channel();
         let (flush_release_sender, flush_release_receiver) = std::sync::mpsc::channel();
         let (failure_sender, _failure_receiver) = tokio::sync::oneshot::channel();
         let worker_shared = Arc::clone(&shared);
+
         let handle = thread::spawn(move || {
             let mut output = BlockingWriter {
                 flush_release_receiver,
                 flush_started_sender,
             };
+
             run(&worker_shared, &mut output, failure_sender);
         });
 
         flush_started_receiver.recv()?;
+
         assert_that!(
             completed_receiver.try_recv(),
             err(matches_pattern!(tokio::sync::mpsc::error::TryRecvError::Empty))
         );
+
         flush_release_sender.send(())?;
+
         handle
             .join()
             .map_err(|_| report!("muxr stdout blocking-writer test thread panicked"))?;
 
         assert_that!(completed_receiver.try_recv(), eq(Ok(())));
+
         Ok(())
     }
 
     #[test]
     fn test_run_when_render_write_fails_marks_worker_failed_without_completion() -> rootcause::Result<()> {
         let (completed, mut completed_receiver) = tokio::sync::mpsc::unbounded_channel();
+
         let shared = Shared {
             completed,
             state: Mutex::new(State {
@@ -278,6 +314,7 @@ mod tests {
             }),
             wake: Condvar::new(),
         };
+
         let (failure_sender, mut failure_receiver) = tokio::sync::oneshot::channel();
 
         run(&shared, &mut FailingWriter, failure_sender);
@@ -287,10 +324,12 @@ mod tests {
             completed_receiver.try_recv(),
             err(matches_pattern!(tokio::sync::mpsc::error::TryRecvError::Empty))
         );
+
         let state = lock_state(&shared)?;
         assert_that!(state.failed.is_some(), eq(true));
         assert_that!(state.closed, eq(true));
         drop(state);
+
         Ok(())
     }
 
@@ -308,6 +347,7 @@ mod tests {
             self.flush_started_sender
                 .send(())
                 .map_err(|_| std::io::Error::other("muxr stdout flush observer disconnected"))?;
+
             self.flush_release_receiver
                 .recv()
                 .map_err(|_| std::io::Error::other("muxr stdout flush release disconnected"))

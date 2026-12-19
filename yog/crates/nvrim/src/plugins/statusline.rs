@@ -97,6 +97,7 @@ impl GitLineStats {
             if prepend_space {
                 target.push(' ');
             }
+
             let _ = write!(target, "%#{GIT_ADDED_HIGHLIGHT}#+{}", self.added);
         } else if prepend_space {
             target.push(' ');
@@ -106,6 +107,7 @@ impl GitLineStats {
             if self.added > 0 {
                 target.push(' ');
             }
+
             let _ = write!(target, "%#{GIT_REMOVED_HIGHLIGHT}#-{}", self.removed);
         }
     }
@@ -125,12 +127,15 @@ impl GitStats {
         I: IntoIterator<Item = FileDiffStats>,
     {
         let mut stats = Self::default();
+
         for file_stats in file_stats {
             stats.workspace.add_file(&file_stats);
+
             if current_buffer_path.is_some_and(|path| file_stats.path == path) {
                 stats.current_buffer.add_file(&file_stats);
             }
         }
+
         stats
     }
 }
@@ -153,6 +158,7 @@ impl SeverityBuckets {
     /// Increment severity count with saturating add.
     fn inc(&mut self, sev: DiagnosticSeverity) {
         let idx = sev as usize;
+
         if let Some(slot) = self.counts.get_mut(idx) {
             *slot = slot.saturating_add(1);
         }
@@ -161,6 +167,7 @@ impl SeverityBuckets {
     /// Get count for severity.
     fn get(&self, sev: DiagnosticSeverity) -> u16 {
         let idx = sev as usize;
+
         self.counts.get(idx).copied().unwrap_or(0)
     }
 
@@ -172,6 +179,7 @@ impl SeverityBuckets {
     /// Approximate rendered length for pre-allocation.
     fn approx_render_len(&self) -> usize {
         let non_zero = self.counts.iter().filter(|&&c| c > 0).count();
+
         // Each segment roughly: `"%#DiagnosticStatusLineWarn#W:123"` ~ 32 chars worst case; be conservative.
         // Use saturating_mul to satisfy `clippy::arithmetic_side_effects` pedantic lint.
         non_zero.saturating_mul(32)
@@ -182,12 +190,15 @@ impl SeverityBuckets {
 impl FromIterator<(DiagnosticSeverity, u16)> for SeverityBuckets {
     fn from_iter<T: IntoIterator<Item = (DiagnosticSeverity, u16)>>(iter: T) -> Self {
         let mut buckets = Self::default();
+
         for (sev, count) in iter {
             let idx = sev as usize;
+
             if let Some(slot) = buckets.counts.get_mut(idx) {
                 *slot = count; // Accept last-wins; tests construct unique severities
             }
         }
+
         buckets
     }
 }
@@ -209,17 +220,21 @@ impl Statusline<'_> {
         // iterator allocation and secondary pass (.any()).
         let mut current_buffer_diags_segment = String::with_capacity(self.current_buffer_diags.approx_render_len());
         let mut wrote_any = false;
+
         for (sev, count) in self.current_buffer_diags.iter() {
             if count == 0 {
                 continue;
             }
+
             if wrote_any {
                 current_buffer_diags_segment.push(' ');
             }
+
             // Write directly to string to avoid intermediate allocation
             write_diagnostics(&mut current_buffer_diags_segment, sev, count);
             wrote_any = true;
         }
+
         if wrote_any {
             current_buffer_diags_segment.push(' '); // maintain previous trailing space contract
         }
@@ -227,13 +242,16 @@ impl Statusline<'_> {
         // Workspace diagnostics (no trailing space).
         let mut workspace_diags_segment = String::with_capacity(self.workspace_diags.approx_render_len());
         let mut first = true;
+
         for (sev, count) in self.workspace_diags.iter() {
             if count == 0 {
                 continue;
             }
+
             if !first {
                 workspace_diags_segment.push(' ');
             }
+
             // Write directly to string to avoid intermediate allocation
             write_diagnostics(&mut workspace_diags_segment, sev, count);
             first = false;
@@ -246,21 +264,28 @@ impl Statusline<'_> {
             .saturating_add(current_buffer_diags_segment.len())
             .saturating_add(self.current_buffer_path.map_or(0, str::len))
             .saturating_add(40);
+
         let mut out = String::with_capacity(estimated_len);
         out.push_str(&current_buffer_diags_segment);
         self.git_stats.current_buffer.write_to(&mut out, false);
         let _ = write!(out, "%#StatusLine# ");
+
         if let Some(buf_path) = self.current_buffer_path {
             let _ = write!(out, "{buf_path} ");
         }
+
         if let Some(ref pos) = self.cursor_position {
             let _ = write!(out, "{}:{} ", pos.row, pos.adjusted_col());
         }
+
         out.push_str(&workspace_diags_segment);
+
         self.git_stats
             .workspace
             .write_to(&mut out, !workspace_diags_segment.is_empty());
+
         let _ = write!(out, "%#StatusLine#");
+
         out
     }
 }
@@ -293,14 +318,17 @@ fn draw(diagnostics: Vec<Diagnostic>) -> String {
     // every CursorMoved). The cache is invalidated implicitly when the handle changes (BufEnter).
     let current_buffer_path = CACHED_BUFFER_PATH.with(|cache| {
         let cached = cache.borrow();
+
         if let Some((handle, ref path)) = *cached
             && handle == current_buffer_nr
         {
             return path.clone();
         }
+
         drop(cached);
         let path = buffer::get_relative_path_to_cwd(&current_buffer).map(|x| x.display().to_string());
         *cache.borrow_mut() = Some((current_buffer_nr, path.clone()));
+
         path
     });
 
@@ -314,8 +342,10 @@ fn draw(diagnostics: Vec<Diagnostic>) -> String {
         git_stats,
         cursor_position,
     };
+
     for diagnostic in diagnostics {
         statusline.workspace_diags.inc(diagnostic.severity);
+
         if current_buffer_nr == diagnostic.bufnr {
             statusline.current_buffer_diags.inc(diagnostic.severity);
         }
@@ -327,17 +357,20 @@ fn draw(diagnostics: Vec<Diagnostic>) -> String {
 /// Retrieves Git statistics for the active buffer, or the current working directory when unnamed.
 fn get_git_stats(current_buffer: &Buffer, current_buffer_nr: i32) -> GitStats {
     let current_buffer_path = buffer::get_absolute_path(Some(current_buffer));
+
     let Some(discovery_path) = current_buffer_path.clone().or_else(get_current_working_directory) else {
         return GitStats::default();
     };
 
     let cached_stats = CACHED_GIT_STATS.with(|cache| {
         let cache = cache.borrow();
+
         cache
             .as_ref()
             .filter(|cached| cached.buffer_nr == current_buffer_nr && cached.discovery_path == discovery_path)
             .map(|cached| cached.stats)
     });
+
     if let Some(cached_stats) = cached_stats {
         return cached_stats;
     }
@@ -345,7 +378,9 @@ fn get_git_stats(current_buffer: &Buffer, current_buffer_nr: i32) -> GitStats {
     let Ok(repo) = repo::discover(&discovery_path) else {
         return GitStats::default();
     };
+
     let repo_root = repo::get_root(&repo);
+
     let Ok(relative_buffer_path) = current_buffer_path
         .as_deref()
         .map(|path| path.strip_prefix(&repo_root).map(Path::to_path_buf))
@@ -358,6 +393,7 @@ fn get_git_stats(current_buffer: &Buffer, current_buffer_nr: i32) -> GitStats {
         |_| GitStats::default(),
         |file_stats| GitStats::from_file_stats(file_stats, relative_buffer_path.as_deref()),
     );
+
     CACHED_GIT_STATS.with(|cache| {
         *cache.borrow_mut() = Some(CachedGitStats {
             buffer_nr: current_buffer_nr,
@@ -365,6 +401,7 @@ fn get_git_stats(current_buffer: &Buffer, current_buffer_nr: i32) -> GitStats {
             stats,
         });
     });
+
     stats
 }
 
@@ -373,12 +410,14 @@ fn write_diagnostics(target: &mut String, severity: DiagnosticSeverity, diags_co
     if diags_count == 0 {
         return;
     }
+
     let (hg_group_dyn_part, severity_label) = match severity {
         DiagnosticSeverity::Error => ("Error", "E"),
         DiagnosticSeverity::Warn => ("Warn", "W"),
         DiagnosticSeverity::Info => ("Info", "I"),
         DiagnosticSeverity::Hint | DiagnosticSeverity::Other => ("Hint", "H"),
     };
+
     // write! to String is infallible, so we can safely ignore the result
     let _ = write!(
         target,
@@ -392,6 +431,7 @@ fn write_diagnostics(target: &mut String, severity: DiagnosticSeverity, diags_co
 fn draw_diagnostics((severity, diags_count): (DiagnosticSeverity, u16)) -> String {
     let mut out = String::new();
     write_diagnostics(&mut out, severity, diags_count);
+
     out
 }
 
@@ -448,6 +488,7 @@ mod tests {
             git_stats: GitStats::default(),
             cursor_position: Some(CursorPosition { row: 42, col: 7 }),
         };
+
         assert_that!(
             statusline.draw(),
             eq("%#DiagnosticStatusLineError#E:3 %#DiagnosticStatusLineInfo#I:1 %#StatusLine# foo 42:8 %#StatusLine#")
@@ -465,6 +506,7 @@ mod tests {
             git_stats: GitStats::default(),
             cursor_position: Some(CursorPosition { row: 42, col: 7 }),
         };
+
         assert_that!(
             statusline.draw(),
             eq("%#StatusLine# foo 42:8 %#DiagnosticStatusLineError#E:3 %#DiagnosticStatusLineInfo#I:1%#StatusLine#")
@@ -484,6 +526,7 @@ mod tests {
             git_stats: GitStats::default(),
             cursor_position: Some(CursorPosition { row: 42, col: 7 }),
         };
+
         assert_that!(
             statusline.draw(),
             eq(
@@ -585,6 +628,7 @@ mod tests {
             git_stats: GitStats::default(),
             cursor_position: Some(CursorPosition { row: 42, col: 7 }),
         };
+
         assert_that!(
             statusline.draw(),
             eq("%#DiagnosticStatusLineWarn#W:1 %#DiagnosticStatusLineHint#H:5 %#StatusLine# foo 42:8 %#StatusLine#")
@@ -626,6 +670,7 @@ mod tests {
             git_stats: GitStats::default(),
             cursor_position: Some(CursorPosition { row: 42, col: 7 }),
         };
+
         // Affirm draw output matches severity ordering; equality macro takes (actual, expected).
         assert_that!(
             statusline.draw(),
@@ -645,6 +690,7 @@ mod tests {
             git_stats: GitStats::default(),
             cursor_position: None,
         };
+
         assert_that!(statusline.draw(), eq("%#StatusLine# %#StatusLine#"));
     }
 
@@ -661,6 +707,7 @@ mod tests {
             git_stats: GitStats::default(),
             cursor_position: Some(CursorPosition { row: 10, col }),
         };
+
         assert_that!(statusline.draw(), eq(expected));
     }
 }

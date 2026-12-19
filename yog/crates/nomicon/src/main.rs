@@ -33,13 +33,16 @@ mod templates;
 #[ytil_sys::main]
 fn main() -> rootcause::Result<()> {
     let args = ytil_sys::cli::get();
+
     if args.has_help() {
         writeln!(io::stdout(), "{}", include_str!("../help.txt"))?;
+
         return Ok(());
     }
 
     let workspace_root = ytil_sys::dir::get_workspace_root()?;
     let doc_dir = workspace_root.join("target/doc");
+
     // Always remove docs dir if present:
     // - caching problems
     // - implementing manual cache busting
@@ -58,14 +61,17 @@ fn main() -> rootcause::Result<()> {
         |entry: &DirEntry| {
             let dir_name = entry.file_name();
             let dir_name = dir_name.to_string_lossy();
+
             dir_name.starts_with('.') || dir_name == "target" || dir_name == "node_modules"
         },
     )?;
 
     let mut crates = Vec::new();
+
     for cargo_toml in cargo_tomls {
         // Skip the workspace root Cargo.toml if it lacks a [package] section.
         let content = std::fs::read_to_string(&cargo_toml)?;
+
         if !content
             .lines()
             .next()
@@ -75,6 +81,7 @@ fn main() -> rootcause::Result<()> {
         }
 
         let names = get_toml_values(&content, "name");
+
         let desc = get_toml_values(&content, "description")
             .first()
             .cloned()
@@ -84,6 +91,7 @@ fn main() -> rootcause::Result<()> {
         // Only include crates that actually have a generated index (documentation produced).
         for name in names {
             let index_html = doc_dir.join(&name).join("index.html");
+
             if index_html.is_file() {
                 crates.push(CrateMeta {
                     name,
@@ -92,6 +100,7 @@ fn main() -> rootcause::Result<()> {
             }
         }
     }
+
     crates.sort_by(|a, b| a.name.cmp(&b.name));
 
     let generated_at = Timestamp::now();
@@ -101,6 +110,7 @@ fn main() -> rootcause::Result<()> {
         crates,
         footer: footer.clone(),
     };
+
     std::fs::write(doc_dir.join("index.html"), index_page.render()?)?;
 
     let not_found_page = NotFoundPage { footer }.render()?;
@@ -122,10 +132,12 @@ fn main() -> rootcause::Result<()> {
 fn copy_assets(doc_dir: &Path) -> rootcause::Result<()> {
     let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets");
     let dest = doc_dir.join("assets");
+
     ytil_cmd::silent_cmd("cp")
         .args(["-r", &source.to_string_lossy(), &dest.to_string_lossy()])
         .status()?
         .exit_ok()?;
+
     Ok(())
 }
 
@@ -140,14 +152,18 @@ fn copy_assets(doc_dir: &Path) -> rootcause::Result<()> {
 /// scalar values (`name = "foo"`, `description = "..."`).
 fn get_toml_values(content: &str, key: &str) -> Vec<String> {
     let mut res = vec![];
+
     for line in content.lines() {
         let trimmed_line = line.trim_start();
+
         if let Some(rest) = trimmed_line.strip_prefix(key) {
             let rest = rest.trim_start();
+
             if let Some(after_eq) = rest.strip_prefix('=') {
                 res.push(after_eq.trim().trim_matches('"').to_string());
             }
         }
     }
+
     res
 }

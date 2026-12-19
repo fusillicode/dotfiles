@@ -16,6 +16,7 @@ pub fn run(stdout: &mut impl Write) -> rootcause::Result<()> {
     };
 
     let created_issue = issue::create(&issue_title)?;
+
     writeln!(
         stdout,
         "\n{} number={} title={issue_title:?}",
@@ -24,6 +25,7 @@ pub fn run(stdout: &mut impl Write) -> rootcause::Result<()> {
     )?;
 
     let develop_output = issue::develop(&created_issue.issue_nr, checkout_branch)?;
+
     writeln!(
         stdout,
         "{} with name={:?}",

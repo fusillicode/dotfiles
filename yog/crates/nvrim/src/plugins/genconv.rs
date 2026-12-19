@@ -58,8 +58,10 @@ fn convert_selection(_: ()) {
 
     let callback = {
         let opts = opts.clone();
+
         move |choice_idx| {
             let Some(opt) = opts.get(choice_idx) else { return };
+
             let Ok(transformed_line) = opt
                     // Conversion should work only with 1 single line but maybe multiline could be
                     // supported at some point.
@@ -74,6 +76,7 @@ fn convert_selection(_: ()) {
             else {
                 return;
             };
+
             buffer::replace_text_and_notify_if_error(&selection, vec![transformed_line]);
         }
     };
@@ -116,6 +119,7 @@ impl ConversionOption {
 fn rgb_to_hex(input: &str) -> rootcause::Result<String> {
     fn u8_color_code_from_rgb_split(rgb: &mut Split<'_, char>, color: &str) -> rootcause::Result<u8> {
         let s = rgb.next().ok_or_else(|| report!("missing color component {color}"))?;
+
         Ok(s.trim()
             .parse::<u8>()
             .context("cannot parse str as u8 color code")
@@ -146,17 +150,21 @@ fn date_time_str_to_chrono_parse_from_str(input: &str) -> rootcause::Result<Stri
             r#"DateTime::parse_from_str("{input}", "%d-%m-%Y,%H:%M:%S%Z").unwrap()"#
         ));
     }
+
     if DateTime::strptime("%d-%m-%Y,%H:%M:%S", input).is_ok() {
         return Ok(format!(
             r#"NaiveDateTime::parse_from_str("{input}", "%d-%m-%Y,%H:%M:%S").unwrap()"#
         ));
     }
+
     if Date::strptime("%d-%m-%Y", input).is_ok() {
         return Ok(format!(r#"NaiveDate::parse_from_str("{input}", "%d-%m-%Y").unwrap()"#));
     }
+
     if Time::strptime("%H:%M:%S", input).is_ok() {
         return Ok(format!(r#"NaiveTime::parse_from_str("{input}", "%H:%M:%S").unwrap()"#));
     }
+
     Err(report!("cannot get chrono parse_from_str for supplied input").attach(format!("input={input:?}")))
 }
 
@@ -165,9 +173,11 @@ fn unix_timestamp_to_iso_8601_date_time(input: &str) -> rootcause::Result<String
         .parse::<i64>()
         .context("cannot convert input to i64")
         .attach_with(|| format!("input={input:?}"))?;
+
     let dt = Timestamp::from_second(timestamp)
         .map_err(|_| report!("cannot convert timestamp to DateTime<Utc>"))
         .attach_with(|| format!("timestamp={timestamp}"))?;
+
     Ok(dt.display_with_offset(Offset::UTC).to_string())
 }
 

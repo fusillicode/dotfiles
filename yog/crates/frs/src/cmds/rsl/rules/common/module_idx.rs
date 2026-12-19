@@ -43,6 +43,7 @@ pub fn module_idx(file: &File) -> ModuleIdx<'_> {
         .attrs
         .last()
         .map_or(LineColumn { line: 1, column: 0 }, |attr| attr.span().end());
+
     let mut pending = VecDeque::from([(Vec::new(), file.items.as_slice(), body_start)]);
 
     while let Some((path, items, body_start)) = pending.pop_front() {
@@ -68,6 +69,7 @@ pub fn module_idx(file: &File) -> ModuleIdx<'_> {
                         .iter()
                         .rfind(|attr| matches!(attr.style, syn::AttrStyle::Inner(_)))
                         .map_or_else(|| brace.span.open().end(), |attr| attr.span().end());
+
                     pending.push_back((nested_path, nested_items.as_slice(), body_start));
                 }
             }
@@ -92,7 +94,9 @@ pub fn module_idx(file: &File) -> ModuleIdx<'_> {
                 }
             }
         }
+
         idx.info.insert(path.clone(), info);
+
         idx.scopes.push(ModuleScope {
             path,
             items,

@@ -21,14 +21,17 @@ pub struct Deno<'a> {
 impl SystemDependent for Deno<'_> {
     fn target_arch_and_os(&self) -> (&str, &str) {
         let SysInfo { os, arch } = self.sys_info;
+
         let os = match os {
             Os::MacOs => "apple-darwin",
             Os::Linux => "unknown-linux",
         };
+
         let arch = match arch {
             Arch::Arm => "aarch64",
             Arch::X86 => "x86_64",
         };
+
         (arch, os)
     }
 }
@@ -45,6 +48,7 @@ impl Installer for Deno<'_> {
         let (arch, os) = self.target_arch_and_os();
 
         let filename = format!("{}-{arch}-{os}.zip", self.bin_name());
+
         let checksums_url =
             format!("https://github.com/{repo}/releases/download/{latest_release}/{filename}.sha256sum");
 

@@ -58,6 +58,7 @@ impl ListedSession {
             SessionState::Stopped => self.state.to_string().yellow().dim().to_string(),
             SessionState::Unknown => self.state.to_string().red().bold().to_string(),
         };
+
         format!("{} [{state}] {}", self.name, self::created_at_text(self.created_at))
     }
 
@@ -97,6 +98,7 @@ pub fn session_state(paths: &SessionPaths) -> rootcause::Result<SessionState> {
         if paths.pid.exists() {
             return Ok(SessionState::Unknown);
         }
+
         return Ok(SessionState::Stopped);
     }
 
@@ -139,8 +141,10 @@ fn list_sessions_from_root(root: &Path) -> rootcause::Result<Vec<ListedSession>>
     };
 
     let mut sessions = Vec::new();
+
     for entry in entries {
         let entry = entry.context("failed to read muxr session dir entry")?;
+
         if !entry
             .file_type()
             .context("failed to inspect muxr session dir entry")?
@@ -148,19 +152,25 @@ fn list_sessions_from_root(root: &Path) -> rootcause::Result<Vec<ListedSession>>
         {
             continue;
         }
+
         let raw_name = entry.file_name();
+
         let Some(raw_name) = raw_name.to_str() else {
             continue;
         };
+
         let Ok(name) = raw_name.parse() else {
             continue;
         };
+
         let paths = SessionPaths::from_sessions_root_path(root, &name)?;
+
         let created_at = entry
             .metadata()
             .context("failed to inspect muxr session dir metadata")?
             .created()
             .ok();
+
         sessions.push(ListedSession {
             created_at,
             name,
@@ -174,6 +184,7 @@ fn list_sessions_from_root(root: &Path) -> rootcause::Result<Vec<ListedSession>>
             .cmp(&left.created_at)
             .then_with(|| left.name.as_ref().cmp(right.name.as_ref()))
     });
+
     Ok(sessions)
 }
 
@@ -211,6 +222,7 @@ mod tests {
         let sessions = crate::session::list::tests::list_sessions_from_root(root.path())?;
 
         let rendered = sessions.iter().map(ToString::to_string).collect::<Vec<_>>();
+
         let expected = sessions
             .iter()
             .map(|session| {
@@ -221,6 +233,7 @@ mod tests {
                 )
             })
             .collect::<Vec<_>>();
+
         assert_that!(
             sessions
                 .iter()
@@ -229,6 +242,7 @@ mod tests {
             eq(vec!["newer", "older"])
         );
         assert_that!(rendered, eq(expected));
+
         Ok(())
     }
 
@@ -241,6 +255,7 @@ mod tests {
         #[case] expected: String,
     ) -> rootcause::Result<()> {
         let created_at = SystemTime::now();
+
         let session = ListedSession {
             created_at: Some(created_at),
             name: "work".parse()?,
@@ -251,6 +266,7 @@ mod tests {
             session.display_text(),
             eq(format!("{expected} {}", self::created_at_text(Some(created_at))))
         );
+
         Ok(())
     }
 
@@ -266,6 +282,7 @@ mod tests {
             session.display_text(),
             eq(format!("work [{}] unknown", "stopped".yellow().dim()))
         );
+
         Ok(())
     }
 }

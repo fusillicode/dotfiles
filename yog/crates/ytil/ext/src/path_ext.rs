@@ -12,8 +12,10 @@ impl PathExt for Path {
             if self == home {
                 return "~".into();
             }
+
             if let Ok(rel) = self.strip_prefix(home) {
                 let names = path_dir_names(rel);
+
                 return if names.is_empty() {
                     "~".into()
                 } else {
@@ -23,6 +25,7 @@ impl PathExt for Path {
         }
 
         let names = path_dir_names(self);
+
         if names.is_empty() {
             "/".into()
         } else {
@@ -49,17 +52,21 @@ fn abbrev_path_dirs(names: &[String]) -> String {
         1 => names.first().cloned().unwrap_or_default(),
         total => {
             let mut out = String::new();
+
             for (idx, name) in names.iter().enumerate() {
                 if idx > 0 {
                     out.push('/');
                 }
+
                 let is_last = idx == total.saturating_sub(1);
+
                 if is_last {
                     out.push_str(name);
                 } else {
                     out.push(name.chars().next().unwrap_or('·'));
                 }
             }
+
             out
         }
     }

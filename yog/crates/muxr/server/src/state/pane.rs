@@ -80,16 +80,20 @@ impl PaneTree {
             if let PaneTreeRightPane::Pane(right_pane_id) = first.right_pane_of(pane_id) {
                 return PaneTreeRightPane::Pane(right_pane_id);
             }
+
             if matches!(axis, PaneSplitAxis::Vertical)
                 && let Self::Pane(right_pane) = second.as_ref()
             {
                 return PaneTreeRightPane::Pane(right_pane.id);
             }
+
             return PaneTreeRightPane::Missing;
         }
+
         if second.contains_pane(pane_id) {
             return second.right_pane_of(pane_id);
         }
+
         PaneTreeRightPane::Missing
     }
 
@@ -99,6 +103,7 @@ impl PaneTree {
             Self::Split { first, second, .. } => {
                 let first_pane = first.last_focused_pane();
                 let second_pane = second.last_focused_pane();
+
                 if first_pane.focus_seq >= second_pane.focus_seq {
                     first_pane
                 } else {
@@ -154,9 +159,12 @@ impl Pane {
             if self.cwd == cwd {
                 return PaneMetadataSync::Unchanged;
             }
+
             self.cwd = cwd;
+
             return PaneMetadataSync::Changed;
         }
+
         PaneMetadataSync::Unchanged
     }
 
@@ -168,6 +176,7 @@ impl Pane {
         runtime_tracked_process_state: TrackedProcessState,
     ) -> PaneSnapshot {
         let terminal_title = TerminalTitle::classify(terminal_title, &self.cwd);
+
         PaneSnapshot {
             tracked_process_state: runtime_tracked_process_state,
             cmd_label: runtime_cmd_label
@@ -203,6 +212,7 @@ mod tests {
 
         assert_that!(snapshot.cwd, eq("~"));
         assert_that!(snapshot.cmd_label, eq(None));
+
         Ok(())
     }
 
@@ -219,6 +229,7 @@ mod tests {
             tree.right_pane_of(PaneId::new(1)?),
             eq(PaneTreeRightPane::Pane(PaneId::new(2)?))
         );
+
         Ok(())
     }
 
@@ -240,6 +251,7 @@ mod tests {
             tree.right_pane_of(PaneId::new(1)?),
             eq(PaneTreeRightPane::Pane(PaneId::new(2)?))
         );
+
         Ok(())
     }
 
@@ -258,6 +270,7 @@ mod tests {
         };
 
         assert_that!(tree.right_pane_of(PaneId::new(1)?), eq(PaneTreeRightPane::Missing));
+
         Ok(())
     }
 
@@ -267,6 +280,7 @@ mod tests {
 
         assert_that!(snapshot.cwd, eq("/old/project"));
         assert_that!(snapshot.cmd_label, eq(Some("cargo test".to_owned())));
+
         Ok(())
     }
 
@@ -282,6 +296,7 @@ mod tests {
 
         assert_that!(snapshot.tracked_process_state, eq(tracked_process_state));
         assert_that!(snapshot.cmd_label, eq(Some("dotfiles".to_owned())));
+
         Ok(())
     }
 
@@ -292,6 +307,7 @@ mod tests {
             pane()?.snapshot_with_runtime_metadata(Some("dotfiles"), Some("codex"), TrackedProcessState::None);
 
         assert_that!(snapshot.cmd_label, eq(Some("codex".to_owned())));
+
         Ok(())
     }
 
@@ -302,6 +318,7 @@ mod tests {
         assert_that!(pane.sync_terminal_title(Some("~")), eq(PaneMetadataSync::Changed));
 
         assert_that!(pane.cwd, eq("~"));
+
         Ok(())
     }
 
@@ -315,6 +332,7 @@ mod tests {
         );
 
         assert_that!(pane.cwd, eq("/old/project"));
+
         Ok(())
     }
 
@@ -328,12 +346,14 @@ mod tests {
         );
 
         assert_that!(pane.cwd, eq("/old/project"));
+
         Ok(())
     }
 
     fn pane_with_id(id: u32) -> rootcause::Result<Pane> {
         let mut pane = pane()?;
         pane.id = PaneId::new(id)?;
+
         Ok(pane)
     }
 

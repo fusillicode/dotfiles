@@ -51,6 +51,7 @@ impl InputDecoder {
         }
 
         crate::input::push_input(&mut decoded, &mut input);
+
         decoded
     }
 
@@ -62,6 +63,7 @@ impl InputDecoder {
         crate::input::finalize_pending_input(self, &mut input, &mut decoded);
 
         crate::input::push_input(&mut decoded, &mut input);
+
         decoded
     }
 
@@ -96,6 +98,7 @@ impl InputDecoder {
             }
             PendingInput::EscapeSequence(mut bytes) => {
                 bytes.push(byte);
+
                 if bytes.len() == 2
                     && let Some(kind) = ControlStringKind::from_prefix(byte)
                 {
@@ -115,6 +118,7 @@ impl InputDecoder {
             }
             PendingInput::AmbiguousControlString(mut bytes) => {
                 bytes.push(byte);
+
                 if let Some(&prefix) = bytes.get(1)
                     && let Some(kind) = ControlStringKind::from_prefix(prefix)
                 {
@@ -122,6 +126,7 @@ impl InputDecoder {
                         ControlStringStatus::Complete => input.extend(bytes),
                         ControlStringStatus::Incomplete if bytes.len() >= MAX_PENDING_CONTROL_STRING_BYTES => {
                             crate::input::flush_control_string(bytes, input, decoded);
+
                             self.pending = PendingInput::ControlString {
                                 bytes: Vec::new(),
                                 kind,
@@ -137,10 +142,12 @@ impl InputDecoder {
             }
             PendingInput::ControlString { mut bytes, kind } => {
                 bytes.push(byte);
+
                 match crate::input::control_string_status(&bytes, kind) {
                     ControlStringStatus::Complete => input.extend(bytes),
                     ControlStringStatus::Incomplete if bytes.len() >= MAX_PENDING_CONTROL_STRING_BYTES => {
                         crate::input::flush_control_string(bytes, input, decoded);
+
                         self.pending = PendingInput::ControlString {
                             bytes: Vec::new(),
                             kind,
@@ -153,6 +160,7 @@ impl InputDecoder {
             }
             PendingInput::Paste(mut bytes) => {
                 bytes.push(byte);
+
                 if bytes.ends_with(BRACKETED_PASTE_END) {
                     let paste_len = bytes.len().saturating_sub(BRACKETED_PASTE_END.len());
                     bytes.truncate(paste_len);
@@ -223,19 +231,23 @@ impl SgrMouseEvent {
         if bytes.first() != Some(&ESC) || bytes.get(1) != Some(&b'[') || bytes.get(2) != Some(&b'<') {
             return None;
         }
+
         let release = match bytes.last() {
             Some(b'M') => false,
             Some(b'm') => true,
             Some(_) | None => return Some(Self::Ignored),
         };
+
         let phase = if release {
             ClientMouseEventPhase::Release
         } else {
             ClientMouseEventPhase::Press
         };
+
         let Some((button, position)) = sgr_mouse_button_and_position(bytes) else {
             return Some(Self::Ignored);
         };
+
         Some(Self::Event(ClientMouseEvent {
             button,
             phase,
@@ -253,9 +265,11 @@ enum KittyKeyModifiers {
 impl KittyKeyModifiers {
     fn from_raw(raw: &[u8]) -> Option<Self> {
         let flags = parse_mouse_number(raw)?.checked_sub(1)?;
+
         if flags & !0b111 != 0 {
             return Some(Self::Unsupported);
         }
+
         Some(Self::Supported(ClientKeyModifiers {
             alt: flags & 0b010 != 0,
             ctrl: flags & 0b100 != 0,
@@ -271,6 +285,7 @@ fn finalize_pending_input(decoder: &mut InputDecoder, input: &mut Vec<u8>, event
             PendingInput::None => return,
             PendingInput::EscapeSequence(bytes) if bytes.as_slice() == [ESC] => {
                 push_key(events, input, key(ClientKeyCode::Esc, ClientKeyModifiers::NONE, &bytes));
+
                 return;
             }
             PendingInput::AmbiguousControlString(bytes) => {
@@ -278,11 +293,13 @@ fn finalize_pending_input(decoder: &mut InputDecoder, input: &mut Vec<u8>, event
             }
             PendingInput::EscapeSequence(bytes) | PendingInput::ControlString { bytes, .. } => {
                 input.extend(bytes);
+
                 return;
             }
             PendingInput::Paste(bytes) => {
                 input.extend(BRACKETED_PASTE_START);
                 input.extend(bytes);
+
                 return;
             }
         }
@@ -297,18 +314,24 @@ fn finish_ambiguous_control_string(
 ) {
     let Some(&byte) = bytes.get(1) else {
         input.extend(bytes);
+
         return;
     };
+
     let Some(rest) = bytes.get(2..) else {
         input.extend(bytes);
+
         return;
     };
+
     let Some(key) = key_for_escaped_byte(byte, &decoder.keybindings) else {
         input.extend(bytes);
+
         return;
     };
 
     push_key(events, input, key);
+
     for byte in rest {
         decoder.push_byte(*byte, input, events);
     }
@@ -324,20 +347,24 @@ fn finish_escape_sequence(
         && let Some(key) = key_for_escaped_byte(*byte, keybindings)
     {
         push_key(decoded, input, key);
+
         return;
     }
 
     if let Some(key) = key_for_csi_sequence(&bytes) {
         push_key(decoded, input, key);
+
         return;
     }
 
     if let Some(event) = SgrMouseEvent::from_bytes(&bytes) {
         push_input(decoded, input);
+
         match event {
             SgrMouseEvent::Ignored => {}
             SgrMouseEvent::Event(event) => decoded.push(DecodedInput::Mouse(event)),
         }
+
         return;
     }
 
@@ -364,6 +391,7 @@ fn key_for_escaped_byte(byte: u8, keybindings: &KeybindingsConfig) -> Option<Cli
     }
 
     let key = key(code, modifiers, &[ESC, byte]);
+
     (keybindings.resolve_local(&key).is_some()
         || keybindings.resolve(KeybindingMode::Normal, &key).is_some()
         || keybindings.resolve(KeybindingMode::Resize, &key).is_some())
@@ -408,17 +436,21 @@ fn legacy_alt_character(byte: u8) -> Option<LegacyAltCharacter> {
         b'~' => Some(LegacyAltCharacter::Shifted('`')),
         _ => None,
     };
+
     if shifted_character.is_some() {
         return shifted_character;
     }
+
     if byte.is_ascii_graphic() || byte == b' ' {
         let character = char::from(byte);
+
         return Some(if character.is_ascii_uppercase() {
             LegacyAltCharacter::Shifted(character)
         } else {
             LegacyAltCharacter::Unshifted(character)
         });
     }
+
     None
 }
 
@@ -449,13 +481,16 @@ fn key_for_kitty_keyboard_sequence(bytes: &[u8]) -> Option<ClientKey> {
     let body = bytes.get(2..body_end)?;
     let mut parts = body.split(|byte| *byte == b';');
     let key_number = parts.next().and_then(crate::input::parse_mouse_number)?;
+
     let modifiers = match parts.next() {
         Some(raw) => KittyKeyModifiers::from_raw(raw)?,
         None => KittyKeyModifiers::Supported(ClientKeyModifiers::NONE),
     };
+
     if parts.next().is_some() {
         return None;
     }
+
     let KittyKeyModifiers::Supported(modifiers) = modifiers else {
         // The wire type cannot represent kitty's higher modifier bits. Preserve the raw sequence as an unknown key so
         // muxr shortcuts do not accidentally fire after dropping unsupported bits.
@@ -476,6 +511,7 @@ fn key_for_kitty_keyboard_sequence(bytes: &[u8]) -> Option<ClientKey> {
 
 fn kitty_ascii_character(key_number: u16, modifiers: ClientKeyModifiers) -> Option<char> {
     let character = char::from(u8::try_from(key_number).ok()?);
+
     // Kitty level 1 may report a base lowercase ASCII key plus the Shift flag. Muxr bindings historically match the
     // shifted legacy byte, such as Alt-Shift-V -> Char('V'), so normalize letters before server shortcut resolution.
     if modifiers.shift && character.is_ascii_lowercase() {
@@ -490,14 +526,17 @@ fn sgr_mouse_button_and_position(bytes: &[u8]) -> Option<(u16, ClientMousePositi
     let body = bytes.get(3..body_end)?;
     let mut parts = body.split(|byte| *byte == b';');
     let button = parts.next().and_then(crate::input::parse_mouse_number)?;
+
     let col = parts
         .next()
         .and_then(crate::input::parse_mouse_number)
         .and_then(|col| col.checked_sub(1))?;
+
     let row = parts
         .next()
         .and_then(crate::input::parse_mouse_number)
         .and_then(|row| row.checked_sub(1))?;
+
     if parts.next().is_some() {
         return None;
     }
@@ -511,13 +550,16 @@ fn parse_mouse_number(raw: &[u8]) -> Option<u16> {
     }
 
     let mut value = 0_u16;
+
     for byte in raw {
         if !byte.is_ascii_digit() {
             return None;
         }
+
         let digit = u16::from(byte.saturating_sub(b'0'));
         value = value.checked_mul(10)?.checked_add(digit)?;
     }
+
     Some(value)
 }
 
@@ -543,6 +585,7 @@ impl From<&[u8]> for PendingEscapeStatus {
             [ESC, b'[', rest @ ..] => rest.last().is_some_and(|byte| (0x40..=0x7e).contains(byte)),
             _ => true,
         };
+
         if complete { Self::Complete } else { Self::Incomplete }
     }
 }
@@ -749,10 +792,12 @@ mod tests {
         );
         assert_that!(decoder.idle_timeout(), eq(InputIdleTimeout::NotNeeded));
         events.extend(decoder.finalize());
+
         assert_that!(
             events.iter().all(|event| matches!(event, DecodedInput::Input(_))),
             eq(true)
         );
+
         let preserved = events
             .into_iter()
             .flat_map(|decoded| match decoded {
@@ -760,6 +805,7 @@ mod tests {
                 DecodedInput::Key(_) | DecodedInput::Mouse(_) | DecodedInput::Paste(_) => Vec::new(),
             })
             .collect::<Vec<_>>();
+
         assert_that!(preserved, eq(bytes));
         assert_that!(decoder.idle_timeout(), eq(InputIdleTimeout::NotNeeded));
     }
@@ -1081,6 +1127,7 @@ mod tests {
     fn decode_and_finalize(decoder: &mut InputDecoder, bytes: &[u8]) -> Vec<DecodedInput> {
         let mut events = decoder.decode(bytes);
         events.extend(decoder.finalize());
+
         events
     }
 

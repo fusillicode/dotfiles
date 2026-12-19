@@ -23,6 +23,7 @@ pub fn set_current(window: &Window) -> Option<()> {
             ));
         })
         .ok()?;
+
     Some(())
 }
 
@@ -86,6 +87,7 @@ pub fn find_focusable_float(allowed_filetypes: &[&str]) -> Option<Window> {
         };
 
         let opts = OptionOptsBuilder::default().buf(buf).build();
+
         let has_allowed_ft =
             api::get_option_value::<String>("filetype", &opts).is_ok_and(|ft| allowed_filetypes.contains(&ft.as_str()));
 

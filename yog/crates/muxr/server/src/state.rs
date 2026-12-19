@@ -8,6 +8,7 @@ pub use crate::state::session::PaneSnapshotFields;
 pub use crate::state::session::SessionLayout;
 pub use crate::state::session::SessionMetadata;
 pub use crate::state::tab::Tab;
+
 mod pane;
 
 pub mod persisted;

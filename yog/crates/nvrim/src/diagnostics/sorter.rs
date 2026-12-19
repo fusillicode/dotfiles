@@ -9,6 +9,7 @@ use nvim_oxi::Integer;
 /// Sorts diagnostics by severity.
 pub fn sort(mut lsp_diags: Vec<Dictionary>) -> Vec<Dictionary> {
     lsp_diags.sort_by_key(get_severity_or_default);
+
     lsp_diags
 }
 

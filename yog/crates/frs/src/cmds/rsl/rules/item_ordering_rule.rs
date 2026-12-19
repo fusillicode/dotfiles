@@ -102,7 +102,9 @@ impl Rule for ItemOrderingRule {
             edits: SourceEditor::new(ctx.source),
             findings: Vec::new(),
         };
+
         let test_ordering = TestOrdering::from(ctx.path);
+
         let mut pending = vec![
             ScopeWork::Analyze {
                 items: ctx.file.items.iter().map(ItemAst::ModuleItem).collect(),
@@ -152,6 +154,7 @@ impl Change<'_> {
     ) -> rootcause::Result<()> {
         reorder_scope(items, &order.0, &mut plan.edits)?;
         plan.record_fixable(self);
+
         Ok(())
     }
 }
@@ -203,9 +206,11 @@ fn validate_required_item_order(
         let before_position = required_item_order
             .iter()
             .position(|&item_index| item_index == constraint.before_item_index);
+
         let after_position = required_item_order
             .iter()
             .position(|&item_index| item_index == constraint.after_item_index);
+
         let (Some(before_position), Some(after_position)) = (before_position, after_position) else {
             return false;
         };
@@ -347,6 +352,7 @@ impl<'ast> ItemAst<'ast> {
             ItemAst::ModuleItem(item) => {
                 let kind = ast::classify_item(item);
                 let label = kind.map_or_else(|| "opaque item".to_owned(), |kind| ast::item_label(item, kind));
+
                 (kind, label, ast::item_visibility(item))
             }
             ItemAst::ImplItem(ImplItem::Fn(item)) => (
@@ -429,6 +435,7 @@ fn schedule_nested_scopes<'ast>(
 
                 let test_ordering = test_ordering.for_nested_module(module);
                 let name = format!("{parent}::{}", module.ident);
+
                 pending.push(ScopeWork::Analyze {
                     items: items.iter().map(ItemAst::ModuleItem).collect(),
                     scope: OrderingScope {
@@ -437,6 +444,7 @@ fn schedule_nested_scopes<'ast>(
                         test_ordering,
                     },
                 });
+
                 pending.push(ScopeWork::Discover {
                     items,
                     name,
@@ -489,10 +497,13 @@ fn analyze_scope<'ast>(
     }
 
     let spans: Vec<_> = ast_items.iter().map(|item| item.span()).collect();
+
     let Some(&location) = spans.first() else {
         return Ok(());
     };
+
     let ranges = item_ranges_with_attached_comments(ctx.source, &spans, scope.body_start);
+
     let items: Vec<_> = ast_items
         .into_iter()
         .zip(ranges)
@@ -507,6 +518,7 @@ fn analyze_scope<'ast>(
         span: location,
         scope: &scope.label,
     };
+
     match item_ordering::compute_required_item_order(&items) {
         Ok(order) if !order.is_identity() => {
             change.add_to_plan(&items, &order, plan)?;
@@ -525,6 +537,7 @@ fn reorder_scope(items: &[OrderingItem<'_>], order: &[usize], editor: &mut Sourc
         let item = items
             .get(index)
             .ok_or_else(|| rootcause::report!("invalid ordering permutation"))?;
+
         replacement.push_str(&editor.render_range(item.metadata.range.byte_range.clone())?);
 
         if let (Some(current), Some(next)) = (items.get(slot), items.get(slot.saturating_add(1))) {

@@ -44,6 +44,7 @@ fn get_updated_conns(updated_pg_pass_entry: &PgpassEntry, conns_path: &Path) -> 
     }
 
     let conns_file_content = fs::read_to_string(conns_path)?;
+
     // Returns just the updated conn if the conns file exists but it's empty.
     if conns_file_content.is_empty() {
         return Ok(vec![updated_conn]);
@@ -52,15 +53,18 @@ fn get_updated_conns(updated_pg_pass_entry: &PgpassEntry, conns_path: &Path) -> 
     // Returns the already present conns with the updated one added in case it was missing.
     let mut conns: Vec<NvimDbeeConn> = serde_json::from_str(&conns_file_content)?;
     let mut seen = false;
+
     for conn in &mut conns {
         if conn.name == updated_conn.name {
             conn.url = updated_pg_pass_entry.connection_params.db_url();
             seen = true;
         }
     }
+
     if !seen {
         conns.push(updated_conn);
     }
+
     Ok(conns)
 }
 

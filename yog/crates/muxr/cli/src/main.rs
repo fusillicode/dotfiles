@@ -9,6 +9,7 @@ mod cmds;
 fn main() -> rootcause::Result<()> {
     let mut stdout = io::stdout();
     let mut stderr = io::stderr();
+
     match Cmd::from_env(&mut stderr)? {
         Cmd::Help(help) => write!(stdout, "{}", help.text())?,
         Cmd::Sessions => cmds::sessions::run(&mut stdout, &mut stderr)?,
@@ -17,5 +18,6 @@ fn main() -> rootcause::Result<()> {
             external_layout,
         } => cmds::start::run(&session, external_layout)?,
     }
+
     Ok(())
 }

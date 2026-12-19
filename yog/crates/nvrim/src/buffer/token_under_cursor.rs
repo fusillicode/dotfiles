@@ -155,19 +155,23 @@ impl TokenUnderCursor {
             let maybe_path = {
                 process_desc.cwd.push(value);
                 let mut tmp = process_desc.cwd.to_string_lossy().into_owned();
+
                 if let Some(lnum) = lnum {
                     tmp.push(':');
                     tmp.push_str(&lnum.to_string());
                 }
+
                 if let Some(col) = col {
                     tmp.push(':');
                     tmp.push_str(&col.to_string());
                 }
+
                 tmp
             };
 
             return Self::classify_not_url(&maybe_path);
         }
+
         Ok(self.clone())
     }
 }
@@ -215,8 +219,10 @@ fn get_token_under_cursor_in_terminal_buffer(buffer: &Buffer, cursor_pos: &Curso
     // Pre-allocate with reasonable capacity for typical token lengths
     let mut out = Vec::with_capacity(128);
     let mut word_end_idx = 0;
+
     for (idx, current_char) in buffer::get_current_line()?.char_indices() {
         word_end_idx = idx;
+
         if idx < cursor_pos.col {
             if current_char.is_ascii_whitespace() {
                 out.clear();
@@ -227,6 +233,7 @@ fn get_token_under_cursor_in_terminal_buffer(buffer: &Buffer, cursor_pos: &Curso
             if current_char.is_ascii_whitespace() {
                 break;
             }
+
             out.push(current_char);
         } else if current_char.is_ascii_whitespace() {
             out.clear();
@@ -243,16 +250,20 @@ fn get_token_under_cursor_in_terminal_buffer(buffer: &Buffer, cursor_pos: &Curso
             // Use Cow<str> to avoid allocation when string is valid UTF-8
             let line_bytes = buffer.get_line(idx).ok()?;
             let line: Cow<'_, str> = line_bytes.to_string_lossy();
+
             if line.is_empty() {
                 break 'outer;
             }
+
             if let Some((_, prev)) = line.rsplit_once(' ') {
                 out.splice(0..0, prev.chars());
                 break;
             }
+
             if line.chars().count() < window_width {
                 break;
             }
+
             out.splice(0..0, line.chars());
         }
     }
@@ -263,14 +274,18 @@ fn get_token_under_cursor_in_terminal_buffer(buffer: &Buffer, cursor_pos: &Curso
             // Use Cow<str> to avoid allocation when string is valid UTF-8
             let line_bytes = buffer.get_line(idx).ok()?;
             let line: Cow<'_, str> = line_bytes.to_string_lossy();
+
             if line.is_empty() {
                 break 'outer;
             }
+
             if let Some((next, _)) = line.split_once(' ') {
                 out.extend(next.chars());
                 break;
             }
+
             out.extend(line.chars());
+
             if line.chars().count() < window_width {
                 break;
             }
@@ -282,6 +297,7 @@ fn get_token_under_cursor_in_terminal_buffer(buffer: &Buffer, cursor_pos: &Curso
 
 fn get_token_under_cursor_in_normal_buffer(cursor_pos: &CursorPosition) -> Option<String> {
     let current_line = buffer::get_current_line()?;
+
     get_word_at_index(&current_line, cursor_pos.col).map(ToOwned::to_owned)
 }
 
@@ -292,8 +308,10 @@ fn exec_file_cmd_cached(path: &str) -> rootcause::Result<FileCmdOutput> {
         if let Some(cached) = cache.borrow().get(path).cloned() {
             return Ok(cached);
         }
+
         let result = file::exec_file_cmd(path)?;
         cache.borrow_mut().insert(path.to_owned(), result.clone());
+
         Ok(result)
     })
 }
@@ -317,14 +335,18 @@ fn get_word_at_index(s: &str, idx: usize) -> Option<&str> {
 
     // Scan split words and see which span contains `byte_idx`.
     let mut pos = 0;
+
     for word in s.split_ascii_whitespace() {
         let start = s.get(pos..)?.find(word)?.saturating_add(pos);
         let end = start.saturating_add(word.len());
+
         if (start..=end).contains(&byte_idx) {
             return Some(word);
         }
+
         pos = end;
     }
+
     None
 }
 
@@ -336,19 +358,24 @@ fn get_word_at_index(s: &str, idx: usize) -> Option<&str> {
 fn convert_visual_to_byte_idx(s: &str, idx: usize) -> Option<usize> {
     let mut chars_seen = 0_usize;
     let mut byte_idx = None;
+
     for (b, _) in s.char_indices() {
         if chars_seen == idx {
             byte_idx = Some(b);
             break;
         }
+
         chars_seen = chars_seen.saturating_add(1);
     }
+
     if byte_idx.is_some() {
         return byte_idx;
     }
+
     if idx == chars_seen {
         return Some(s.len());
     }
+
     None
 }
 
@@ -376,9 +403,11 @@ fn extract_https_or_http_link(input: &str) -> Option<&str> {
             start_http_idx
         }),
     }?;
+
     if let Some(end_idx) = input.find(' ') {
         return input.get(start_idx..end_idx);
     }
+
     input.get(start_idx..)
 }
 
@@ -434,6 +463,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     fn test_token_under_cursor_classify_invalid_url_plain_word_returns_word() {
         let input = "noturl".to_string();
+
         assert_that!(
             TokenUnderCursor::classify(&input),
             ok(eq(TokenUnderCursor::MaybeTextFile {
@@ -450,6 +480,7 @@ mod tests {
         let mut temp_file = NamedTempFile::new().unwrap();
         std::io::Write::write_all(&mut temp_file, b"hello world").unwrap();
         let path = temp_file.path().to_string_lossy().into_owned();
+
         assert_that!(
             TokenUnderCursor::classify(&path),
             ok(eq(TokenUnderCursor::TextFile {
@@ -466,6 +497,7 @@ mod tests {
         let mut temp_file = NamedTempFile::new().unwrap();
         std::io::Write::write_all(&mut temp_file, b"hello world").unwrap();
         let path = temp_file.path().to_string_lossy().into_owned();
+
         assert_that!(
             TokenUnderCursor::classify(&format!("{path}:10")),
             ok(eq(TokenUnderCursor::TextFile {
@@ -482,6 +514,7 @@ mod tests {
         let mut temp_file = NamedTempFile::new().unwrap();
         std::io::Write::write_all(&mut temp_file, b"hello world").unwrap();
         let path = temp_file.path().to_string_lossy().into_owned();
+
         assert_that!(
             TokenUnderCursor::classify(&format!("{path}:10:5")),
             ok(eq(TokenUnderCursor::TextFile {
@@ -497,6 +530,7 @@ mod tests {
     fn test_token_under_cursor_classify_path_to_directory_returns_directory() {
         let temp_dir = TempDir::new().unwrap();
         let path = temp_dir.path().to_string_lossy().into_owned();
+
         assert_that!(
             TokenUnderCursor::classify(&path),
             ok(eq(TokenUnderCursor::Directory(path)))
@@ -510,6 +544,7 @@ mod tests {
         // Write some binary data
         std::io::Write::write_all(&mut temp_file, &[0, 1, 2, 255]).unwrap();
         let path = temp_file.path().to_string_lossy().into_owned();
+
         assert_that!(
             TokenUnderCursor::classify(&path),
             ok(eq(TokenUnderCursor::BinaryFile(path)))
@@ -520,6 +555,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     fn test_token_under_cursor_classify_nonexistent_path_returns_maybe_text_file() {
         let path = "/nonexistent/path".to_string();
+
         assert_that!(
             TokenUnderCursor::classify(&path),
             ok(eq(TokenUnderCursor::MaybeTextFile {
@@ -536,6 +572,7 @@ mod tests {
         let temp_file = NamedTempFile::new().unwrap();
         let path = temp_file.path().to_string_lossy().into_owned();
         let input = format!("{path}:invalid");
+
         assert_that!(
             TokenUnderCursor::classify(&input),
             ok(eq(TokenUnderCursor::MaybeTextFile {
@@ -552,6 +589,7 @@ mod tests {
         let temp_file = NamedTempFile::new().unwrap();
         let path = temp_file.path().to_string_lossy().into_owned();
         let input = format!("{path}:10:invalid");
+
         assert_that!(
             TokenUnderCursor::classify(&input),
             ok(eq(TokenUnderCursor::MaybeTextFile {
@@ -568,6 +606,7 @@ mod tests {
         let mut temp_file = NamedTempFile::new().unwrap();
         std::io::Write::write_all(&mut temp_file, b"hello world").unwrap();
         let path = temp_file.path().to_string_lossy().into_owned();
+
         assert_that!(
             TokenUnderCursor::classify(&format!("{path}:10:5:extra")),
             ok(eq(TokenUnderCursor::TextFile {

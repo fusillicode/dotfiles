@@ -178,6 +178,7 @@ impl PaneTrackedProcesses {
         now: Instant,
     ) -> rootcause::Result<TrackedProcessChanges> {
         let pane_ids = layout.pane_ids();
+
         self.observe_runtime_pane_cmds(config, runtimes, &pane_ids, now)
     }
 
@@ -189,9 +190,11 @@ impl PaneTrackedProcesses {
         now: Instant,
     ) -> rootcause::Result<TrackedProcessChanges> {
         let mut changes = TrackedProcessChanges::default();
+
         for pane_id in pane_ids {
             changes.merge(self.observe_runtime_pane_cmd(config, runtimes, *pane_id, now)?);
         }
+
         Ok(changes)
     }
 
@@ -205,6 +208,7 @@ impl PaneTrackedProcesses {
         let active_pane = layout.active_pane_id()?;
         let mut changes = self.observe_runtime_pane_cmd(config, runtimes, active_pane, now)?;
         changes.merge(self.acknowledge_attention(active_pane));
+
         Ok(changes)
     }
 
@@ -237,8 +241,10 @@ impl PaneTrackedProcesses {
     ) -> TrackedProcessChanges {
         let cmd_observation =
             crate::pane::tracked_process::tracked_process_observation_from_pane_cmd(config, observation);
+
         let tracked = matches!(cmd_observation, TrackedProcessCmdObservation::Tracked(_));
         let state_change = self.apply_cmd_observation(pane_id, cmd_observation, now);
+
         let activity_changes = if tracked {
             self.by_pane
                 .get_mut(&pane_id)
@@ -248,10 +254,13 @@ impl PaneTrackedProcesses {
         } else {
             TrackedProcessChanges::default()
         };
+
         let mut changes = activity_changes;
+
         if state_change == TrackedProcessStateChange::Changed {
             changes.include_state_change();
         }
+
         changes
     }
 
@@ -267,11 +276,13 @@ impl PaneTrackedProcesses {
 
     pub fn attention_pane_ids(&self, layout: &SessionLayout) -> Vec<PaneId> {
         let mut pane_ids = Vec::new();
+
         layout.for_each_pane_id(|pane_id| {
             if self.attention_need(pane_id) == TrackedProcessAttentionNeed::NeedsAttention {
                 pane_ids.push(pane_id);
             }
         });
+
         pane_ids
     }
 
@@ -281,34 +292,43 @@ impl PaneTrackedProcesses {
         if self.by_pane.is_empty() {
             return Ok(None);
         }
+
         let focused_pane = layout.active_pane_id()?;
         let mut deadline = None;
         let mut error = None;
+
         layout.for_each_pane_id(|pane_id| {
             if error.is_some() {
                 return;
             }
+
             let Some(pane_tracked_process) = self.by_pane.get(&pane_id) else {
                 return;
             };
+
             let focus_state = if pane_id == focused_pane {
                 TrackedProcessPaneFocus::Focused
             } else {
                 TrackedProcessPaneFocus::Unfocused
             };
+
             let pane_deadline = match pane_tracked_process.quiet_deadline(focus_state) {
                 Ok(Some(pane_deadline)) => pane_deadline,
                 Ok(None) => return,
                 Err(deadline_error) => {
                     error = Some(deadline_error);
+
                     return;
                 }
             };
+
             deadline = Some(deadline.map_or(pane_deadline, |current: Instant| current.min(pane_deadline)));
         });
+
         if let Some(error) = error {
             return Err(error);
         }
+
         Ok(deadline)
     }
 
@@ -317,11 +337,14 @@ impl PaneTrackedProcesses {
         if self.by_pane.is_empty() {
             return PaneTrackedProcessSnapshot::default();
         }
+
         let mut panes = BBTreeMap::new();
+
         layout.for_each_pane_id(|pane_id| {
             let Some(pane_tracked_process) = self.by_pane.get(&pane_id) else {
                 return;
             };
+
             panes.insert(
                 pane_id,
                 PaneTrackedProcessSnapshotEntry {
@@ -330,6 +353,7 @@ impl PaneTrackedProcesses {
                 },
             );
         });
+
         PaneTrackedProcessSnapshot { panes }
     }
 
@@ -353,6 +377,7 @@ impl PaneTrackedProcesses {
             at: now,
             preceding_output: None,
         };
+
         Ok(self
             .record_client_user_interaction(layout, pane_id, interaction, input)?
             .map_or_else(TrackedProcessChanges::default, TrackedProcessClientChange::changes))
@@ -377,9 +402,11 @@ impl PaneTrackedProcesses {
         now: Instant,
     ) -> rootcause::Result<TrackedProcessChanges> {
         let mut changes = TrackedProcessChanges::default();
+
         for pane_id in pane_ids {
             changes.merge(self.sample_pane_screen(runtimes, *pane_id, ScreenSampleSource::TerminalDmg, now)?);
         }
+
         Ok(changes)
     }
 
@@ -396,6 +423,7 @@ impl PaneTrackedProcesses {
             now,
             |pane_id| {
                 let observation = crate::pane::tracked_process::runtime_pane_cmd_observation(runtimes, pane_id)?;
+
                 Ok(crate::pane::tracked_process::tracked_process_observation_from_pane_cmd(
                     config,
                     &observation,
@@ -403,6 +431,7 @@ impl PaneTrackedProcesses {
             },
             |pane_id, busy_start| {
                 let handle = runtimes.handle(pane_id)?;
+
                 Ok(match busy_start {
                     BusyStart::Activity => Some(handle.live_tail_text(screen::SCREEN_TAIL_ROWS)),
                     BusyStart::ScreenOutput => handle.live_tail_text_if_clean(screen::SCREEN_TAIL_ROWS),
@@ -421,11 +450,13 @@ impl PaneTrackedProcesses {
         let Some(lifecycle) = self.by_pane.get_mut(&pane_id) else {
             return Ok(None);
         };
+
         let focus = if pane_id == layout.active_pane_id()? {
             TrackedProcessPaneFocus::Focused
         } else {
             TrackedProcessPaneFocus::Unfocused
         };
+
         Ok(TrackedProcessClientChange::from_changes(
             pane_id,
             input.record(lifecycle, interaction, focus),
@@ -442,8 +473,10 @@ impl PaneTrackedProcesses {
             if lifecycle.busy_start() == BusyStart::ScreenOutput {
                 let (at, preceding_output) =
                     handle.pending_screen_before_input(screen::SCREEN_TAIL_ROWS, lifecycle.last_sampled_dmg());
+
                 return PreparedPaneInput { at, preceding_output };
             }
+
             if interaction == TrackedProcessUserInteraction::StartsTrackedProcessWork
                 && lifecycle.captures_completion_before_work()
             {
@@ -452,6 +485,7 @@ impl PaneTrackedProcesses {
                 lifecycle.capture_completion_before_work(observation);
             }
         }
+
         PreparedPaneInput {
             at: Instant::now(),
             preceding_output: None,
@@ -468,6 +502,7 @@ impl PaneTrackedProcesses {
     ) -> Option<TrackedProcessClientChange> {
         let lifecycle = self.by_pane.get_mut(&pane_id)?;
         let changes = input.record(lifecycle, interaction, TrackedProcessPaneFocus::Focused);
+
         TrackedProcessClientChange::from_changes(pane_id, changes)
     }
 
@@ -481,14 +516,18 @@ impl PaneTrackedProcesses {
         let handle = runtimes.handle(pane_id)?;
         // Drain visible activity even before discovery, so a later metadata-only update cannot replay old output.
         let protocol_only = source == ScreenSampleSource::TerminalDmg && !handle.take_visible_output();
+
         let Some(lifecycle) = self.by_pane.get_mut(&pane_id) else {
             return Ok(TrackedProcessChanges::default());
         };
+
         if protocol_only && lifecycle.busy_start() == BusyStart::ScreenOutput {
             return Ok(TrackedProcessChanges::default());
         }
+
         if lifecycle.screen_observation().is_some() {
             let text = handle.live_tail_text(screen::SCREEN_TAIL_ROWS);
+
             return Ok(lifecycle.record_screen_sample(&text, source, now));
         }
 
@@ -506,12 +545,14 @@ impl PaneTrackedProcesses {
         let focused_pane = layout.active_pane_id()?;
         let mut seen = false;
         let mut unseen_panes = Vec::new();
+
         layout.for_each_pane_id(|pane_id| {
             let focus_state = if pane_id == focused_pane {
                 TrackedProcessPaneFocus::Focused
             } else {
                 TrackedProcessPaneFocus::Unfocused
             };
+
             if self.mark_quiet_if_due(pane_id, now, focus_state) == TrackedProcessStateChange::Changed {
                 // The state machine owns first-time attention transitions; callers should react to this outcome instead
                 // of diffing snapshots and duplicating status rules outside this feature.
@@ -522,6 +563,7 @@ impl PaneTrackedProcesses {
                 }
             }
         });
+
         if !unseen_panes.is_empty() {
             Ok(TrackedProcessAttention::Unseen { pane_ids: unseen_panes })
         } else if seen {
@@ -563,8 +605,10 @@ impl PaneTrackedProcesses {
             // Pre-process input suppression belongs to the shell and must not hide the new process output.
             self.by_pane
                 .insert(pane_id, PaneTrackedProcessLifecycle::new(tracked_process.clone(), now));
+
             return TrackedProcessStateChange::Changed;
         };
+
         lifecycle.observe_tracked_process(tracked_process, now)
     }
 
@@ -577,6 +621,7 @@ impl PaneTrackedProcesses {
         let Some(pane_tracked_process) = self.by_pane.get_mut(&pane_id) else {
             return TrackedProcessStateChange::Unchanged;
         };
+
         pane_tracked_process.mark_quiet_if_due(now, focus_state)
     }
 
@@ -589,10 +634,12 @@ impl PaneTrackedProcesses {
     ) -> rootcause::Result<TrackedProcessChanges> {
         let observation = crate::pane::tracked_process::runtime_pane_cmd_observation(runtimes, pane_id)?;
         let mut changes = self.observe_pane_cmd(config, pane_id, &observation, now);
+
         if changes.state_change() == TrackedProcessStateChange::Changed {
             // Discovery can follow the last dirty frame, including on attach or focus. Seed from the current screen.
             changes.merge(self.sample_pane_screen(runtimes, pane_id, ScreenSampleSource::ProcessDiscovery, now)?);
         }
+
         Ok(changes)
     }
 
@@ -616,9 +663,11 @@ impl PaneTrackedProcesses {
             let Some(lifecycle) = self.by_pane.get(&pane_id) else {
                 continue;
             };
+
             if lifecycle.screen_observation().is_none() {
                 continue;
             }
+
             if lifecycle.quiet_deadline(focus)?.is_none_or(|deadline| deadline > now) {
                 continue;
             }
@@ -630,6 +679,7 @@ impl PaneTrackedProcesses {
                 changes.merge(TrackedProcessChanges::state_and_deadline());
                 continue;
             }
+
             let Some(lifecycle) = self.by_pane.get_mut(&pane_id) else {
                 continue;
             };
@@ -639,6 +689,7 @@ impl PaneTrackedProcesses {
             } else {
                 None
             };
+
             // A missing sample means unconfirmed identity or pending screen damage. Retry at the next deadline.
             let observation = screen.as_ref().map(|text| lifecycle.observe_screen(text));
             changes.merge(lifecycle.guard_quiet_deadline(observation, now));
@@ -674,7 +725,9 @@ impl PreparedPaneInput {
             .map_or_else(TrackedProcessChanges::default, |text| {
                 lifecycle.record_screen_sample(text, ScreenSampleSource::TerminalDmg, self.at)
             });
+
         changes.merge(lifecycle.record_user_interaction(interaction, self.at, focus));
+
         changes
     }
 }
@@ -725,6 +778,7 @@ fn tracked_process_observation_from_pane_cmd<'a>(
 
 fn tracked_process_from_fg_cmd<'a>(config: &'a MuxrConfig, fg_cmd: &FgCmd) -> TrackedProcessCmdObservation<'a> {
     let leader_cmd = fg_cmd.leader_cmd();
+
     if let Some(cmd) = leader_cmd
         && let Some(tracked_process) = config.tracked_process_for_cmd(&cmd.executable, cmd.path.as_deref())
     {
@@ -736,6 +790,7 @@ fn tracked_process_from_fg_cmd<'a>(config: &'a MuxrConfig, fg_cmd: &FgCmd) -> Tr
             let tracked_process = process_group_cmds
                 .iter()
                 .find_map(|cmd| config.tracked_process_for_cmd(&cmd.executable, cmd.path.as_deref()));
+
             match (tracked_process, leader_cmd) {
                 (Some(tracked_process), _) => TrackedProcessCmdObservation::Tracked(tracked_process),
                 (None, Some(_)) => TrackedProcessCmdObservation::TrustedUntracked,
@@ -749,5 +804,6 @@ fn tracked_process_from_fg_cmd<'a>(config: &'a MuxrConfig, fg_cmd: &FgCmd) -> Tr
 fn runtime_pane_cmd_observation(runtimes: &PaneRuntimes, pane_id: PaneId) -> rootcause::Result<PaneCmdObservation> {
     let handle = runtimes.handle(pane_id)?;
     let snapshot = PaneCmdSnapshot::try_from(&handle)?;
+
     Ok(PaneCmdObservation::from(&snapshot))
 }

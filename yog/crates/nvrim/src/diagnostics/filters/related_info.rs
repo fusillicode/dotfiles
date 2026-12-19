@@ -44,12 +44,15 @@ impl RelatedInfoFilter {
     fn get_related_infos(lsp_diags: &[Dictionary]) -> rootcause::Result<HashSet<RelatedInfo>> {
         // Pre-allocate with estimated capacity (average ~2 related infos per diagnostic)
         let mut out = HashSet::with_capacity(lsp_diags.len().saturating_mul(2));
+
         for lsp_diag in lsp_diags {
             // Not all LSPs have "user_data.lsp.relatedInformation"; skip those missing it
             let Some(lsp) = lsp_diag.get_dict(&["user_data", "lsp"])? else {
                 continue;
             };
+
             let rel_infos_key = "relatedInformation";
+
             let Some(rel_infos) = lsp.get(rel_infos_key) else {
                 continue;
             };
@@ -59,11 +62,13 @@ impl RelatedInfoFilter {
                 .attach_with(|| {
                     extract::unexpected_kind_error_msg(rel_infos, rel_infos_key, &lsp, ObjectKind::Array)
                 })?;
+
             for rel_info in rel_infos {
                 let rel_info = Dictionary::try_from(rel_info)?;
                 out.insert(RelatedInfo::from_related_info(&rel_info)?);
             }
         }
+
         Ok(out)
     }
 }
@@ -77,8 +82,10 @@ impl DiagnosticsFilter for RelatedInfoFilter {
         if self.rel_infos.is_empty() {
             return Ok(false);
         }
+
         // All LSPs diagnostics should be deserializable into [`RelatedInfo`]
         let rel_info = RelatedInfo::from_lsp_diagnostic(lsp_diag)?;
+
         Ok(self.rel_infos.contains(&rel_info))
     }
 }
@@ -124,6 +131,7 @@ impl RelatedInfo {
 
             let start_query = ["start"];
             let end_query = ["end"];
+
             (
                 range.get_required_dict(&start_query)?,
                 range.get_required_dict(&end_query)?,

@@ -36,6 +36,7 @@ impl ShellCmd {
     ) -> rootcause::Result<Self> {
         let mut cmd = Self::new(program)?;
         cmd.args = args.into_iter().map(Into::into).collect();
+
         Ok(cmd)
     }
 
@@ -66,30 +67,37 @@ impl ShellCmd {
     #[must_use]
     pub fn label_with_args(&self) -> String {
         let mut label = self.label();
+
         for arg in &self.args {
             label.push(' ');
             label.push_str(arg);
         }
+
         label
     }
 
     #[must_use]
     pub fn shell_input_line(&self) -> String {
         let mut line = shell_quote(&self.program.as_ref().to_string_lossy());
+
         for arg in &self.args {
             line.push(' ');
             line.push_str(&shell_quote(arg));
         }
+
         line.push('\n');
+
         line
     }
 
     pub fn cmd_builder(&self, cwd: &str) -> rootcause::Result<CommandBuilder> {
         let mut cmd = CommandBuilder::new(self.program.as_ref().as_os_str());
         cmd.cwd(resolved_cwd(cwd)?);
+
         for arg in &self.args {
             cmd.arg(arg);
         }
+
         Ok(cmd)
     }
 }
@@ -105,6 +113,7 @@ impl ShellProgram {
         if program.as_os_str().is_empty() {
             return Err(report!("invalid muxr shell cmd").attach("reason=program path must not be empty"));
         }
+
         Ok(())
     }
 }
@@ -121,6 +130,7 @@ fn resolved_cwd(cwd: &str) -> rootcause::Result<PathBuf> {
     // Pane cwd comes from restored layout or shell-title metadata; falling back to the server cwd opens panes
     // elsewhere.
     let cwd = cwd.trim();
+
     if cwd.is_empty() {
         return Err(report!("invalid muxr pane cwd").attach("reason=cwd must not be empty"));
     }
@@ -185,6 +195,7 @@ mod tests {
         let cmd = ShellCmd::new("/bin/sh")?.cmd_builder(cwd.path().to_string_lossy().as_ref())?;
 
         assert_that!(cmd.get_cwd().map(PathBuf::from), eq(Some(cwd.path().to_path_buf())));
+
         Ok(())
     }
 
@@ -197,6 +208,7 @@ mod tests {
             ShellCmd::new("/bin/sh")?.cmd_builder(missing.to_string_lossy().as_ref()),
             err(anything())
         );
+
         Ok(())
     }
 
@@ -208,6 +220,7 @@ mod tests {
             cmd.shell_input_line(),
             eq("'/tmp/with space/cmd' simple 'two words' 'it'\\''s'\n")
         );
+
         Ok(())
     }
 }

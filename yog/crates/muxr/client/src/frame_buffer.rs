@@ -55,6 +55,7 @@ impl FrameBuffer {
                 self.rows = rows;
                 self.seq = Some(seq);
                 self.size = Some(size);
+
                 Ok(ApplyOutcome::Applied(RenderFrameChanges {
                     cursor,
                     scope: RenderFrameScope::Full,
@@ -69,18 +70,22 @@ impl FrameBuffer {
         let Some(cursor) = self.cursor.clone() else {
             return Ok(None);
         };
+
         let Some(size) = &self.size else {
             return Ok(None);
         };
 
         let mut rows = Vec::new();
+
         for row in changed_rows {
             if *row >= size.rows() {
                 continue;
             }
+
             let Some(cells) = self.rows.get(usize::from(*row)) else {
                 return Err(report!("muxr frame buffer row is missing").attach(format!("row={row}")));
             };
+
             rows.push(RenderRowSpan::new(*row, 0, cells.as_ref().to_vec())?);
         }
 
@@ -96,6 +101,7 @@ impl FrameBuffer {
         if self.size != previous.size {
             return None;
         }
+
         let rows = self
             .rows
             .iter()
@@ -105,6 +111,7 @@ impl FrameBuffer {
             .map(u16::try_from)
             .collect::<Result<Vec<_>, _>>()
             .ok()?;
+
         (self.rows.len() == previous.rows.len()).then_some(rows)
     }
 
@@ -115,12 +122,14 @@ impl FrameBuffer {
 
     pub fn full_redraw_changes(&self) -> Option<RenderFrameChanges> {
         let cursor = self.cursor.clone()?;
+
         let rows = self
             .rows
             .iter()
             .enumerate()
             .map(|(row, cells)| RenderRowSpan::new(u16::try_from(row).ok()?, 0, cells.as_ref().to_vec()).ok())
             .collect::<Option<Vec<_>>>()?;
+
         Some(RenderFrameChanges {
             cursor,
             scope: RenderFrameScope::Full,
@@ -140,6 +149,7 @@ impl FrameBuffer {
 
     fn apply_diff(&mut self, diff: RenderDiff) -> rootcause::Result<ApplyOutcome> {
         let (base_seq, seq, size, cursor, spans) = diff.into_parts();
+
         if self.seq != Some(base_seq) || self.size.as_ref() != Some(&size) {
             return Ok(ApplyOutcome::NeedsResync);
         }
@@ -148,6 +158,7 @@ impl FrameBuffer {
         for row in &spans {
             validate_span_against_rows(&self.rows, row)?;
         }
+
         for row in &spans {
             apply_span_to_rows(&mut self.rows, row)?;
         }
@@ -155,6 +166,7 @@ impl FrameBuffer {
         self.cursor = Some(cursor.clone());
         self.seq = Some(seq);
         self.size = Some(size);
+
         Ok(ApplyOutcome::Applied(RenderFrameChanges {
             cursor,
             scope: RenderFrameScope::Partial,
@@ -174,6 +186,7 @@ impl TerminalUpdateEncoder {
         self.begin_update();
         let encode_result = self.encode_update(output, render);
         self.finish_update();
+
         encode_result
     }
 
@@ -181,15 +194,19 @@ impl TerminalUpdateEncoder {
         if render.frame_buffer.cursor.as_ref() != Some(&render.changes.cursor) {
             return Err(report!("muxr render changes do not match current frame buffer cursor"));
         }
+
         // Diffs still move the real terminal cursor while repainting dirty rows; hide it until the final pane cursor
         // position is restored so intermediate write positions cannot flash across panes.
         queue_cmd(output, Hide)?;
         reset_style(output)?;
+
         for row in &render.changes.rows {
             self.encode_row(output, row, render.origin, render.selection)?;
         }
+
         reset_style(output)?;
         render_cursor(output, &render.changes.cursor, render.origin.row, render.origin.col)?;
+
         Ok(())
     }
 
@@ -204,13 +221,16 @@ impl TerminalUpdateEncoder {
             .row()
             .checked_add(origin.row)
             .ok_or_else(|| report!("muxr render row offset overflowed"))?;
+
         let rendered_col = row
             .col()
             .checked_add(origin.col)
             .ok_or_else(|| report!("muxr render column offset overflowed"))?;
+
         queue_cmd(output, MoveTo(rendered_col, rendered_row))?;
         let mut run_style = None;
         self.text_run.clear();
+
         for (index, cell) in row.cells().iter().enumerate() {
             if matches!(cell.width(), RenderCellWidth::WideContinuation) {
                 continue;
@@ -220,21 +240,26 @@ impl TerminalUpdateEncoder {
                 .col()
                 .checked_add(u16::try_from(index).context("muxr render cell index overflowed")?)
                 .ok_or_else(|| report!("muxr render cell column overflowed"))?;
+
             let cell_style = Self::selected_style(cell.style(), selection, row.row(), cell_col);
+
             let cell_run_style = RenderRunStyle {
                 hyperlink_uri: cell.hyperlink().map(muxr_core::RenderHyperlink::uri),
                 style: cell_style,
             };
+
             if run_style != Some(cell_run_style) {
                 self.flush_text_run(output, run_style)?;
                 run_style = Some(cell_run_style);
             }
+
             if cell.text().is_empty() {
                 self.text_run.push(' ');
             } else {
                 self.text_run.push_str(cell.text());
             }
         }
+
         self.flush_text_run(output, run_style)
     }
 
@@ -246,19 +271,25 @@ impl TerminalUpdateEncoder {
         if self.text_run.is_empty() {
             return Ok(());
         }
+
         let Some(style) = run_style else {
             return Err(report!("muxr render text run is missing style"));
         };
 
         apply_style_transition(output, &mut self.active_style, style.style)?;
+
         if let Some(uri) = style.hyperlink_uri {
             queue_hyperlink_start(output, uri)?;
         }
+
         queue_cmd(output, Print(self.text_run.as_str()))?;
+
         if style.hyperlink_uri.is_some() {
             queue_hyperlink_end(output)?;
         }
+
         self.text_run.clear();
+
         Ok(())
     }
 
@@ -270,6 +301,7 @@ impl TerminalUpdateEncoder {
     fn finish_update(&mut self) {
         self.active_style = RenderStyle::default();
         self.text_run.clear();
+
         // Reuse normal text runs without retaining a one-off oversized row for the rest of the client session.
         if self.text_run.capacity() > MAX_RETAINED_TEXT_RUN_BYTES {
             self.text_run = String::new();
@@ -285,6 +317,7 @@ impl TerminalUpdateEncoder {
         let Some(selection) = selection else {
             return style;
         };
+
         SelectionVisual::for_cell(Some(selection.range), row, col).apply(style, selection.background)
     }
 }
@@ -351,15 +384,18 @@ pub const fn crossterm_color(color: RenderColor) -> Color {
 
 fn apply_span_to_rows(rows: &mut [Arc<[RenderCell]>], span: &RenderRowSpan) -> rootcause::Result<()> {
     validate_span_against_rows(rows, span)?;
+
     let Some(row) = rows.get_mut(usize::from(span.row())) else {
         return Err(report!("muxr render row outside frame").attach(format!("row={}", span.row())));
     };
+
     let row = Arc::make_mut(row);
     let col = usize::from(span.col());
 
     for (target, cell) in row.iter_mut().skip(col).zip(span.cells().iter()) {
         *target = cell.clone();
     }
+
     Ok(())
 }
 
@@ -367,10 +403,13 @@ fn validate_span_against_rows(rows: &[Arc<[RenderCell]>], span: &RenderRowSpan) 
     let Some(row) = rows.get(usize::from(span.row())) else {
         return Err(report!("muxr render row outside frame").attach(format!("row={}", span.row())));
     };
+
     let col = usize::from(span.col());
+
     let end = col
         .checked_add(span.cells().len())
         .ok_or_else(|| report!("muxr render span column overflowed"))?;
+
     if end > row.len() {
         return Err(report!("muxr render span outside frame")
             .attach(format!("row={}", span.row()))
@@ -402,6 +441,7 @@ impl SelectionVisual {
             Self::Selected => {
                 style.attrs = style.attrs.set_inverse(false);
                 style.bg = selection_bg;
+
                 style
             }
             Self::Unselected => style,
@@ -418,6 +458,7 @@ struct RenderRunStyle<'a> {
 fn queue_hyperlink_start(stdout: &mut impl Write, uri: &str) -> rootcause::Result<()> {
     queue_bytes(stdout, OSC8_OPEN_PREFIX)?;
     queue_bytes(stdout, uri.as_bytes())?;
+
     queue_bytes(stdout, OSC8_TERMINATOR)
 }
 
@@ -435,25 +476,32 @@ fn apply_style_transition(
     }
 
     let attrs_changed = active_style.attrs != next_style.attrs;
+
     if attrs_changed {
         reset_style(stdout)?;
         *active_style = RenderStyle::default();
     }
+
     if active_style.fg != next_style.fg {
         queue_cmd(stdout, SetForegroundColor(crossterm_color(next_style.fg)))?;
     }
+
     if active_style.bg != next_style.bg {
         queue_cmd(stdout, SetBackgroundColor(crossterm_color(next_style.bg)))?;
     }
+
     if attrs_changed {
         apply_enabled_attrs(stdout, next_style.attrs)?;
     }
+
     *active_style = next_style;
+
     Ok(())
 }
 
 fn reset_style(stdout: &mut impl Write) -> rootcause::Result<()> {
     queue_cmd(stdout, ResetColor)?;
+
     queue_cmd(stdout, SetAttribute(Attribute::Reset))
 }
 
@@ -461,18 +509,23 @@ fn apply_enabled_attrs(stdout: &mut impl Write, attrs: RenderTextStyle) -> rootc
     if attrs.bold() {
         queue_cmd(stdout, SetAttribute(Attribute::Bold))?;
     }
+
     if attrs.dim() {
         queue_cmd(stdout, SetAttribute(Attribute::Dim))?;
     }
+
     if attrs.italic() {
         queue_cmd(stdout, SetAttribute(Attribute::Italic))?;
     }
+
     if attrs.underline() {
         queue_cmd(stdout, SetAttribute(Attribute::Underlined))?;
     }
+
     if attrs.inverse() {
         queue_cmd(stdout, SetAttribute(Attribute::Reverse))?;
     }
+
     Ok(())
 }
 
@@ -484,15 +537,19 @@ fn render_cursor(
 ) -> rootcause::Result<()> {
     if cursor.visibility == muxr_core::RenderCursorVisibility::Visible {
         queue_cursor_shape(stdout, cursor.shape)?;
+
         let row = cursor
             .row
             .checked_add(row_offset)
             .ok_or_else(|| report!("muxr render cursor row offset overflowed"))?;
+
         let col = cursor
             .col
             .checked_add(col_offset)
             .ok_or_else(|| report!("muxr render cursor column offset overflowed"))?;
+
         queue_cmd(stdout, MoveTo(col, row))?;
+
         queue_cmd(stdout, Show)
     } else {
         queue_cmd(stdout, Hide)
@@ -530,6 +587,7 @@ fn queue_bytes(stdout: &mut impl Write, bytes: &[u8]) -> rootcause::Result<()> {
     stdout
         .write_all(bytes)
         .context("failed to write muxr render escape sequence")?;
+
     Ok(())
 }
 
@@ -560,6 +618,7 @@ mod tests {
         assert_that!(changes.scope, eq(RenderFrameScope::Full));
         assert_that!(changes.rows.len(), eq(2));
         assert_that!(frame_buffer.seq, eq(Some(1)));
+
         Ok(())
     }
 
@@ -583,6 +642,7 @@ mod tests {
         )?))?;
 
         assert_that!(outcome, eq(ApplyOutcome::NeedsResync));
+
         Ok(())
     }
 
@@ -597,6 +657,7 @@ mod tests {
         assert_that!(changes.scope, eq(RenderFrameScope::Partial));
         assert_that!(changes.rows.len(), eq(1));
         assert_that!(frame_buffer.seq, eq(Some(2)));
+
         Ok(())
     }
 
@@ -611,12 +672,14 @@ mod tests {
 
         assert_that!(Arc::ptr_eq(&frame_buffer.rows[0], &successor.rows[0]), eq(true));
         assert_that!(Arc::ptr_eq(&frame_buffer.rows[1], &successor.rows[1]), eq(false));
+
         Ok(())
     }
 
     #[test]
     fn test_frame_buffer_full_redraw_after_diff_contains_complete_successor_frame() -> rootcause::Result<()> {
         let mut frame_buffer = applied_frame_buffer()?;
+
         let ApplyOutcome::Applied(_) = frame_buffer.apply(RenderUpdate::Diff(render_diff()?))? else {
             return Err(report!("expected applied diff"));
         };
@@ -628,6 +691,7 @@ mod tests {
         assert_that!(changes.scope, eq(RenderFrameScope::Full));
         assert_that!(changes.rows.len(), eq(2));
         assert_that!(changes.rows[1].cells()[1].text(), eq("x"));
+
         Ok(())
     }
 
@@ -643,15 +707,18 @@ mod tests {
         assert_that!(changes.scope, eq(RenderFrameScope::Partial));
         assert_that!(changes.rows.len(), eq(1));
         assert_that!(changes.rows[0].row(), eq(1));
+
         Ok(())
     }
 
     #[test]
     fn test_terminal_update_encoder_when_changes_arrive_writes_commands_without_flushing() -> rootcause::Result<()> {
         let mut frame_buffer = FrameBuffer::default();
+
         let ApplyOutcome::Applied(changes) = frame_buffer.apply(RenderUpdate::Baseline(render_baseline()?))? else {
             return Err(report!("expected applied baseline"));
         };
+
         let mut output = CountingWriter::default();
 
         encode_terminal_render(&mut output, terminal_render(&frame_buffer, &changes))?;
@@ -660,15 +727,18 @@ mod tests {
         assert_that!(rendered, contains_substring("a"));
         assert_that!(rendered, contains_substring("d"));
         assert_that!(output.flushes, eq(0));
+
         Ok(())
     }
 
     #[test]
     fn test_terminal_update_encoder_when_text_run_capacity_is_outlier_discards_it() -> rootcause::Result<()> {
         let mut frame_buffer = FrameBuffer::default();
+
         let ApplyOutcome::Applied(changes) = frame_buffer.apply(RenderUpdate::Baseline(render_baseline()?))? else {
             return Err(report!("expected applied baseline"));
         };
+
         let mut encoder = TerminalUpdateEncoder::default();
         encoder.text_run.reserve(MAX_RETAINED_TEXT_RUN_BYTES + 1);
         let mut output = Vec::new();
@@ -676,15 +746,18 @@ mod tests {
         encoder.encode(&mut output, terminal_render(&frame_buffer, &changes))?;
 
         assert_that!(encoder.text_run.capacity(), le(MAX_RETAINED_TEXT_RUN_BYTES));
+
         Ok(())
     }
 
     #[test]
     fn test_terminal_update_encoder_when_previous_attempt_failed_does_not_reuse_stale_text() -> rootcause::Result<()> {
         let mut frame_buffer = FrameBuffer::default();
+
         let ApplyOutcome::Applied(changes) = frame_buffer.apply(RenderUpdate::Baseline(render_baseline()?))? else {
             return Err(report!("expected applied baseline"));
         };
+
         let mut encoder = TerminalUpdateEncoder::default();
         let mut failed_output = FailOnTextWriter::default();
 
@@ -704,41 +777,51 @@ mod tests {
         TerminalUpdateEncoder::default().encode(&mut fresh_output, terminal_render(&frame_buffer, &changes))?;
 
         assert_that!(retry_output, eq(fresh_output));
+
         Ok(())
     }
 
     #[test]
     fn test_terminal_update_encoder_when_diff_arrives_hides_cursor_before_dirty_row_moves() -> rootcause::Result<()> {
         let mut frame_buffer = applied_frame_buffer()?;
+
         let ApplyOutcome::Applied(changes) = frame_buffer.apply(RenderUpdate::Diff(render_diff()?))? else {
             return Err(report!("expected applied diff"));
         };
+
         let mut output = Vec::new();
 
         encode_terminal_render(&mut output, terminal_render(&frame_buffer, &changes))?;
 
         let rendered = String::from_utf8(output).context("muxr render test output was not utf8")?;
+
         let hide_index = rendered
             .find("\x1b[?25l")
             .ok_or_else(|| report!("expected cursor hide"))?;
+
         let dirty_row_move_index = rendered
             .find("\x1b[2;2H")
             .ok_or_else(|| report!("expected dirty row cursor move"))?;
+
         let final_cursor_move_index = rendered
             .rfind("\x1b[2;2H")
             .ok_or_else(|| report!("expected final cursor move"))?;
+
         assert_that!(hide_index, lt(dirty_row_move_index));
         assert_that!(dirty_row_move_index, lt(final_cursor_move_index));
         assert_that!(rendered, ends_with("\x1b[?25h"));
+
         Ok(())
     }
 
     #[test]
     fn test_terminal_update_encoder_when_origin_is_offset_moves_rows_columns_and_cursor() -> rootcause::Result<()> {
         let mut frame_buffer = FrameBuffer::default();
+
         let ApplyOutcome::Applied(changes) = frame_buffer.apply(RenderUpdate::Baseline(render_baseline()?))? else {
             return Err(report!("expected applied baseline"));
         };
+
         let mut output = Vec::new();
 
         encode_terminal_render(
@@ -755,6 +838,7 @@ mod tests {
         assert_that!(rendered, contains_substring("\x1b[2;3H"));
         assert_that!(rendered, contains_substring("\x1b[3;3H"));
         assert_that!(occurrence_count(&rendered, "\x1b[2;3H"), eq(2));
+
         Ok(())
     }
 
@@ -783,10 +867,13 @@ mod tests {
                 ],
             )?],
         )?;
+
         let mut frame_buffer = FrameBuffer::default();
+
         let ApplyOutcome::Applied(changes) = frame_buffer.apply(RenderUpdate::Baseline(baseline))? else {
             return Err(report!("expected applied baseline"));
         };
+
         let mut output = Vec::new();
 
         encode_terminal_render(&mut output, terminal_render(&frame_buffer, &changes))?;
@@ -795,24 +882,28 @@ mod tests {
         assert_that!(rendered, contains_substring("👩‍🌾"));
         assert_that!(rendered, contains_substring("X|"));
         assert_that!(rendered, not(contains_substring("\x1b[1;3H")));
+
         Ok(())
     }
 
     #[test]
     fn test_terminal_update_encoder_when_cursor_shape_is_bar_emits_shape() -> rootcause::Result<()> {
         let mut frame_buffer = FrameBuffer::default();
+
         let ApplyOutcome::Applied(changes) = frame_buffer.apply(RenderUpdate::Baseline(
             render_baseline_with_cursor_shape(RenderCursorShape::SteadyBar)?,
         ))?
         else {
             return Err(report!("expected applied baseline"));
         };
+
         let mut output = Vec::new();
 
         encode_terminal_render(&mut output, terminal_render(&frame_buffer, &changes))?;
 
         let rendered = String::from_utf8(output).context("muxr render test output was not utf8")?;
         assert_that!(rendered, contains_substring("\x1b[6 q"));
+
         Ok(())
     }
 
@@ -821,11 +912,13 @@ mod tests {
     {
         let style = render_style(RenderColor::Indexed(1), RenderColor::Default, RenderTextStyle::empty());
         let mut frame_buffer = FrameBuffer::default();
+
         let ApplyOutcome::Applied(changes) =
             frame_buffer.apply(RenderUpdate::Baseline(styled_render_baseline(style)?))?
         else {
             return Err(report!("expected applied baseline"));
         };
+
         let mut output = Vec::new();
 
         encode_terminal_render(&mut output, terminal_render(&frame_buffer, &changes))?;
@@ -834,6 +927,7 @@ mod tests {
         let foreground_escape = expected_escape(ExpectedEscape::Foreground(RenderColor::Indexed(1)))?;
         assert_that!(occurrence_count(&rendered, &foreground_escape), eq(1));
         assert_that!(rendered, contains_substring("abc"));
+
         Ok(())
     }
 
@@ -841,11 +935,13 @@ mod tests {
     fn test_terminal_update_encoder_when_linked_cells_arrive_emits_osc8_around_run() -> rootcause::Result<()> {
         let uri = "https://example.com";
         let mut frame_buffer = FrameBuffer::default();
+
         let ApplyOutcome::Applied(changes) =
             frame_buffer.apply(RenderUpdate::Baseline(linked_render_baseline(uri)?))?
         else {
             return Err(report!("expected applied baseline"));
         };
+
         let mut output = Vec::new();
 
         encode_terminal_render(&mut output, terminal_render(&frame_buffer, &changes))?;
@@ -857,10 +953,13 @@ mod tests {
         assert_that!(occurrence_count(&rendered, &open), eq(1));
         assert_that!(occurrence_count(&rendered, &close), eq(1));
         let close_index = rendered.find(&close).ok_or_else(|| report!("expected OSC 8 close"))?;
+
         let reset_index = rendered
             .rfind("\x1b[0m")
             .ok_or_else(|| report!("expected terminal style reset"))?;
+
         assert_that!(close_index, lt(reset_index));
+
         Ok(())
     }
 
@@ -868,9 +967,11 @@ mod tests {
     fn test_terminal_update_encoder_when_linked_diff_starts_mid_row_emits_osc8_start() -> rootcause::Result<()> {
         let uri = "https://example.com/diff";
         let mut frame_buffer = FrameBuffer::default();
+
         let ApplyOutcome::Applied(_) = frame_buffer.apply(RenderUpdate::Baseline(render_baseline()?))? else {
             return Err(report!("expected applied baseline"));
         };
+
         let diff = RenderDiff::new(
             1,
             2,
@@ -883,18 +984,22 @@ mod tests {
             },
             vec![RenderRowSpan::new(1, 1, vec![linked_render_cell("x", uri)?])?],
         )?;
+
         let ApplyOutcome::Applied(changes) = frame_buffer.apply(RenderUpdate::Diff(diff))? else {
             return Err(report!("expected applied diff"));
         };
+
         let mut output = Vec::new();
 
         encode_terminal_render(&mut output, terminal_render(&frame_buffer, &changes))?;
 
         let rendered = String::from_utf8(output).context("muxr render test output was not utf8")?;
+
         assert_that!(
             rendered,
             contains_substring(format!("{}x{}", osc8_open(uri), osc8_close()?))
         );
+
         Ok(())
     }
 
@@ -903,17 +1008,20 @@ mod tests {
         let uri = "https://example.com/selected";
         let (selection, _) = selection_range_and_style()?;
         let mut frame_buffer = FrameBuffer::default();
+
         let ApplyOutcome::Applied(changes) =
             frame_buffer.apply(RenderUpdate::Baseline(linked_render_baseline(uri)?))?
         else {
             return Err(report!("expected applied baseline"));
         };
+
         let mut output = Vec::new();
 
         let highlight = SelectionHighlight {
             background: MuxrConfig::new()?.selection.bg,
             range: &selection,
         };
+
         encode_terminal_render(
             &mut output,
             TerminalRender {
@@ -926,6 +1034,7 @@ mod tests {
 
         let rendered = String::from_utf8(output).context("muxr render test output was not utf8")?;
         assert_that!(rendered, contains_substring(osc8_open(uri)));
+
         Ok(())
     }
 
@@ -943,10 +1052,12 @@ mod tests {
             eq(SelectionVisual::Unselected)
         );
         assert_that!(SelectionVisual::for_cell(None, 0, 0), eq(SelectionVisual::Unselected));
+
         let highlight = SelectionHighlight {
             background: selection_bg,
             range: &selection,
         };
+
         let selected_style = TerminalUpdateEncoder::selected_style(unselected_style, Some(highlight), 0, 0);
 
         // Selection colors are tunable; this only gates the invariant that selected cells stay visibly distinct.
@@ -956,6 +1067,7 @@ mod tests {
             TerminalUpdateEncoder::selected_style(unselected_style, Some(highlight), 0, 2),
             eq(unselected_style)
         );
+
         Ok(())
     }
 
@@ -981,11 +1093,13 @@ mod tests {
         #[case] expected: ExpectedEscape,
     ) -> rootcause::Result<()> {
         let mut frame_buffer = FrameBuffer::default();
+
         let ApplyOutcome::Applied(changes) =
             frame_buffer.apply(RenderUpdate::Baseline(styled_render_baseline(style)?))?
         else {
             return Err(report!("expected applied baseline"));
         };
+
         let mut output = Vec::new();
 
         encode_terminal_render(&mut output, terminal_render(&frame_buffer, &changes))?;
@@ -993,6 +1107,7 @@ mod tests {
         let rendered = String::from_utf8(output).context("muxr render test output was not utf8")?;
         let expected_escape = expected_escape(expected)?;
         assert_that!(rendered, contains_substring(expected_escape));
+
         Ok(())
     }
 
@@ -1006,6 +1121,7 @@ mod tests {
         assert_that!(rendered, contains_substring("\x1b[?25l"));
         assert_that!(rendered.contains("\x1b[2J"), eq(false));
         assert_that!(output.flushes, eq(0));
+
         Ok(())
     }
 
@@ -1024,11 +1140,13 @@ mod tests {
     impl std::io::Write for CountingWriter {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
             self.bytes.extend_from_slice(buf);
+
             Ok(buf.len())
         }
 
         fn flush(&mut self) -> std::io::Result<()> {
             self.flushes = self.flushes.saturating_add(1);
+
             Ok(())
         }
     }
@@ -1042,11 +1160,13 @@ mod tests {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
             if buf.contains(&b'a') {
                 self.failed_on_text = true;
+
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::BrokenPipe,
                     "injected muxr text-run write failure",
                 ));
             }
+
             Ok(buf.len())
         }
 
@@ -1077,9 +1197,11 @@ mod tests {
 
     fn applied_frame_buffer() -> rootcause::Result<FrameBuffer> {
         let mut frame_buffer = FrameBuffer::default();
+
         let ApplyOutcome::Applied(_) = frame_buffer.apply(RenderUpdate::Baseline(render_baseline()?))? else {
             return Err(rootcause::report!("expected applied muxr render baseline"));
         };
+
         Ok(frame_buffer)
     }
 
@@ -1190,6 +1312,7 @@ mod tests {
     fn selection_range_and_style() -> rootcause::Result<(SelectionRange, RenderStyle)> {
         let mut frame_buffer = FrameBuffer::default();
         frame_buffer.apply(RenderUpdate::Baseline(render_baseline()?))?;
+
         let regions = PaneRegionsSnapshot::new(vec![PaneRegionSnapshot::new(
             PaneId::new(1)?,
             0,
@@ -1199,17 +1322,21 @@ mod tests {
             PaneMouseMode::None,
             0,
         )?])?;
+
         let mut selection = SelectionState::default();
+
         selection.apply(
             SelectionInput::Start(ClientMousePosition { row: 0, col: 0 }),
             &regions,
             &frame_buffer,
         )?;
+
         selection.apply(
             SelectionInput::Update(ClientMousePosition { row: 0, col: 1 }),
             &regions,
             &frame_buffer,
         )?;
+
         let range = selection
             .range()
             .cloned()
@@ -1224,6 +1351,7 @@ mod tests {
 
     fn expected_escape(expected: ExpectedEscape) -> rootcause::Result<String> {
         let mut output = Vec::new();
+
         match expected {
             ExpectedEscape::Attribute(attribute) => queue_cmd(&mut output, SetAttribute(attribute))?,
             ExpectedEscape::Background(color) => {

@@ -44,10 +44,13 @@ pub trait LspFilter {
         {
             return Ok(GetDiagMsgOutput::Skip);
         }
+
         let maybe_diag_source = lsp_diag.get_opt_t::<nvim_oxi::String>("source")?;
+
         if maybe_diag_source.is_none_or(|diag_source| !diag_source.contains(self.source())) {
             return Ok(GetDiagMsgOutput::Skip);
         }
+
         Ok(GetDiagMsgOutput::Msg(lsp_diag.get_t::<nvim_oxi::String>("message")?))
     }
 }
@@ -64,10 +67,12 @@ mod tests {
             source: "Test",
             path_substring: Some("src/"),
         };
+
         let diag = dict! {
             source: "Test",
             message: "some message",
         };
+
         assert_that!(
             filter.get_diag_msg_or_skip("tests/main.rs", &diag),
             ok(eq(GetDiagMsgOutput::Skip))
@@ -80,9 +85,11 @@ mod tests {
             source: "Test",
             path_substring: Some("src/"),
         };
+
         let diag = dict! {
             message: "some message",
         };
+
         assert_that!(
             filter.get_diag_msg_or_skip("src/main.rs", &diag),
             ok(eq(GetDiagMsgOutput::Skip))
@@ -95,10 +102,12 @@ mod tests {
             source: "Test",
             path_substring: Some("src/"),
         };
+
         let diag = dict! {
             source: "Other",
             message: "some message",
         };
+
         assert_that!(
             filter.get_diag_msg_or_skip("src/main.rs", &diag),
             ok(eq(GetDiagMsgOutput::Skip))
@@ -111,10 +120,12 @@ mod tests {
             source: "Test",
             path_substring: Some("src/"),
         };
+
         let diag = dict! {
             source: "Test",
             message: "some message",
         };
+
         assert_that!(
             filter.get_diag_msg_or_skip("src/main.rs", &diag),
             ok(eq(GetDiagMsgOutput::Msg("some message".to_string())))
@@ -127,10 +138,12 @@ mod tests {
             source: "Test",
             path_substring: None,
         };
+
         let diag = dict! {
             source: "Test",
             message: "another message",
         };
+
         assert_that!(
             filter.get_diag_msg_or_skip("any/path.rs", &diag),
             ok(eq(GetDiagMsgOutput::Msg("another message".to_string())))
@@ -143,10 +156,12 @@ mod tests {
             source: "Test",
             path_substring: None,
         };
+
         let diag = dict! {
             source: "TestLSP",
             message: "some message",
         };
+
         assert_that!(
             filter.get_diag_msg_or_skip("any/path.rs", &diag),
             ok(eq(GetDiagMsgOutput::Msg("some message".to_string())))

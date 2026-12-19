@@ -43,6 +43,7 @@ pub(super) fn has_conditional_attributes(attributes: &[Attribute]) -> bool {
 pub(super) fn contains_conditional_code(item: &Item) -> bool {
     let mut conditions = ConditionalAttributes { found: false };
     conditions.visit_item(item);
+
     conditions.found
 }
 

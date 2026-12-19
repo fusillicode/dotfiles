@@ -67,6 +67,7 @@ pub struct ServerConfig {
 /// - Server startup, socket IO, PTY setup, or pid file persistence fails.
 pub fn serve_session(session: &SessionName, external_layout: Option<PathBuf>) -> rootcause::Result<()> {
     let paths = SessionPaths::from_home(session)?;
+
     let config = ServerConfig {
         client_heartbeat_interval: CLIENT_HEARTBEAT_INTERVAL,
         client_heartbeat_timeout: CLIENT_HEARTBEAT_TIMEOUT,
@@ -83,10 +84,12 @@ pub fn serve_session(session: &SessionName, external_layout: Option<PathBuf>) ->
         .context("failed to build muxr tokio runtime")?
         .block_on(async {
             prepare_session_dirs(&config.paths)?;
+
             // The public muxr CLI/client is short-lived or foreground UI; the dedicated server owns this guard so
             // non-blocking log writes flush for the full session without carrying the appender worker in CLI memory.
             let _session_tracing =
                 crate::session::tracing::SessionTracing::install_global(&config.paths, &config.session)?;
+
             serve_session_traced(&config).await
         })
 }
@@ -108,6 +111,7 @@ pub fn active_pane_session_metadata(
     layout: &SessionLayout,
 ) -> rootcause::Result<SessionMetadata> {
     let active_pane_id = layout.active_pane_id()?;
+
     let cwd = layout
         .pane(active_pane_id)
         .map(|pane| pane.cwd.clone())
@@ -138,6 +142,7 @@ struct SessionHandshakeContext<'a> {
 #[tracing::instrument(name = "muxr_session", skip_all, fields(session = %config.session))]
 async fn serve_session_traced(config: &ServerConfig) -> rootcause::Result<()> {
     server::starting(&config.paths);
+
     serve_prepared_async(config).await.inspect_err(|error| {
         // Fatal server errors are logged once at the session boundary after lower layers add context. Handled,
         // swallowed, or downgraded errors must log at their handling site because they never reach this boundary.
@@ -166,10 +171,12 @@ async fn serve_prepared_async(config: &ServerConfig) -> rootcause::Result<()> {
     }
 
     let listener = ServerListener::bind(&config.paths.socket)?;
+
     // Own the socket file as soon as bind succeeds so later startup failures do not leave stale sockets.
     let _files_guard = ServerFilesGuard {
         paths: config.paths.clone(),
     };
+
     files::secure_socket_file(&config.paths.socket)?;
     fs::write(&config.paths.pid, process::id().to_string()).context("failed to write muxr server pid")?;
     let initial_size = TerminalSize::new(80, 24)?;
@@ -181,12 +188,14 @@ async fn serve_prepared_async(config: &ServerConfig) -> rootcause::Result<()> {
     let client_task_finished_notify = Arc::new(Notify::new());
     let (handshake_sender, mut handshake_receiver) = mpsc::channel(CLIENT_HANDSHAKE_CHANNEL_LIMIT);
     let (client_task_sender, mut client_task_receiver) = mpsc::channel(1);
+
     let handshake_context = SessionHandshakeContext {
         client_task_sender: &client_task_sender,
         client_task_finished_notify: &client_task_finished_notify,
         config,
         delete_sessions: &delete_sessions,
     };
+
     let mut accepted_connections = 0_usize;
     let mut accepting_connections = ConnectionAccepting::Accepting;
     let mut handles = Vec::new();
@@ -206,6 +215,7 @@ async fn serve_prepared_async(config: &ServerConfig) -> rootcause::Result<()> {
         }
 
         tasks::join_finished_client_tasks(&mut handles).await?;
+
         // A handshake task can finish between the first drain and task join; drain again before honoring the
         // accepted-connection limit so the queued handshake can spawn its attached client.
         drain_session_runtime_messages(
@@ -216,6 +226,7 @@ async fn serve_prepared_async(config: &ServerConfig) -> rootcause::Result<()> {
             &mut handles,
         )
         .await?;
+
         if accepting_connections == ConnectionAccepting::Draining && handles.is_empty() {
             break SessionRuntimeShutdownMessage::AcceptedConnectionLimitReached;
         }
@@ -259,15 +270,18 @@ async fn serve_prepared_async(config: &ServerConfig) -> rootcause::Result<()> {
     // Shutdown cancels only pre-attach handshakes; while the loop is live they still use bounded backpressure.
     handshake_receiver.close();
     tasks::join_client_tasks(handles).await?;
+
     while let Ok(message) = client_task_receiver.try_recv() {
         runtime.handle_client_task_message(message);
     }
+
     if matches!(shutdown_message, SessionRuntimeShutdownMessage::DeleteSessionRequested)
         || delete_sessions.request_state() == DeleteSessionRequest::Requested
     {
         drop(runtime);
         delete::remove_session_files(&config.paths)?;
     }
+
     Ok(())
 }
 
@@ -279,12 +293,15 @@ fn runtime_shutdown_message(
     if delete_sessions.request_state() == DeleteSessionRequest::Requested {
         return Ok(Some(SessionRuntimeShutdownMessage::DeleteSessionRequested));
     }
+
     if matches!(runtime.reap_exited_panes(config)?, ReapResult::Final) {
         return Ok(Some(SessionRuntimeShutdownMessage::FinalPaneExited));
     }
+
     if runtime.pane_runtime_set_status() == PaneRuntimeSetStatus::Empty {
         return Ok(Some(SessionRuntimeShutdownMessage::PaneRuntimeSetEmpty));
     }
+
     Ok(None)
 }
 
@@ -300,6 +317,7 @@ fn handle_accepted_connection(
     *accepted_connections = accepted_connections
         .checked_add(1)
         .ok_or_else(|| report!("muxr accepted connection count overflowed"))?;
+
     tasks::spawn_client_handshake_task(
         connection,
         handshake_sender,
@@ -312,6 +330,7 @@ fn handle_accepted_connection(
     {
         *accepting_connections = ConnectionAccepting::Draining;
     }
+
     Ok(())
 }
 
@@ -325,9 +344,11 @@ async fn drain_session_runtime_messages(
     while let Ok(message) = client_task_receiver.try_recv() {
         runtime.handle_client_task_message(message);
     }
+
     while let Ok(handshake) = handshake_receiver.try_recv() {
         handle_session_handshake(runtime, context, handshake, handles).await?;
     }
+
     Ok(())
 }
 
@@ -341,10 +362,12 @@ async fn handle_session_handshake(
         mut connection,
         message,
     } = handshake;
+
     match runtime.handle_handshake_message(context.config, message) {
         SessionHandshakeOutcome::AttachAccepted(attach_request) => {
             let client_session_task_runtime = runtime
                 .client_session_task_runtime(context.client_task_sender.clone(), Arc::clone(context.delete_sessions))?;
+
             tasks::spawn_client_session_task(
                 context.config,
                 client_session_task_runtime,
@@ -369,6 +392,7 @@ async fn handle_session_handshake(
                     .await?;
         }
     }
+
     Ok(())
 }
 
@@ -415,6 +439,7 @@ pub mod test_helpers {
 
     pub fn server_config(base: &Path, raw: &str) -> rootcause::Result<ServerConfig> {
         let (session, paths) = session_paths(base, raw)?;
+
         Ok(ServerConfig {
             client_heartbeat_interval: TEST_CLIENT_HEARTBEAT_INTERVAL,
             client_heartbeat_timeout: TEST_CLIENT_HEARTBEAT_TIMEOUT,
@@ -495,11 +520,13 @@ mod tests {
                 .build()
                 .context("failed to build muxr server test runtime")?
                 .block_on(crate::server::tests::serve_session_traced(&config))?;
+
             Ok(())
         })?;
 
         assert_that!(log, contains_substring("kind=\"server_starting\""));
         assert_that!(log, contains_substring("session=work"));
+
         Ok(())
     }
 
@@ -522,6 +549,7 @@ mod tests {
             assert_session_state_is_private(&paths)?;
 
             attach_and_detach(&session, &paths).await?;
+
             join_server(handle)
         })
     }
@@ -569,23 +597,29 @@ mod tests {
             wait_for_socket(&paths.socket)?;
             let mut connection = connect_client(&paths).await?;
             connection.send_request(&attach_request(&session)?).await?;
+
             let Some(ServerEvent::Attached(attached)) = connection.recv_event().await? else {
                 return Err(report!("expected server attached response"));
             };
 
             assert_that!(attached.layout.active_tab().to_string(), eq("tab-1"));
+
             let Some(tab) = attached.layout.tabs().first() else {
                 return Err(report!("expected one tab in layout snapshot"));
             };
+
             assert_that!(tab.id().to_string(), eq("tab-1"));
             assert_that!(tab.active_pane().to_string(), eq("pane-1"));
+
             let Some(pane) = tab.panes().first() else {
                 return Err(report!("expected one pane in layout snapshot"));
             };
+
             assert_that!(pane.id.to_string(), eq("pane-1"));
 
             connection.send_request(&ClientRequest::Detach).await?;
             read_connection_until_detached(&mut connection).await?;
+
             join_server(handle)
         })
     }
@@ -602,12 +636,14 @@ mod tests {
             let mut second_client = connect_client(&paths).await?;
 
             second_client.send_request(&attach_request(&session)?).await?;
+
             let Some(ServerEvent::Error(error)) = second_client.recv_event().await? else {
                 return Err(report!("expected second attach rejection"));
             };
 
             assert_that!(error, eq(ServerError::ClientAlreadyAttached));
             first_client.writer.send_request(&ClientRequest::Detach).await?;
+
             join_server(handle)
         })
     }
@@ -625,6 +661,7 @@ mod tests {
             attach_and_detach(&session, &paths).await?;
 
             drop(idle_client);
+
             join_server(handle)
         })
     }
@@ -634,6 +671,7 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle = spawn_test_server_with_shell(
                 &session,
                 &paths,
@@ -642,28 +680,35 @@ mod tests {
             );
 
             wait_for_socket(&paths.socket)?;
+
             let mut stream = tokio::net::UnixStream::connect(&paths.socket)
                 .await
                 .context("failed to connect raw muxr test socket")?;
+
             stream.write_all(&[0, 0, 0, 9]).await?;
             stream.write_all(b"MUXR-BINV").await?;
             drop(stream);
 
             let started_at = Instant::now();
+
             while !handle.is_finished() {
                 if started_at.elapsed() > Duration::from_millis(800) {
                     let _cleanup_result = join_server_with_timeout(handle);
+
                     return Err(report!(
                         "timed out waiting for muxr invalid-handshake task join before shell exit"
                     ));
                 }
+
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
+
             let result = join_server(handle);
 
             assert_that!(result, err(anything()));
             assert_that!(paths.socket.exists(), eq(false));
             assert_that!(paths.pid.exists(), eq(false));
+
             Ok(())
         })
     }
@@ -678,6 +723,7 @@ mod tests {
             wait_for_socket(&paths.socket)?;
             let mut stuck_client = connect_client(&paths).await?;
             stuck_client.send_request(&attach_request(&session)?).await?;
+
             tokio::time::sleep(
                 TEST_CLIENT_HEARTBEAT_INTERVAL
                     + TEST_CLIENT_HEARTBEAT_TIMEOUT
@@ -690,6 +736,7 @@ mod tests {
             detach_client(responsive_client).await?;
 
             drop(stuck_client);
+
             join_server(handle)
         })
     }
@@ -707,6 +754,7 @@ mod tests {
             assert_that!(probe.recv_event().await?, eq(Some(ServerEvent::Pong)));
 
             attach_and_detach(&session, &paths).await?;
+
             join_server(handle)
         })
     }
@@ -729,6 +777,7 @@ mod tests {
             assert_that!(paths.root.exists(), eq(false));
             assert_that!(paths.socket.exists(), eq(false));
             assert_that!(paths.pid.exists(), eq(false));
+
             Ok(())
         })
     }
@@ -738,6 +787,7 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle =
                 spawn_test_server_with_shell(&session, &paths, None, crate::server::tests::shell_cmd("/bin/cat"));
 
@@ -752,6 +802,7 @@ mod tests {
             assert_that!(paths.root.exists(), eq(false));
             assert_that!(paths.socket.exists(), eq(false));
             assert_that!(paths.pid.exists(), eq(false));
+
             Ok(())
         })
     }
@@ -768,6 +819,7 @@ mod tests {
         let metadata = crate::server::tests::active_pane_session_metadata(&config, &layout)?;
 
         assert_that!(metadata.cwd, eq(active_cwd));
+
         Ok(())
     }
 
@@ -789,7 +841,9 @@ mod tests {
         let pane = layout
             .pane(pane_id)
             .ok_or_else(|| report!("expected split pane to exist").attach(format!("pane_id={pane_id}")))?;
+
         assert_that!(pane.cwd, eq(active_cwd));
+
         Ok(())
     }
 
@@ -807,7 +861,9 @@ mod tests {
         let pane = layout
             .pane(pane_id)
             .ok_or_else(|| report!("expected tab pane to exist").attach(format!("pane_id={pane_id}")))?;
+
         assert_that!(pane.cwd, eq(active_cwd));
+
         Ok(())
     }
 
@@ -816,11 +872,13 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
 
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Key(ClientKey {
@@ -832,6 +890,7 @@ mod tests {
 
             read_until_render_contains(&mut client, b"x").await?;
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -841,6 +900,7 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle = spawn_test_server_with_shell(
                 &session,
                 &paths,
@@ -860,6 +920,7 @@ mod tests {
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
             read_until_render_contains(&mut client, b"ready").await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Key(ClientKey {
@@ -871,6 +932,7 @@ mod tests {
 
             read_until_render_contains_hex_bytes(&mut client, &["1b", "5b", "31", "33", "3b", "32", "75"]).await?;
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -881,10 +943,12 @@ mod tests {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
             let mut user_config = MuxrConfig::new()?;
+
             user_config.scrollback.editor = muxr_config::ScrollbackEditorConfig {
                 program: "/bin/sh",
                 args: &["-c", "cat \"$1\"; sleep 30", "muxr-test-scrollback-editor"],
             };
+
             let handle = spawn_test_server_with_user_config(
                 &session,
                 &paths,
@@ -895,11 +959,13 @@ mod tests {
 
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Input(b"before-editor\n".to_vec()))
                 .await
                 .context("failed to send pre-editor input")?;
+
             read_until_render_contains(&mut client, b"before-editor").await?;
 
             client
@@ -911,11 +977,14 @@ mod tests {
                 }))
                 .await
                 .context("failed to send open scrollback editor key")?;
+
             let editor_layout = read_until_layout(&mut client).await?;
+
             let editor_tab = editor_layout
                 .tabs()
                 .first()
                 .ok_or_else(|| report!("expected scrollback editor tab"))?;
+
             assert_that!(editor_tab.active_pane().to_string(), eq("pane-2"));
             read_until_render_contains(&mut client, b"before-editor").await?;
 
@@ -928,16 +997,20 @@ mod tests {
                 }))
                 .await
                 .context("failed to send close scrollback editor key")?;
+
             let restored_layout = read_until_layout(&mut client).await?;
+
             let restored_tab = restored_layout
                 .tabs()
                 .first()
                 .ok_or_else(|| report!("expected restored tab"))?;
+
             assert_that!(restored_tab.active_pane().to_string(), eq("pane-1"));
             assert_layout_metadata_panes(&paths, &[1], 1)?;
             assert_that!(paths.panes.join("2").exists(), eq(false));
 
             drop(client);
+
             join_server_with_timeout(handle)
         })
     }
@@ -948,10 +1021,12 @@ mod tests {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
             let mut user_config = MuxrConfig::new()?;
+
             user_config.scrollback.editor = muxr_config::ScrollbackEditorConfig {
                 program: "/bin/sh",
                 args: &["-c", "cat \"$1\"; sleep 30", "muxr-test-scrollback-editor"],
             };
+
             let handle = spawn_test_server_with_user_config(
                 &session,
                 &paths,
@@ -981,11 +1056,14 @@ mod tests {
                     raw_bytes: b"\x1bS".to_vec(),
                 }))
                 .await?;
+
             let editor_layout = read_until_layout(&mut client).await?;
+
             let editor_tab = editor_layout
                 .tabs()
                 .first()
                 .ok_or_else(|| report!("expected scrollback editor tab"))?;
+
             assert_that!(editor_tab.active_pane().to_string(), eq("pane-2"));
 
             client
@@ -996,15 +1074,19 @@ mod tests {
                     raw_bytes: b"\x1bW".to_vec(),
                 }))
                 .await?;
+
             let restored_layout = read_until_layout(&mut client).await?;
+
             let restored_tab = restored_layout
                 .tabs()
                 .first()
                 .ok_or_else(|| report!("expected restored tab"))?;
+
             assert_that!(restored_tab.active_pane().to_string(), eq("pane-1"));
             read_until_render_contains_hex_bytes(&mut client, &["1b", "5b", "4f", "1b", "5b", "49"]).await?;
 
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -1015,6 +1097,7 @@ mod tests {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
             let mut user_config = MuxrConfig::new()?;
+
             user_config.scrollback.editor = muxr_config::ScrollbackEditorConfig {
                 program: "/bin/sh",
                 args: &[
@@ -1023,6 +1106,7 @@ mod tests {
                     "muxr-test-scrollback-editor",
                 ],
             };
+
             let handle = spawn_test_server_with_user_config(
                 &session,
                 &paths,
@@ -1033,6 +1117,7 @@ mod tests {
 
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Key(ClientKey {
@@ -1041,17 +1126,21 @@ mod tests {
                     raw_bytes: b"\x1bV".to_vec(),
                 }))
                 .await?;
+
             let split_layout = read_until_layout(&mut client).await?;
+
             let split_tab = split_layout
                 .tabs()
                 .first()
                 .ok_or_else(|| report!("expected split tab before scrollback editor"))?;
+
             assert_that!(split_tab.active_pane().to_string(), eq("pane-2"));
 
             client
                 .writer
                 .send_request(&ClientRequest::Input(b"before-editor\n".to_vec()))
                 .await?;
+
             read_until_render_contains(&mut client, b"before-editor").await?;
 
             client
@@ -1062,13 +1151,17 @@ mod tests {
                     raw_bytes: b"\x1bS".to_vec(),
                 }))
                 .await?;
+
             let editor_layout = read_until_layout(&mut client).await?;
+
             let editor_tab = editor_layout
                 .tabs()
                 .first()
                 .ok_or_else(|| report!("expected scrollback editor tab"))?;
+
             assert_that!(editor_tab.active_pane().to_string(), eq("pane-3"));
             read_until_render_contains(&mut client, b"before-editor").await?;
+
             let editor_regions =
                 read_until_pane_regions_matching(&mut client, "editor layout includes sibling pane", |regions| {
                     if regions
@@ -1091,16 +1184,19 @@ mod tests {
                 .writer
                 .send_request(&ClientRequest::FocusPaneAt(pane_position(&editor_regions, "pane-1")?))
                 .await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Input(b"after-focus\n".to_vec()))
                 .await?;
+
             read_until_render_contains(&mut client, b"editor:after-focus").await?;
 
             drop(client);
             join_server_with_timeout(handle)?;
             assert_layout_metadata_panes(&paths, &[1, 2], 2)?;
             assert_that!(paths.panes.join("3").exists(), eq(false));
+
             Ok(())
         })
     }
@@ -1111,10 +1207,12 @@ mod tests {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
             let mut user_config = MuxrConfig::new()?;
+
             user_config.scrollback.editor = muxr_config::ScrollbackEditorConfig {
                 program: "/bin/sh",
                 args: &["-c", "cat \"$1\"; sleep 0.1; exit 7", "muxr-test-scrollback-editor"],
             };
+
             let handle = spawn_test_server_with_user_config(
                 &session,
                 &paths,
@@ -1125,10 +1223,12 @@ mod tests {
 
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Input(b"before-editor\n".to_vec()))
                 .await?;
+
             read_until_render_contains(&mut client, b"before-editor").await?;
 
             client
@@ -1139,18 +1239,23 @@ mod tests {
                     raw_bytes: b"\x1bS".to_vec(),
                 }))
                 .await?;
+
             let editor_layout = read_until_layout(&mut client).await?;
+
             let editor_tab = editor_layout
                 .tabs()
                 .first()
                 .ok_or_else(|| report!("expected scrollback editor tab"))?;
+
             assert_that!(editor_tab.active_pane().to_string(), eq("pane-2"));
 
             let restored_layout = read_until_layout(&mut client).await?;
+
             let restored_tab = restored_layout
                 .tabs()
                 .first()
                 .ok_or_else(|| report!("expected restored tab after editor exit"))?;
+
             assert_that!(restored_tab.active_pane().to_string(), eq("pane-1"));
             assert_that!(
                 restored_tab
@@ -1165,11 +1270,13 @@ mod tests {
                 .writer
                 .send_request(&ClientRequest::Input(b"after-editor\n".to_vec()))
                 .await?;
+
             read_until_render_contains(&mut client, b"after-editor").await?;
             assert_layout_metadata_panes(&paths, &[1], 1)?;
             assert_that!(paths.panes.join("2").exists(), eq(false));
 
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -1179,34 +1286,42 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
 
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Input(b"\x1b]2;~\x07\n".to_vec()))
                 .await?;
 
             let layout = read_until_sidebar_layout(&mut client).await?;
+
             let Some(tab) = layout.tabs().first() else {
                 return Err(report!("expected muxr test layout tab"));
             };
+
             let Some(pane) = tab.panes().first() else {
                 return Err(report!("expected muxr test layout pane"));
             };
+
             assert_that!(pane.cwd, eq("~"));
             assert_that!(pane.cmd_label, eq(None));
 
             let persisted = crate::state::persisted::load_metadata(&paths, &session)?
                 .ok_or_else(|| report!("expected muxr layout metadata"))?;
+
             let pane = persisted
                 .pane(PaneId::new(1)?)
                 .ok_or_else(|| report!("expected persisted muxr pane"))?;
+
             assert_that!(pane.cwd, eq("~"));
 
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -1216,11 +1331,13 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
 
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Key(ClientKey {
@@ -1236,9 +1353,11 @@ mod tests {
                 layout.tabs().iter().map(|tab| tab.id().to_string()).collect::<Vec<_>>(),
                 eq(vec!["tab-1", "tab-2"])
             );
+
             assert_layout_metadata_tabs(&paths, &[1, 2], 2)?;
 
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -1248,6 +1367,7 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle = spawn_test_server_with_shell(
                 &session,
                 &paths,
@@ -1264,6 +1384,7 @@ mod tests {
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
             read_until_render_contains(&mut client, b"ready").await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Key(ClientKey {
@@ -1272,6 +1393,7 @@ mod tests {
                     raw_bytes: b"\x1bE".to_vec(),
                 }))
                 .await?;
+
             let created_layout = read_until_layout(&mut client).await?;
             assert_that!(created_layout.active_tab().to_string(), eq("tab-2"));
 
@@ -1283,8 +1405,10 @@ mod tests {
                     raw_bytes: b"\x1bP".to_vec(),
                 }))
                 .await?;
+
             let focused_layout = read_until_layout(&mut client).await?;
             assert_that!(focused_layout.active_tab().to_string(), eq("tab-1"));
+
             read_until_render_contains_hex_bytes(
                 &mut client,
                 &["1b", "5b", "4f", "1b", "5b", "49"],
@@ -1292,6 +1416,7 @@ mod tests {
             .await?;
 
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -1307,6 +1432,7 @@ mod tests {
             crate::state::persisted::write_metadata(&config.paths, &layout)?;
             let paths = config.paths.clone();
             let session = config.session.clone();
+
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
 
@@ -1322,7 +1448,9 @@ mod tests {
                     .collect::<Vec<_>>(),
                 eq(vec!["tab-1", "tab-2"])
             );
+
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -1332,11 +1460,13 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
 
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Key(ClientKey {
@@ -1347,10 +1477,12 @@ mod tests {
                 .await?;
 
             let layout = read_until_layout(&mut client).await?;
+
             let tab = layout
                 .tabs()
                 .first()
                 .ok_or_else(|| report!("expected tab after split"))?;
+
             assert_that!(tab.active_pane().to_string(), eq("pane-2"));
             assert_that!(
                 tab.panes().iter().map(|pane| pane.id.to_string()).collect::<Vec<_>>(),
@@ -1361,10 +1493,12 @@ mod tests {
                 .writer
                 .send_request(&ClientRequest::Input(b"new-pane\n".to_vec()))
                 .await?;
+
             read_until_render_contains(&mut client, b"new-pane").await?;
             assert_layout_metadata_panes(&paths, &[1, 2], 2)?;
 
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -1374,11 +1508,13 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/sh"));
 
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Key(ClientKey {
@@ -1387,6 +1523,7 @@ mod tests {
                     raw_bytes: b"\x1bV".to_vec(),
                 }))
                 .await?;
+
             drop(read_until_layout(&mut client).await?);
 
             client
@@ -1395,10 +1532,12 @@ mod tests {
                 .await?;
 
             let layout = read_until_layout(&mut client).await?;
+
             let tab = layout
                 .tabs()
                 .first()
                 .ok_or_else(|| report!("expected tab after pane exit"))?;
+
             assert_that!(tab.active_pane().to_string(), eq("pane-1"));
             assert_that!(
                 tab.panes().iter().map(|pane| pane.id.to_string()).collect::<Vec<_>>(),
@@ -1409,10 +1548,12 @@ mod tests {
                 .writer
                 .send_request(&ClientRequest::Input(b"printf survivor\\n\n".to_vec()))
                 .await?;
+
             read_until_render_contains(&mut client, b"survivor").await?;
             assert_layout_metadata_panes(&paths, &[1], 1)?;
 
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -1439,17 +1580,20 @@ mod tests {
                     started_at: 1,
                 },
             )?;
+
             let active_pane = layout.create_tab(SessionMetadata {
                 cmd_label: "sh".to_owned(),
                 cwd: second_cwd.to_string_lossy().into_owned(),
                 started_at: 2,
             })?;
+
             assert_that!(active_pane, eq(PaneId::new(2)?));
             crate::state::persisted::write_metadata(&paths, &layout)?;
 
             let first_cwd = first_cwd.to_string_lossy().into_owned();
             let second_cwd = second_cwd.to_string_lossy().into_owned();
             let trigger_path = trigger_path.to_string_lossy().into_owned();
+
             let shell_script = "\
                 current_dir=$(pwd -P); \
                 if [ \"$current_dir\" = \"$1\" ]; then \
@@ -1459,6 +1603,7 @@ mod tests {
                     exec cat; \
                 fi; \
                 exit 99";
+
             let handle = spawn_test_server_with_shell(
                 &session,
                 &paths,
@@ -1487,10 +1632,12 @@ mod tests {
                 layout.tabs().iter().map(|tab| tab.id().to_string()).collect::<Vec<_>>(),
                 eq(vec!["tab-2"])
             );
+
             let tab = layout
                 .tabs()
                 .first()
                 .ok_or_else(|| report!("expected tab after inactive pane exit"))?;
+
             assert_that!(tab.active_pane().to_string(), eq("pane-2"));
             assert_that!(
                 tab.panes().iter().map(|pane| pane.id.to_string()).collect::<Vec<_>>(),
@@ -1501,11 +1648,13 @@ mod tests {
                 .writer
                 .send_request(&ClientRequest::Input(b"survivor\n".to_vec()))
                 .await?;
+
             read_until_render_contains(&mut client, b"survivor").await?;
             assert_layout_metadata_tabs(&paths, &[2], 2)?;
             assert_layout_metadata_panes(&paths, &[2], 2)?;
 
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -1532,17 +1681,20 @@ mod tests {
                     started_at: 1,
                 },
             )?;
+
             let active_pane = layout.create_tab(SessionMetadata {
                 cmd_label: "sh".to_owned(),
                 cwd: second_cwd.to_string_lossy().into_owned(),
                 started_at: 2,
             })?;
+
             assert_that!(active_pane, eq(PaneId::new(2)?));
             crate::state::persisted::write_metadata(&paths, &layout)?;
 
             let first_cwd = first_cwd.to_string_lossy().into_owned();
             let second_cwd = second_cwd.to_string_lossy().into_owned();
             let trigger_path = trigger_path.to_string_lossy().into_owned();
+
             let shell_script = "\
                 current_dir=$(pwd -P); \
                 if [ \"$current_dir\" = \"$1\" ]; then \
@@ -1552,6 +1704,7 @@ mod tests {
                     exec cat; \
                 fi; \
                 exit 99";
+
             let handle = spawn_test_server_with_shell(
                 &session,
                 &paths,
@@ -1572,13 +1725,16 @@ mod tests {
             wait_for_socket(&paths.socket)?;
             fs::write(&trigger_path, b"exit")?;
             let started_at = Instant::now();
+
             loop {
                 let layout: serde_json::Value =
                     serde_json::from_slice(&fs::read(&paths.layout).context("failed to read muxr test layout")?)
                         .context("failed to parse muxr test layout")?;
+
                 let Some(tabs) = layout["tabs"].as_array() else {
                     return Err(report!("muxr test layout tabs are missing"));
                 };
+
                 let actual_tabs = tabs
                     .iter()
                     .map(|tab| {
@@ -1587,7 +1743,9 @@ mod tests {
                             .ok_or_else(|| report!("muxr test layout tab id is missing"))
                     })
                     .collect::<rootcause::Result<Vec<_>>>()?;
+
                 let actual_panes = json_pane_tree_pane_ids(&layout["tabs"][0]["pane_tree"])?;
+
                 if layout["active_tab"].as_u64() == Some(2)
                     && layout["tabs"][0]["active_pane"].as_u64() == Some(2)
                     && actual_tabs == vec![2]
@@ -1595,15 +1753,18 @@ mod tests {
                 {
                     break;
                 }
+
                 if started_at.elapsed() > SERVER_READY_TIMEOUT {
                     return Err(report!("timed out waiting for muxr detached pane reap").attach(layout.to_string()));
                 }
+
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
 
             let client = open_attached_client(&session, &paths).await?;
             assert_that!(client.layout.active_tab().to_string(), eq("tab-2"));
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -1613,11 +1774,13 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
 
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Key(ClientKey {
@@ -1626,6 +1789,7 @@ mod tests {
                     raw_bytes: b"\x1bV".to_vec(),
                 }))
                 .await?;
+
             drop(read_until_layout(&mut client).await?);
 
             client
@@ -1636,6 +1800,7 @@ mod tests {
                     position: muxr_core::ClientMousePosition { row: 0, col: 0 },
                 }))
                 .await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Input(b"still-pane-2\n".to_vec()))
@@ -1644,6 +1809,7 @@ mod tests {
             read_until_render_contains(&mut client, b"still-pane-2").await?;
             assert_layout_metadata_panes(&paths, &[1, 2], 2)?;
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -1654,6 +1820,7 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle = spawn_test_server_with_shell(
                 &session,
                 &paths,
@@ -1670,6 +1837,7 @@ mod tests {
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
             read_until_render_contains(&mut client, b"line-79").await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Key(ClientKey {
@@ -1678,18 +1846,23 @@ mod tests {
                     raw_bytes: b"\x1bV".to_vec(),
                 }))
                 .await?;
+
             let layout = read_until_layout(&mut client).await?;
+
             let tab = layout
                 .tabs()
                 .first()
                 .ok_or_else(|| report!("expected tab after split"))?;
+
             assert_that!(tab.active_pane().to_string(), eq("pane-2"));
             read_until_render_contains(&mut client, b"line-79").await?;
+
             let ready_regions =
                 read_until_pane_regions_matching(&mut client, "both panes have scrollback", |regions| {
                     both_panes_have_scrollback(regions)
                 })
                 .await?;
+
             let pane_1_position = pane_position(&ready_regions, "pane-1")?;
             let pane_2_position = pane_position(&ready_regions, "pane-2")?;
 
@@ -1703,6 +1876,7 @@ mod tests {
                 "pane-1 bottomed before wheel",
             )
             .await?;
+
             scroll_pane_line_until_noop(
                 &mut client,
                 pane_2_position,
@@ -1710,15 +1884,19 @@ mod tests {
                 "pane-2 bottomed before wheel",
             )
             .await?;
+
             client.writer.send_request(&ClientRequest::RenderResync).await?;
             drop(read_until_layout(&mut client).await?);
+
             let bottom_regions =
                 read_next_pane_regions_matching(&mut client, "both panes rendered at bottom before wheel", |regions| {
                     pane_region(regions, "pane-1")?;
                     pane_region(regions, "pane-2")?;
+
                     Ok(PaneRegionsMatch::Matched)
                 })
                 .await?;
+
             let pane_1_before_wheel = pane_region(&bottom_regions, "pane-1")?.visible_top_row();
             let pane_2_before_wheel = pane_region(&bottom_regions, "pane-2")?.visible_top_row();
 
@@ -1747,6 +1925,7 @@ mod tests {
             assert_layout_metadata_panes(&paths, &[1, 2], 2)?;
 
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -1756,12 +1935,14 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
 
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
             let position = ClientMousePosition { row: 0, col: 0 };
+
             client
                 .writer
                 .send_request(&ClientRequest::ScrollPaneLineAt {
@@ -1778,7 +1959,9 @@ mod tests {
                     muxr_core::PaneScrollLineMove::Unchanged,
                 ))
             );
+
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -1788,6 +1971,7 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle = spawn_test_server_with_shell(
                 &session,
                 &paths,
@@ -1807,6 +1991,7 @@ mod tests {
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
             read_until_render_contains(&mut client, b"ready").await?;
+
             let regions = read_until_pane_regions_matching(&mut client, "app mouse mode enabled", |regions| {
                 if pane_region(regions, "pane-1")?.mouse_mode() == muxr_core::PaneMouseMode::ButtonMotion {
                     Ok(PaneRegionsMatch::Matched)
@@ -1830,7 +2015,9 @@ mod tests {
                 &["1b", "5b", "3c", "36", "34", "3b", "31", "3b", "31", "4d"],
             )
             .await?;
+
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -1841,6 +2028,7 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle = spawn_test_server_with_shell(
                 &session,
                 &paths,
@@ -1872,7 +2060,9 @@ mod tests {
 
             read_until_render_contains_hex_bytes(&mut client, &["1b", "5b", "41", "1b", "5b", "41", "1b", "5b", "41"])
                 .await?;
+
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -1882,11 +2072,13 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
 
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Key(ClientKey {
@@ -1895,6 +2087,7 @@ mod tests {
                     raw_bytes: b"\x1bV".to_vec(),
                 }))
                 .await?;
+
             drop(read_until_layout(&mut client).await?);
 
             client
@@ -1907,10 +2100,12 @@ mod tests {
                 .await?;
 
             let layout = read_until_layout(&mut client).await?;
+
             let tab = layout
                 .tabs()
                 .first()
                 .ok_or_else(|| report!("expected tab after close"))?;
+
             assert_that!(tab.active_pane().to_string(), eq("pane-1"));
             assert_that!(
                 tab.panes().iter().map(|pane| pane.id.to_string()).collect::<Vec<_>>(),
@@ -1921,10 +2116,12 @@ mod tests {
                 .writer
                 .send_request(&ClientRequest::Input(b"remaining\n".to_vec()))
                 .await?;
+
             read_until_render_contains(&mut client, b"remaining").await?;
             assert_layout_metadata_panes(&paths, &[1], 1)?;
 
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -1933,12 +2130,14 @@ mod tests {
     fn test_serve_when_final_pane_is_closed_persists_and_exits() -> rootcause::Result<()> {
         let tempdir = tempfile::tempdir()?;
         let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
         let handle =
             spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
 
         runtime()?.block_on(async {
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Key(ClientKey {
@@ -1947,8 +2146,10 @@ mod tests {
                     raw_bytes: b"\x1bW".to_vec(),
                 }))
                 .await?;
+
             read_client_until_detached(&mut client).await?;
             drop(client);
+
             Ok::<(), rootcause::Report>(())
         })?;
 
@@ -1956,6 +2157,7 @@ mod tests {
         assert_that!(paths.socket.exists(), eq(false));
         assert_that!(paths.pid.exists(), eq(false));
         assert_final_closed_layout_metadata(&paths)?;
+
         Ok(())
     }
 
@@ -1964,12 +2166,15 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
+
             let size = TerminalSize::new(80, 24)?;
 
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Key(ClientKey {
@@ -1978,14 +2183,19 @@ mod tests {
                     raw_bytes: b"\x1bV".to_vec(),
                 }))
                 .await?;
+
             drop(read_until_layout(&mut client).await?);
+
             let before_resize = crate::state::persisted::load_metadata(&paths, &session)?
                 .ok_or_else(|| report!("expected muxr layout metadata to load before resize"))?;
+
             let before_regions = layout_active_tab_pane_regions(&before_resize, &size)?;
+
             assert_that!(
                 before_regions.iter().map(|(id, ..)| id.as_str()).collect::<Vec<_>>(),
                 eq(vec!["pane-1", "pane-2"])
             );
+
             client
                 .writer
                 .send_request(&ClientRequest::Key(ClientKey {
@@ -1994,7 +2204,9 @@ mod tests {
                     raw_bytes: b"\x1bR".to_vec(),
                 }))
                 .await?;
+
             drop(read_until_layout(&mut client).await?);
+
             client
                 .writer
                 .send_request(&ClientRequest::Key(ClientKey {
@@ -2005,26 +2217,33 @@ mod tests {
                 .await?;
 
             let layout = read_until_layout(&mut client).await?;
+
             let tab = layout
                 .tabs()
                 .first()
                 .ok_or_else(|| report!("expected tab after resize"))?;
+
             assert_that!(tab.active_pane().to_string(), eq("pane-2"));
             assert_that!(
                 tab.panes().iter().map(|pane| pane.id.to_string()).collect::<Vec<_>>(),
                 eq(vec!["pane-1", "pane-2"])
             );
+
             let persisted = crate::state::persisted::load_metadata(&paths, &session)?
                 .ok_or_else(|| report!("expected muxr layout metadata to load"))?;
+
             let after_regions = layout_active_tab_pane_regions(&persisted, &size)?;
+
             assert_that!(
                 after_regions.iter().map(|(id, ..)| id.as_str()).collect::<Vec<_>>(),
                 eq(vec!["pane-1", "pane-2"])
             );
+
             let before_first = &before_regions[0];
             let before_second = &before_regions[1];
             let after_first = &after_regions[0];
             let after_second = &after_regions[1];
+
             assert_that!(
                 (after_first.1, after_first.2, after_first.4),
                 eq((before_first.1, before_first.2, before_first.4))
@@ -2033,6 +2252,7 @@ mod tests {
             assert_that!(after_first.3, lt(before_first.3));
             assert_that!(after_second.3, gt(before_second.3));
             assert_that!(after_second.1, eq(after_first.1 + after_first.3 + 1));
+
             client
                 .writer
                 .send_request(&ClientRequest::Key(ClientKey {
@@ -2041,6 +2261,7 @@ mod tests {
                     raw_bytes: b"\x1b".to_vec(),
                 }))
                 .await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Key(ClientKey {
@@ -2049,8 +2270,10 @@ mod tests {
                     raw_bytes: b"x\n".to_vec(),
                 }))
                 .await?;
+
             read_until_render_contains(&mut client, b"x").await?;
             detach_client(client).await?;
+
             join_server(handle)
         })
     }
@@ -2060,6 +2283,7 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle = spawn_test_server_with_shell(
                 &session,
                 &paths,
@@ -2090,6 +2314,7 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle = spawn_test_server_with_shell(
                 &session,
                 &paths,
@@ -2100,10 +2325,13 @@ mod tests {
             wait_for_socket(&paths.socket)?;
             let mut connection = connect_client(&paths).await?;
             connection.send_request(&attach_request(&session)?).await?;
+
             let Some(ServerEvent::Attached(_)) = connection.recv_event().await? else {
                 return Err(report!("expected server attached response"));
             };
+
             let (mut reader, mut writer) = connection.split();
+
             let flood_handle = tokio::spawn(async move {
                 loop {
                     if writer.send_request(&ClientRequest::Input(Vec::new())).await.is_err() {
@@ -2119,6 +2347,7 @@ mod tests {
             let join_result = join_server_with_timeout(handle);
 
             read_result?;
+
             join_result
         })
     }
@@ -2128,6 +2357,7 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let handle = spawn_test_server_with_shell(
                 &session,
                 &paths,
@@ -2146,9 +2376,11 @@ mod tests {
             wait_for_socket(&paths.socket)?;
             let mut connection = connect_client(&paths).await?;
             connection.send_request(&attach_request(&session)?).await?;
+
             let Some(ServerEvent::Attached(_)) = connection.recv_event().await? else {
                 return Err(report!("expected server attached response"));
             };
+
             read_connection_until_render_contains(&mut connection, b"x").await?;
             connection.send_request(&ClientRequest::Detach).await?;
             read_connection_until_detached(&mut connection).await?;
@@ -2161,6 +2393,7 @@ mod tests {
     fn test_serve_when_shell_exits_removes_socket_and_pid() -> rootcause::Result<()> {
         let tempdir = tempfile::tempdir()?;
         let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
         let handle = spawn_test_server_with_shell(
             &session,
             &paths,
@@ -2173,6 +2406,7 @@ mod tests {
         assert_that!(paths.socket.exists(), eq(false));
         assert_that!(paths.pid.exists(), eq(false));
         assert_final_layout_metadata(&paths, 0, "succeeded")?;
+
         Ok(())
     }
 
@@ -2180,6 +2414,7 @@ mod tests {
     fn test_serve_when_attached_shell_exits_removes_socket_and_pid() -> rootcause::Result<()> {
         let tempdir = tempfile::tempdir()?;
         let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
         let handle = spawn_test_server_with_shell(
             &session,
             &paths,
@@ -2191,6 +2426,7 @@ mod tests {
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
             let started_at = Instant::now();
+
             loop {
                 if started_at.elapsed() > SERVER_READY_TIMEOUT {
                     return Err(report!("timed out waiting for muxr attached shell exit"));
@@ -2202,6 +2438,7 @@ mod tests {
                     Ok(Err(error)) => return Err(error),
                     Err(_) => continue,
                 };
+
                 match event {
                     ServerEvent::Ping => client.writer.send_request(&ClientRequest::Pong).await?,
                     ServerEvent::Error(error) => {
@@ -2218,6 +2455,7 @@ mod tests {
                     | ServerEvent::ScrollPaneLineResult { .. } => {}
                 }
             }
+
             Ok::<(), rootcause::Report>(())
         })?;
 
@@ -2225,6 +2463,7 @@ mod tests {
         assert_that!(paths.socket.exists(), eq(false));
         assert_that!(paths.pid.exists(), eq(false));
         assert_final_layout_metadata(&paths, 7, "failed")?;
+
         Ok(())
     }
 
@@ -2232,6 +2471,7 @@ mod tests {
     fn test_serve_when_shell_exits_with_error_persists_exit_status() -> rootcause::Result<()> {
         let tempdir = tempfile::tempdir()?;
         let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
         let handle = spawn_test_server_with_shell(
             &session,
             &paths,
@@ -2242,6 +2482,7 @@ mod tests {
         join_server_with_timeout(handle)?;
 
         assert_final_layout_metadata(&paths, 7, "failed")?;
+
         Ok(())
     }
 
@@ -2261,16 +2502,19 @@ mod tests {
             max_accepted_connections: None,
             shell_cmd: crate::server::tests::shell_cmd("/bin/muxr-missing-shell"),
         };
+
         let result = tokio::runtime::Runtime::new()
             .context("failed to build muxr tokio runtime")?
             .block_on(async {
                 prepare_session_dirs(&config.paths)?;
+
                 crate::server::tests::serve_prepared_async(&config).await
             });
 
         assert_that!(result, err(anything()));
         assert_that!(paths.socket.exists(), eq(false));
         assert_that!(paths.pid.exists(), eq(false));
+
         Ok(())
     }
 
@@ -2324,6 +2568,7 @@ mod tests {
         thread::spawn({
             let session = session.clone();
             let paths = paths.clone();
+
             move || {
                 let config = ServerConfig {
                     client_heartbeat_interval: TEST_CLIENT_HEARTBEAT_INTERVAL,
@@ -2336,10 +2581,12 @@ mod tests {
                     max_accepted_connections,
                     shell_cmd,
                 };
+
                 tokio::runtime::Runtime::new()
                     .context("failed to build muxr tokio runtime")?
                     .block_on(async {
                         prepare_session_dirs(&config.paths)?;
+
                         crate::server::tests::serve_prepared_async(&config).await
                     })
             }
@@ -2350,6 +2597,7 @@ mod tests {
         let client = open_attached_client(session, paths).await?;
 
         detach_client(client).await?;
+
         Ok(())
     }
 
@@ -2361,9 +2609,11 @@ mod tests {
 
         connection.send_request(&attach_request(session)?).await?;
         let event = connection.recv_event().await?;
+
         let Some(ServerEvent::Attached(attached)) = event else {
             return Err(report!("expected server attached response").attach(format!("{event:?}")));
         };
+
         let layout = attached.layout;
         let pane_regions = attached.pane_regions;
         let (reader, writer) = connection.split();
@@ -2395,6 +2645,7 @@ mod tests {
 
     async fn detach_client(mut client: AttachedTestClient) -> rootcause::Result<()> {
         client.writer.send_request(&ClientRequest::Detach).await?;
+
         read_client_until_detached(&mut client).await
     }
 
@@ -2415,11 +2666,13 @@ mod tests {
                 None => return Err(report!("expected detached event")),
             }
         }
+
         Ok(())
     }
 
     fn join_server_with_timeout(handle: thread::JoinHandle<rootcause::Result<()>>) -> rootcause::Result<()> {
         let started_at = Instant::now();
+
         while !handle.is_finished() {
             if started_at.elapsed() > SERVER_READY_TIMEOUT {
                 return Err(report!("timed out waiting for muxr test server exit"));
@@ -2467,19 +2720,23 @@ mod tests {
     fn make_public_session_dirs(paths: &SessionPaths) -> rootcause::Result<()> {
         let state_root = state_root(paths)?;
         fs::create_dir_all(state_root).context("failed to create public muxr test dir")?;
+
         fs::set_permissions(state_root, fs::Permissions::from_mode(0o755))
             .context("failed to set public muxr test dir permissions")?;
+
         Ok(())
     }
 
     fn assert_session_state_is_private(paths: &SessionPaths) -> rootcause::Result<()> {
         assert_mode(state_root(paths)?, crate::session::files::PRIVATE_DIR_MODE)?;
         assert_mode(&paths.socket, PRIVATE_SOCKET_MODE)?;
+
         Ok(())
     }
 
     fn state_root(paths: &SessionPaths) -> rootcause::Result<&Path> {
         let socket_root = parent_path(&paths.socket, "socket root")?;
+
         parent_path(socket_root, "state root")
     }
 
@@ -2496,6 +2753,7 @@ mod tests {
             & 0o777;
 
         assert_that!(mode, eq(expected_mode));
+
         Ok(())
     }
 
@@ -2505,6 +2763,7 @@ mod tests {
 
     fn wait_for_path(path: &Path) -> rootcause::Result<()> {
         let started_at = Instant::now();
+
         loop {
             if path.exists() {
                 return Ok(());
@@ -2546,6 +2805,7 @@ mod tests {
             match event {
                 ServerEvent::Layout(layout) => {
                     client.layout = layout.clone();
+
                     return Ok(layout);
                 }
                 ServerEvent::Error(error) => {
@@ -2572,6 +2832,7 @@ mod tests {
         if condition(&client.pane_regions)? == PaneRegionsMatch::Matched {
             return Ok(client.pane_regions.clone());
         }
+
         read_next_pane_regions_matching(client, description, condition).await
     }
 
@@ -2591,6 +2852,7 @@ mod tests {
                     .map(|region| format!("{}={}", region.id(), region.visible_top_row()))
                     .collect::<Vec<_>>()
                     .join(", ");
+
                 return Err(report!("timed out waiting for muxr pane regions update")
                     .attach(description.to_owned())
                     .attach(format!("latest={latest}")));
@@ -2605,6 +2867,7 @@ mod tests {
             match event {
                 ServerEvent::PaneRegions(regions) => {
                     client.pane_regions = regions.clone();
+
                     if condition(&regions)? == PaneRegionsMatch::Matched {
                         return Ok(regions);
                     }
@@ -2632,12 +2895,14 @@ mod tests {
         description: &str,
     ) -> rootcause::Result<()> {
         let started_at = Instant::now();
+
         loop {
             if started_at.elapsed() > SERVER_READY_TIMEOUT {
                 return Err(report!("timed out preparing muxr scroll state").attach(description.to_owned()));
             }
 
             let scrolled = scroll_pane_line(client, position, direction).await?;
+
             if scrolled == PaneScrollLineStep::Noop {
                 return Ok(());
             }
@@ -2653,8 +2918,10 @@ mod tests {
             .writer
             .send_request(&ClientRequest::ScrollPaneLineAt { position, direction })
             .await?;
+
         let (actual_position, actual_direction, movement) = read_until_scroll_pane_line_result(client).await?;
         assert_that!((actual_position, actual_direction), eq((position, direction)));
+
         if matches!(movement, muxr_core::PaneScrollLineMove::Moved) {
             Ok(PaneScrollLineStep::Moved)
         } else {
@@ -2745,6 +3012,7 @@ mod tests {
             match event {
                 ServerEvent::SidebarLayout(layout) => {
                     client.layout = layout.clone();
+
                     return Ok(layout);
                 }
                 ServerEvent::Error(error) => {
@@ -2784,6 +3052,7 @@ mod tests {
                 ServerEvent::PaneRegions(regions) => client.pane_regions = regions,
                 ServerEvent::Render(update) => {
                     rendered.push_str(&render_update_text(&update));
+
                     if rendered.contains(needle.as_ref()) {
                         return Ok(());
                     }
@@ -2826,6 +3095,7 @@ mod tests {
                 ServerEvent::Render(update) => {
                     rendered.push_str(&render_update_text(&update));
                     let tokens = rendered.split_whitespace().collect::<Vec<_>>();
+
                     if tokens.windows(expected.len()).any(|window| window == expected) {
                         return Ok(());
                     }
@@ -2863,6 +3133,7 @@ mod tests {
             match event {
                 ServerEvent::Render(update) => {
                     rendered.push_str(&render_update_text(&update));
+
                     if rendered.contains(needle.as_ref()) {
                         return Ok(());
                     }
@@ -2899,6 +3170,7 @@ mod tests {
             match tokio::time::timeout(Duration::from_millis(50), connection.recv_event()).await {
                 Ok(Ok(Some(ServerEvent::Render(update)))) => {
                     rendered.push_str(&render_update_text(&update));
+
                     if rendered.contains(needle.as_ref()) {
                         return Ok(());
                     }
@@ -2982,6 +3254,7 @@ mod tests {
 
     fn pane_position(regions: &PaneRegionsSnapshot, pane_id: &str) -> rootcause::Result<ClientMousePosition> {
         let region = pane_region(regions, pane_id)?;
+
         Ok(ClientMousePosition {
             row: region.row(),
             col: region.col(),
@@ -2996,6 +3269,7 @@ mod tests {
         let layout: serde_json::Value =
             serde_json::from_slice(&fs::read(&paths.layout).context("failed to read muxr test layout metadata")?)
                 .context("failed to parse muxr test layout metadata")?;
+
         let pane = &layout["tabs"][0]["pane_tree"];
 
         assert_that!(layout["version"].as_u64(), eq(Some(u64::from(crate::state::VERSION))));
@@ -3009,6 +3283,7 @@ mod tests {
         assert_that!(pane["state"]["at"].as_u64(), some(anything()));
         assert_that!(pane["state"]["status"]["code"].as_u64(), eq(Some(expected_code)));
         assert_that!(pane["state"]["status"]["result"].as_str(), eq(Some(expected_result)));
+
         Ok(())
     }
 
@@ -3020,9 +3295,11 @@ mod tests {
         let layout: serde_json::Value =
             serde_json::from_slice(&fs::read(&paths.layout).context("failed to read muxr test layout metadata")?)
                 .context("failed to parse muxr test layout metadata")?;
+
         let Some(tabs) = layout["tabs"].as_array() else {
             return Err(report!("muxr test layout metadata tabs are missing"));
         };
+
         let actual_tabs = tabs
             .iter()
             .map(|tab| {
@@ -3034,6 +3311,7 @@ mod tests {
 
         assert_that!(layout["active_tab"].as_u64(), eq(Some(expected_active)));
         assert_that!(actual_tabs, eq(expected_tabs.to_vec()));
+
         Ok(())
     }
 
@@ -3045,10 +3323,12 @@ mod tests {
         let layout: serde_json::Value =
             serde_json::from_slice(&fs::read(&paths.layout).context("failed to read muxr test layout metadata")?)
                 .context("failed to parse muxr test layout metadata")?;
+
         let actual_panes = json_pane_tree_pane_ids(&layout["tabs"][0]["pane_tree"])?;
 
         assert_that!(layout["tabs"][0]["active_pane"].as_u64(), eq(Some(expected_active)));
         assert_that!(actual_panes, eq(expected_panes.to_vec()));
+
         Ok(())
     }
 
@@ -3056,6 +3336,7 @@ mod tests {
         let layout: serde_json::Value =
             serde_json::from_slice(&fs::read(&paths.layout).context("failed to read muxr test layout metadata")?)
                 .context("failed to parse muxr test layout metadata")?;
+
         let pane = &layout["tabs"][0]["pane_tree"];
 
         assert_that!(layout["active_tab"].as_u64(), eq(Some(1)));
@@ -3064,12 +3345,14 @@ mod tests {
         assert_that!(pane["state"]["kind"].as_str(), eq(Some("closed")));
         assert_that!(pane["state"]["at"].as_u64(), some(anything()));
         assert_that!(pane["state"].get("status"), none());
+
         Ok(())
     }
 
     fn json_pane_tree_pane_ids(node: &serde_json::Value) -> rootcause::Result<Vec<u64>> {
         let mut ids = Vec::new();
         collect_json_pane_tree_pane_ids(node, &mut ids)?;
+
         Ok(ids)
     }
 
@@ -3079,11 +3362,14 @@ mod tests {
                 let Some(id) = node["id"].as_u64() else {
                     return Err(report!("muxr test layout metadata pane id is missing"));
                 };
+
                 ids.push(id);
+
                 Ok(())
             }
             Some("split") => {
                 collect_json_pane_tree_pane_ids(&node["first"], ids)?;
+
                 collect_json_pane_tree_pane_ids(&node["second"], ids)
             }
             Some(kind) => {

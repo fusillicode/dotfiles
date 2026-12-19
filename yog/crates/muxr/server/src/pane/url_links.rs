@@ -34,28 +34,35 @@ impl PaneUrlLink {
             .row
             .checked_add(offset)
             .ok_or_else(|| report!("muxr pane URL link row overflowed"))?;
+
         Ok(self)
     }
 }
 
 pub fn detect_visible_url_links(rows: &[RenderRowSpan], row_wraps: &[RowWrap]) -> rootcause::Result<Vec<PaneUrlLink>> {
     let mut links = Vec::new();
+
     let mut linked_cells = rows
         .iter()
         .map(|row| vec![LinkCellState::Unlinked; row.cells().len()])
         .collect::<Vec<_>>();
+
     for (row, span) in rows.iter().enumerate() {
         for cell in 0..span.cells().len() {
             let position = CellPosition { cell, row };
+
             if LinkCellState::at(&linked_cells, position) == LinkCellState::Linked {
                 continue;
             }
+
             let Some(candidate) = url_candidate_at(rows, row_wraps, position) else {
                 continue;
             };
+
             let Some(uri) = valid_url_prefix(&candidate) else {
                 continue;
             };
+
             if candidate
                 .positions
                 .iter()
@@ -64,9 +71,12 @@ pub fn detect_visible_url_links(rows: &[RenderRowSpan], row_wraps: &[RowWrap]) -
             {
                 continue;
             }
+
             let hyperlink = RenderHyperlink::new(uri.clone())?;
+
             for position in candidate.positions.into_iter().take(uri.len()) {
                 mark_cell_linked(&mut linked_cells, position)?;
+
                 links.push(PaneUrlLink {
                     hyperlink: hyperlink.clone(),
                     position,
@@ -86,27 +96,36 @@ pub fn detect_visible_url_links_for_rows(
     let selected_rows = expand_visible_url_rows(rows, row_wraps, selected_rows);
     let mut links = Vec::new();
     let mut next = 0;
+
     while let Some(start) = selected_rows.get(next).copied() {
         let start = usize::from(start);
         let mut end_index = next.saturating_add(1);
+
         while selected_rows.get(end_index).is_some_and(|row| {
             let expected = start.saturating_add(end_index.saturating_sub(next));
+
             usize::from(*row) == expected
         }) {
             end_index = end_index.saturating_add(1);
         }
+
         let end = start.saturating_add(end_index.saturating_sub(next));
+
         let range_rows = rows
             .get(start..end)
             .ok_or_else(|| report!("muxr pane URL dependency rows are outside the visible snapshot"))?;
+
         let range_wraps = row_wraps
             .get(start..end)
             .ok_or_else(|| report!("muxr pane URL dependency wraps are outside the visible snapshot"))?;
+
         for link in detect_visible_url_links(range_rows, range_wraps)? {
             links.push(link.offset_row(start)?);
         }
+
         next = end_index;
     }
+
     Ok(links)
 }
 
@@ -116,8 +135,10 @@ pub fn expand_visible_url_rows(rows: &[RenderRowSpan], row_wraps: &[RowWrap], ch
     }
 
     let mut changed = vec![false; rows.len()];
+
     for changed_row in changed_rows {
         let changed_row = usize::from(*changed_row);
+
         if let Some(changed) = changed.get_mut(changed_row) {
             *changed = true;
         }
@@ -126,19 +147,24 @@ pub fn expand_visible_url_rows(rows: &[RenderRowSpan], row_wraps: &[RowWrap], ch
     let mut selected = Vec::new();
     let mut component_start = 0_usize;
     let mut changed_rows = changed.into_iter().enumerate();
+
     let Some((_first_row, mut component_changed)) = changed_rows.next() else {
         return selected;
     };
+
     for (row, row_changed) in changed_rows {
         if rows_share_url_candidate(rows, row_wraps, row.saturating_sub(1)) {
             component_changed |= row_changed;
             continue;
         }
+
         append_changed_component(&mut selected, component_start..row, component_changed);
         component_start = row;
         component_changed = row_changed;
     }
+
     append_changed_component(&mut selected, component_start..rows.len(), component_changed);
+
     selected
 }
 
@@ -177,18 +203,23 @@ fn rows_share_url_candidate(rows: &[RenderRowSpan], row_wraps: &[RowWrap], upper
     if row_wraps.get(upper_row) != Some(&RowWrap::EndsWithSoftWrap) {
         return false;
     }
+
     let Some(upper) = rows.get(upper_row) else {
         return false;
     };
+
     let Some(lower_row) = upper_row.checked_add(1) else {
         return false;
     };
+
     let Some(lower) = rows.get(lower_row) else {
         return false;
     };
+
     let Some(upper_cell) = upper.cells().len().checked_sub(1) else {
         return false;
     };
+
     UrlChar::from_char(
         cell_ascii_char(
             rows,
@@ -235,7 +266,9 @@ fn mark_cell_linked(linked_cells: &mut [Vec<LinkCellState>], position: CellPosit
     else {
         return Err(report!("muxr pane url link position is outside visible rows"));
     };
+
     *cell = LinkCellState::Linked;
+
     Ok(())
 }
 
@@ -244,16 +277,20 @@ fn url_candidate_at(rows: &[RenderRowSpan], row_wraps: &[RowWrap], position: Cel
     let mut positions = Vec::new();
     let mut text = String::new();
     let mut current = Some(position);
+
     let end = loop {
         let Some(position) = current else {
             break UrlCandidateEnd::VisibleEdge;
         };
+
         let Some(ch) = cell_ascii_char(rows, position) else {
             break UrlCandidateEnd::Delimiter;
         };
+
         if UrlChar::from_char(ch) == UrlChar::Delimiter {
             break UrlCandidateEnd::Delimiter;
         }
+
         positions.push(position);
         text.push(ch);
         current = next_position(rows, row_wraps, position);
@@ -282,15 +319,19 @@ enum UrlSchemeMatch {
 impl UrlSchemeMatch {
     fn at(rows: &[RenderRowSpan], row_wraps: &[RowWrap], position: CellPosition, scheme: &str) -> Self {
         let mut current = Some(position);
+
         for expected in scheme.chars() {
             let Some(position) = current else {
                 return Self::Missing;
             };
+
             if cell_ascii_char(rows, position) != Some(expected) {
                 return Self::Missing;
             }
+
             current = next_position(rows, row_wraps, position);
         }
+
         Self::Matched
     }
 }
@@ -298,29 +339,36 @@ impl UrlSchemeMatch {
 fn valid_url_prefix(candidate: &UrlCandidate) -> Option<String> {
     let trimmed = trim_url_candidate(&candidate.text);
     let url = Url::parse(trimmed).ok()?;
+
     if !matches!(url.scheme(), "http" | "https") {
         return None;
     }
+
     if VisibleEdgeFragment::from_candidate(candidate, trimmed, &url) == VisibleEdgeFragment::Ambiguous {
         return None;
     }
+
     Some(trimmed.to_owned())
 }
 
 fn trim_url_candidate(text: &str) -> &str {
     let mut trimmed = text.trim_end_matches(|ch| TrailingPunctuation::from_char(ch) == TrailingPunctuation::Yes);
+
     let mut unmatched_closing_parentheses = trimmed
         .matches(')')
         .count()
         .saturating_sub(trimmed.matches('(').count());
+
     // Keep balanced parentheses in URL paths, but exclude unmatched closing wrappers from the hyperlink target.
     while unmatched_closing_parentheses > 0 && trimmed.ends_with(')') {
         let Some(without_wrapper) = trimmed.strip_suffix(')') else {
             break;
         };
+
         trimmed = without_wrapper.trim_end_matches(|ch| TrailingPunctuation::from_char(ch) == TrailingPunctuation::Yes);
         unmatched_closing_parentheses = unmatched_closing_parentheses.saturating_sub(1);
     }
+
     trimmed
 }
 
@@ -335,6 +383,7 @@ impl VisibleEdgeFragment {
         if candidate.end != UrlCandidateEnd::VisibleEdge {
             return Self::Complete;
         }
+
         // `url` accepts bare single-label hosts such as `https://exam`; at the visible edge those are often just the
         // first row of a wrapped URL, so reject only that ambiguous bare-authority case.
         if HostBoundarySignal::from_url(url) == HostBoundarySignal::Present
@@ -342,6 +391,7 @@ impl VisibleEdgeFragment {
         {
             return Self::Complete;
         }
+
         Self::Ambiguous
     }
 }
@@ -357,12 +407,15 @@ impl UrlAuthorityShape {
         let Some(authority_start) = url.scheme().len().checked_add("://".len()) else {
             return Self::NotBare;
         };
+
         let Some(after_scheme) = text.get(authority_start..) else {
             return Self::NotBare;
         };
+
         let Some(host) = url.host_str() else {
             return Self::Bare;
         };
+
         if after_scheme == host {
             Self::Bare
         } else {
@@ -382,6 +435,7 @@ impl HostBoundarySignal {
         let Some(host) = url.host_str() else {
             return Self::Missing;
         };
+
         if host == "localhost" || host.contains('.') || url.port().is_some() {
             Self::Present
         } else {
@@ -408,6 +462,7 @@ impl TrailingPunctuation {
 
 fn next_position(rows: &[RenderRowSpan], row_wraps: &[RowWrap], position: CellPosition) -> Option<CellPosition> {
     let next_cell = position.cell.checked_add(1)?;
+
     if next_cell < rows.get(position.row)?.cells().len() {
         return Some(CellPosition {
             row: position.row,
@@ -420,6 +475,7 @@ fn next_position(rows: &[RenderRowSpan], row_wraps: &[RowWrap], position: CellPo
     }
 
     let next_row = position.row.checked_add(1)?;
+
     rows.get(next_row)
         .and_then(|row| (!row.cells().is_empty()).then_some(CellPosition { row: next_row, cell: 0 }))
 }
@@ -428,6 +484,7 @@ fn cell_ascii_char(rows: &[RenderRowSpan], position: CellPosition) -> Option<cha
     let text = rows.get(position.row)?.cells().get(position.cell)?.text();
     let mut chars = text.chars();
     let ch = chars.next()?;
+
     (chars.next().is_none() && ch.is_ascii()).then_some(ch)
 }
 
@@ -494,6 +551,7 @@ mod tests {
         let links = crate::pane::url_links::tests::detect_visible_url_links(&rows, &soft_wraps(&rows))?;
 
         assert_linked_text(&rows, &links, uri, uri);
+
         Ok(())
     }
 
@@ -504,6 +562,7 @@ mod tests {
         let links = crate::pane::url_links::tests::detect_visible_url_links(&rows, &soft_wraps(&rows))?;
 
         assert_linked_text(&rows, &links, "http://grafana", "http://grafana");
+
         Ok(())
     }
 
@@ -514,6 +573,7 @@ mod tests {
         let links = crate::pane::url_links::tests::detect_visible_url_links(&rows, &soft_wraps(&rows))?;
 
         assert_linked_text(&rows, &links, "http://grafana/", "http://grafana/");
+
         Ok(())
     }
 
@@ -535,9 +595,11 @@ mod tests {
 
         assert_linked_text(&rows, &links, uri, uri);
         let uri_start = text.find(uri).context("muxr test URI is missing from text")?;
+
         let uri_end = uri_start
             .checked_add(uri.len())
             .context("muxr test URI position overflowed")?;
+
         assert_that!(
             links,
             each(
@@ -545,6 +607,7 @@ mod tests {
                     .with_description("points inside the URI", "points outside the URI")
             )
         );
+
         Ok(())
     }
 
@@ -555,10 +618,12 @@ mod tests {
         let links = crate::pane::url_links::tests::detect_visible_url_links(&rows, &soft_wraps(&rows))?;
 
         assert_linked_text(&rows, &links, "https://example.com", "https://example.com");
+
         assert_that!(
             links.iter().all(|link| !(link.row() == 1 && link.cell() == 7)),
             eq(true)
         );
+
         Ok(())
     }
 
@@ -570,6 +635,7 @@ mod tests {
         let expanded = crate::pane::url_links::tests::expand_visible_url_rows(&rows, &soft_wraps(&rows), &[1]);
 
         assert_that!(expanded, eq(vec![0, 1]));
+
         Ok(())
     }
 
@@ -582,6 +648,7 @@ mod tests {
         let expanded = crate::pane::url_links::tests::expand_visible_url_rows(&rows, &row_wraps, &[1]);
 
         assert_that!(expanded, eq(vec![1]));
+
         Ok(())
     }
 
@@ -594,6 +661,7 @@ mod tests {
 
         assert_linked_text(&rows, &links, "https://example.com", "https://example.com");
         assert_that!(links.iter().all(|link| link.row() < 2), eq(true));
+
         Ok(())
     }
 
@@ -608,6 +676,7 @@ mod tests {
         let links = crate::pane::url_links::tests::detect_visible_url_links(&rows, &soft_wraps(&rows))?;
 
         assert_that!(links, is_empty());
+
         Ok(())
     }
 
@@ -616,13 +685,16 @@ mod tests {
     -> rootcause::Result<()> {
         let left_rows = rows(&["https://exam"])?;
         let right_rows = rows(&["ple.com"])?;
+
         let left_pane_links =
             crate::pane::url_links::tests::detect_visible_url_links(&left_rows, &soft_wraps(&left_rows))?;
+
         let right_pane_links =
             crate::pane::url_links::tests::detect_visible_url_links(&right_rows, &soft_wraps(&right_rows))?;
 
         assert_that!(left_pane_links, is_empty());
         assert_that!(right_pane_links, is_empty());
+
         Ok(())
     }
 
@@ -636,7 +708,9 @@ mod tests {
                     .unwrap_or_default()
             })
             .collect::<String>();
+
         assert_that!(linked_text, eq(text));
+
         for link in links {
             assert_that!(link.hyperlink.uri(), eq(uri));
         }
@@ -644,9 +718,11 @@ mod tests {
 
     fn soft_wraps(rows: &[RenderRowSpan]) -> Vec<RowWrap> {
         let mut wraps = vec![RowWrap::EndsWithSoftWrap; rows.len()];
+
         if let Some(last) = wraps.last_mut() {
             *last = RowWrap::EndsBeforeSoftWrap;
         }
+
         wraps
     }
 
@@ -656,6 +732,7 @@ mod tests {
             .enumerate()
             .map(|(row, line)| {
                 let row = u16::try_from(row).context("muxr test row overflowed")?;
+
                 RenderRowSpan::new(row, 0, line.chars().map(crate::pane::url_links::tests::cell).collect())
             })
             .collect()

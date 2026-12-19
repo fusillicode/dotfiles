@@ -22,6 +22,7 @@ fn main() -> rootcause::Result<()> {
     let css_minified = minify_css(&css_raw)?;
 
     fs::write(&css_minified_path, css_minified)?;
+
     Ok(())
 }
 

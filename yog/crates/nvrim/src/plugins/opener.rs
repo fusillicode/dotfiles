@@ -22,6 +22,7 @@ pub fn dict() -> Dictionary {
 fn copy_enclosing_function(_: ()) -> Option<()> {
     let file_path = buffer::get_absolute_path(Some(&api::get_current_buf()))?;
     let enclosing_fn = tree_sitter::get_enclosing_fn_name_of_position(&file_path)?;
+
     file::cp_to_system_clipboard(&mut enclosing_fn.as_bytes())
         .inspect_err(|err| {
             notify::error(format!(
@@ -29,7 +30,9 @@ fn copy_enclosing_function(_: ()) -> Option<()> {
             ));
         })
         .ok()?;
+
     nvim_oxi::print!("Enclosing fn name copied to clipboard: {enclosing_fn}");
+
     Some(())
 }
 
@@ -44,6 +47,7 @@ fn open_token_under_cursor(_: ()) -> Option<()> {
             } else {
                 open_in_nvim_split
             };
+
             open(&path, lnum, col)
         }
         TokenUnderCursor::Url(arg) | TokenUnderCursor::Directory(arg) => ytil_sys::open(&arg)
@@ -60,8 +64,10 @@ fn open_in_zellij_pane(path: &str, lnum: Option<i64>, col: Option<i64>) -> Optio
     let result = ytil_zellij::pane_count().and_then(|pane_count| {
         if pane_count > 1 {
             ytil_zellij::move_focus(Direction::Right)?;
+
             let is_nvim =
                 ytil_zellij::focused_pane_command()?.is_some_and(|cmd| cmd.contains("nvim") || cmd.contains("vim"));
+
             if is_nvim {
                 ytil_zellij::write_byte(0x1b)?;
                 ytil_zellij::write_chars(&format!(":edit {path} | {cursor_cmd}\r"))?;
@@ -69,11 +75,14 @@ fn open_in_zellij_pane(path: &str, lnum: Option<i64>, col: Option<i64>) -> Optio
                 let cursor_arg = format!("+'{cursor_cmd}'");
                 ytil_zellij::write_chars(&format!("nvim {cursor_arg} {path}\r"))?;
             }
+
             return Ok(());
         }
+
         let cursor_arg = format!("+'{cursor_cmd}'");
         ytil_zellij::new_pane(Direction::Right, &["nvim", &cursor_arg, path])?;
         ytil_zellij::resize_increase(Direction::Left, 3)?;
+
         Ok(())
     });
 
@@ -91,33 +100,41 @@ fn open_in_nvim_split(path: &str, lnum: Option<i64>, col: Option<i64>) -> Option
         format!("{win_num} wincmd w | {open_path_cmd}")
     } else {
         let width = crate::layout::compute_width(70)?;
+
         format!("vsplit | vertical resize {width} | {open_path_cmd}")
     };
 
     common::exec_vim_script(&vim_script, None);
+
     Some(())
 }
 
 fn reveal_in_finder(_: ()) -> Option<()> {
     let file_path = buffer::get_absolute_path(Some(&api::get_current_buf()))?;
+
     let Some(parent) = file_path.parent() else {
         notify::error(format!(
             "error no parent for current buffer file path | file_path={}",
             file_path.display()
         ));
+
         return None;
     };
+
     let Some(parent_str) = parent.to_str() else {
         notify::error(format!(
             "error parent path is not valid UTF-8 | path={}",
             parent.display()
         ));
+
         return None;
     };
+
     ytil_sys::open(parent_str)
         .inspect_err(|err| {
             notify::error(format!("error opening path | path={} error={err:#?}", parent.display()));
         })
         .ok()?;
+
     Some(())
 }

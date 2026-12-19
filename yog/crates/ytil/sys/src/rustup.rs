@@ -53,9 +53,11 @@ impl TryFrom<(&str, &str, &str)> for RustToolchainDate {
         if year.len() != 4 || !year.chars().all(|character| character.is_ascii_digit()) {
             return Err(report!("Rust toolchain date year has an invalid format").attach(format!("year={year:?}")));
         }
+
         if month.len() != 2 || !month.chars().all(|character| character.is_ascii_digit()) {
             return Err(report!("Rust toolchain date month has an invalid format").attach(format!("month={month:?}")));
         }
+
         if day.len() != 2 || !day.chars().all(|character| character.is_ascii_digit()) {
             return Err(report!("Rust toolchain date day has an invalid format").attach(format!("day={day:?}")));
         }
@@ -64,10 +66,12 @@ impl TryFrom<(&str, &str, &str)> for RustToolchainDate {
             .parse::<i16>()
             .context("failed to parse Rust toolchain date year")
             .attach(format!("year={year:?}"))?;
+
         let month = month
             .parse::<i8>()
             .context("failed to parse Rust toolchain date month")
             .attach(format!("month={month:?}"))?;
+
         let day = day
             .parse::<i8>()
             .context("failed to parse Rust toolchain date day")
@@ -100,24 +104,31 @@ impl FromStr for RustToolchainDate {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         let input = value;
         let mut components = value.split('-');
+
         let Some(year) = components.next() else {
             return Err(report!("Rust toolchain date is missing a year").attach(format!("input={input:?}")));
         };
+
         if year.is_empty() {
             return Err(report!("Rust toolchain date is missing a year").attach(format!("input={input:?}")));
         }
+
         let Some(month) = components.next() else {
             return Err(report!("Rust toolchain date is missing a month").attach(format!("input={input:?}")));
         };
+
         if month.is_empty() {
             return Err(report!("Rust toolchain date is missing a month").attach(format!("input={input:?}")));
         }
+
         let Some(day) = components.next() else {
             return Err(report!("Rust toolchain date is missing a day").attach(format!("input={input:?}")));
         };
+
         if day.is_empty() {
             return Err(report!("Rust toolchain date is missing a day").attach(format!("input={input:?}")));
         }
+
         if components.next().is_some() {
             return Err(report!("Rust toolchain date has extra components").attach(format!("input={input:?}")));
         }
@@ -154,13 +165,16 @@ impl FromStr for RustcCommitDate {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         let input = value;
+
         let value = value.strip_prefix("commit-date: ").ok_or_else(|| {
             report!("Rust compiler commit date is missing its prefix").attach(format!("input={input:?}"))
         })?;
+
         let date = value
             .parse::<RustToolchainDate>()
             .context("failed to parse Rust compiler commit date")
             .attach(format!("input={input:?}"))?;
+
         Ok(Self(date.as_date()))
     }
 }
@@ -177,6 +191,7 @@ impl RustToolchainName {
         if value.is_empty() {
             return Err(report!("Rust toolchain name is empty").attach(format!("input={value:?}")));
         }
+
         if let Some(character) = value
             .chars()
             .find(|character| !character.is_ascii_alphanumeric() && !matches!(*character, '-' | '_' | '.'))
@@ -225,14 +240,17 @@ pub fn find_latest_installed_rust_toolchain(
         RequestedRustToolchain::Nightly(_) => RustToolchainChannel::Nightly,
         RequestedRustToolchain::Exact(name) => {
             let rustc_output = inspect_rustc_toolchain(name)?;
+
             ytil_cmd::extract_success_output(&rustc_output)
                 .context("failed to read exact Rust toolchain information")
                 .attach(format!("toolchain_name={name:?}"))?;
+
             return Ok(name.clone());
         }
     };
 
     let rustup_output = list_rustup_toolchains()?;
+
     let installed_rust_toolchains = parse_installed_rust_toolchains(
         &ytil_cmd::extract_success_output(&rustup_output).context("failed to read installed Rust toolchain list")?,
     );
@@ -245,12 +263,15 @@ pub fn find_latest_installed_rust_toolchain(
         }
         InstalledRustToolchain::Channel(_) | InstalledRustToolchain::Exact(_) => None,
     });
+
     let unqualified_rustc_commit_date = match unqualified_toolchain {
         Some(candidate) => {
             let rustc_output = inspect_rustc_toolchain(&candidate.name)?;
+
             let output = ytil_cmd::extract_success_output(&rustc_output)
                 .context("failed to read Rust compiler toolchain information")
                 .attach(format!("toolchain_name={:?}", candidate.name))?;
+
             output
                 .lines()
                 .find_map(|line| line.strip_prefix("commit-date: ").map(|_| line))
@@ -303,11 +324,13 @@ impl FromStr for InstalledRustToolchain {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         let name = value.parse::<RustToolchainName>()?;
         let (channel_name, channel_suffix) = value.split_once('-').unwrap_or((value, ""));
+
         let Ok(channel) = channel_name.parse::<RustToolchainChannel>() else {
             return Ok(Self::Exact(name));
         };
 
         let mut components = channel_suffix.split('-');
+
         let date = match components.next() {
             None => None,
             Some(year) if year.len() != 4 || !year.chars().all(|character| character.is_ascii_digit()) => None,
@@ -317,11 +340,13 @@ impl FromStr for InstalledRustToolchain {
                         .attach(format!("toolchain_name={value:?}"))
                         .attach(format!("year={year:?}"))
                 })?;
+
                 let day = components.next().ok_or_else(|| {
                     report!("installed Rust toolchain date is missing a day")
                         .attach(format!("toolchain_name={value:?}"))
                         .attach(format!("year={year:?}"))
                 })?;
+
                 Some(
                     RustToolchainDate::try_from((year, month, day))
                         .context("failed to parse installed Rust toolchain date")
@@ -329,6 +354,7 @@ impl FromStr for InstalledRustToolchain {
                 )
             }
         };
+
         Ok(Self::Channel(InstalledChannelToolchain { channel, date, name }))
     }
 }
@@ -336,12 +362,14 @@ impl FromStr for InstalledRustToolchain {
 fn list_rustup_toolchains() -> rootcause::Result<Output> {
     let mut command = Command::new("rustup");
     command.args(["toolchain", "list"]);
+
     Ok(command.exec().context("failed to list installed Rust toolchains")?)
 }
 
 fn inspect_rustc_toolchain(toolchain: &RustToolchainName) -> rootcause::Result<Output> {
     let mut command = Command::new("rustc");
     command.arg(format!("+{toolchain}")).arg("-Vv");
+
     Ok(command
         .exec()
         .context("failed to inspect Rust toolchain")
@@ -350,15 +378,19 @@ fn inspect_rustc_toolchain(toolchain: &RustToolchainName) -> rootcause::Result<O
 
 fn parse_installed_rust_toolchains(output: &str) -> Vec<InstalledRustToolchain> {
     let mut installed_rust_toolchains = Vec::new();
+
     for line in output.lines() {
         let Some(name) = line.split_ascii_whitespace().next() else {
             continue;
         };
+
         let Ok(toolchain) = name.parse::<InstalledRustToolchain>() else {
             continue;
         };
+
         installed_rust_toolchains.push(toolchain);
     }
+
     installed_rust_toolchains
 }
 
@@ -375,6 +407,7 @@ fn select_latest_installed_rust_toolchain(
         let InstalledRustToolchain::Channel(candidate) = installed else {
             continue;
         };
+
         if candidate.channel != channel {
             continue;
         }
@@ -383,19 +416,23 @@ fn select_latest_installed_rust_toolchain(
             if unqualified_toolchain.is_none() {
                 unqualified_toolchain = Some(candidate);
             }
+
             continue;
         };
+
         if minimum_date.is_some_and(|minimum| date < minimum) {
             continue;
         }
 
         let is_newer = latest_dated_toolchain.is_none_or(|(_, latest_date)| date > latest_date);
+
         if is_newer {
             latest_dated_toolchain = Some((candidate, date));
         }
     }
 
     let unqualified_rustc_date = unqualified_rustc_commit_date.map(RustcCommitDate::as_date);
+
     let unqualified_toolchain_is_eligible = unqualified_toolchain.is_some()
         && minimum_date.is_none_or(|minimum| unqualified_rustc_date.is_some_and(|date| date >= minimum.as_date()));
 
@@ -484,6 +521,7 @@ mod tests {
     fn test_parse_installed_rust_toolchains_when_output_contains_status_marker_returns_toolchains() {
         let output = "nightly-2026-07-12-aarch64-apple-darwin\nnightly-2026-08-30-aarch64-apple-darwin (active)\n";
         let actual = parse_installed_rust_toolchains(output);
+
         let expected = vec![
             InstalledRustToolchain::Channel(InstalledChannelToolchain {
                 channel: RustToolchainChannel::Nightly,
@@ -555,6 +593,7 @@ mod tests {
         let installed = parse_installed_rust_toolchains(
             "stable-aarch64-apple-darwin\nbeta-aarch64-apple-darwin\nnightly-aarch64-apple-darwin\n",
         );
+
         let actual = select_latest_installed_rust_toolchain(&toolchain, &installed, None);
 
         assert_that!(
@@ -570,6 +609,7 @@ mod tests {
         let installed = parse_installed_rust_toolchains(
             "nightly-2026-07-12-aarch64-apple-darwin\nnightly-2026-08-31-aarch64-apple-darwin\n",
         );
+
         let actual = select_latest_installed_rust_toolchain(&RequestedRustToolchain::Nightly(None), &installed, None);
 
         assert_that!(
@@ -601,6 +641,7 @@ mod tests {
     ) {
         let installed =
             parse_installed_rust_toolchains("nightly-2026-08-30-aarch64-apple-darwin\nnightly-aarch64-apple-darwin\n");
+
         let actual = select_latest_installed_rust_toolchain(
             &RequestedRustToolchain::Nightly(None),
             &installed,
@@ -656,6 +697,7 @@ mod tests {
         let installed = parse_installed_rust_toolchains(
             "stable-2026-08-31-aarch64-apple-darwin\nbeta-2026-08-31-aarch64-apple-darwin\nnightly-2026-08-30-aarch64-apple-darwin\nnightly-2026-08-31-aarch64-apple-darwin\n",
         );
+
         let actual = select_latest_installed_rust_toolchain(&toolchain, &installed, None);
 
         assert_that!(
@@ -669,8 +711,10 @@ mod tests {
     #[test]
     fn test_select_latest_installed_rust_toolchain_when_channel_is_missing_returns_none() {
         let installed = parse_installed_rust_toolchains("stable-2026-08-30-aarch64-apple-darwin\n");
+
         let toolchain =
             RequestedRustToolchain::Nightly(Some(RustToolchainDate(jiff::civil::Date::new(2026, 8, 30).unwrap())));
+
         let actual = select_latest_installed_rust_toolchain(&toolchain, &installed, None);
 
         assert_that!(actual, none());

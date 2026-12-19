@@ -60,6 +60,7 @@ pub(super) fn sync_subagents(src_dir: &Path, home: &Path, agents: &[Agent]) -> V
     for subagent_file in subagent_files {
         let result = prepare_subagent_files(&subagent_file, home, agents, &mut subagent_names)
             .attach_with(|| format!("cannot sync subagent | path={}", subagent_file.display()));
+
         let agent_subagent_files = match result {
             Ok(files) => files,
             Err(error) => {
@@ -72,6 +73,7 @@ pub(super) fn sync_subagents(src_dir: &Path, home: &Path, agents: &[Agent]) -> V
             let result = file
                 .write_file()
                 .attach_with(|| format!("cannot sync subagent | path={}", subagent_file.display()));
+
             match result {
                 Ok(outcome) => outcomes.push(outcome),
                 Err(error) => {
@@ -107,15 +109,18 @@ impl AgentSubagentFile {
 
 fn collect_subagent_files(src_dir: &Path) -> (Vec<PathBuf>, Vec<SyncOutcome>) {
     let mut outcomes = Vec::new();
+
     let entries = match fs::read_dir(src_dir) {
         Ok(entries) => entries,
         Err(error) if error.kind() == ErrorKind::NotFound => return (Vec::new(), outcomes),
         Err(error) => {
             let error = report!(error).attach(format!("cannot read subagents | path={}", src_dir.display()));
             outcomes.push(SyncOutcome::SubagentSkipped { error: error.into() });
+
             return (Vec::new(), outcomes);
         }
     };
+
     let mut subagent_files = Vec::new();
 
     for entry in entries {
@@ -127,6 +132,7 @@ fn collect_subagent_files(src_dir: &Path) -> (Vec<PathBuf>, Vec<SyncOutcome>) {
                 continue;
             }
         };
+
         let path = entry.path();
 
         if path.extension().is_some_and(|extension| extension == "md") {
@@ -135,6 +141,7 @@ fn collect_subagent_files(src_dir: &Path) -> (Vec<PathBuf>, Vec<SyncOutcome>) {
     }
 
     subagent_files.sort();
+
     (subagent_files, outcomes)
 }
 
@@ -157,6 +164,7 @@ fn prepare_subagent_files(
         let agent_subagent_file = generic_subagent
             .generate_for_agent(*agent, home)
             .attach_with(|| format!("cannot generate vendor subagent file | vendor={}", agent.name()))?;
+
         agent_subagent_files.push(agent_subagent_file);
     }
 
@@ -366,6 +374,7 @@ mod tests {
         #[case] expected: &[(&str, &str)],
     ) {
         let mut deserializer = Deserializer::from_str(json);
+
         let expected_entries = expected
             .iter()
             .map(|(name, model)| {

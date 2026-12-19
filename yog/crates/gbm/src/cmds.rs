@@ -65,9 +65,11 @@ impl Cmd {
         let args = ytil_sys::cli::get();
         let help = Help::from_args(&args);
         let command = Self::try_from(args);
+
         if command.is_err() {
             writeln!(stderr, "{}", help.text())?;
         }
+
         command
     }
 }

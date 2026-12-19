@@ -41,6 +41,7 @@ fn test_brancho_when_input_is_valid_prints_only_the_name(#[case] args: &[&str], 
 fn test_brancho_when_a_ref_conflicts_reports_the_collision(#[case] reference: &str) {
     let directory = tempfile::tempdir().expect("create repository directory");
     let repository = Repository::init(directory.path()).expect("init repository");
+
     repository
         .reference_symbolic(reference, "refs/heads/unborn", false, "brancho test")
         .expect("create conflicting ref");
@@ -59,9 +60,11 @@ fn test_brancho_when_a_ref_conflicts_reports_the_collision(#[case] reference: &s
 fn test_brancho_when_a_loose_ref_alias_exists_reports_the_collision() {
     let directory = tempfile::tempdir().expect("create repository directory");
     let repository = Repository::init(directory.path()).expect("init repository");
+
     repository
         .reference_symbolic("refs/heads/feat/Add-This", "refs/heads/unborn", false, "brancho test")
         .expect("create loose ref");
+
     let aliases_existing_ref = repository.path().join("refs/heads/feat/add-this").is_file();
 
     let output = run(directory.path(), &["feat", "Add this"]).expect("run brancho command");
@@ -83,6 +86,7 @@ fn test_brancho_when_git_dir_is_set_checks_the_selected_repository() {
     Repository::init(working_directory.path()).expect("init working directory repository");
     let selected_directory = tempfile::tempdir().expect("create selected repository directory");
     let selected_repository = Repository::init(selected_directory.path()).expect("init selected repository");
+
     selected_repository
         .reference_symbolic("refs/heads/feat/add-this", "refs/heads/unborn", false, "brancho test")
         .expect("create conflicting ref in selected repository");
@@ -106,9 +110,11 @@ fn test_brancho_when_git_dir_is_set_checks_the_selected_repository() {
 fn test_brancho_when_remote_name_contains_a_slash_reports_the_collision() {
     let directory = tempfile::tempdir().expect("create repository directory");
     let repository = Repository::init(directory.path()).expect("init repository");
+
     repository
         .remote("team/origin", "https://example.invalid/repo.git")
         .expect("configure remote");
+
     repository
         .reference_symbolic(
             "refs/remotes/team/origin/feat/add-this-to-that",

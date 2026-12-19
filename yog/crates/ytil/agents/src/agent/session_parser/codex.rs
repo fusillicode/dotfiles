@@ -52,6 +52,7 @@ impl CodexSession {
         session.last_user_prompt = self.last_user_prompt;
         session.search_text = self.search_text;
         session.updated_at = self.updated_at;
+
         session
     }
 }
@@ -61,11 +62,14 @@ impl CodexSession {
 /// Stops once the list preview is complete or the session is a subagent.
 pub(crate) fn parse_preview(reader: impl BufRead, session_name: &str) -> rootcause::Result<CodexSession> {
     let mut parser = CodexSessionParser::default();
+
     for (line_idx, line) in reader.lines().enumerate() {
         let line = line
             .context("failed to read Codex session json line")
             .attach(format!("line_number={}", line_idx.saturating_add(1)))?;
+
         parser.push_line(&line, line_idx.saturating_add(1))?;
+
         if parser.is_subagent || parser.is_preview_complete() {
             break;
         }
@@ -82,29 +86,36 @@ pub(crate) fn find_last_user_prompt(mut reader: impl Read + Seek) -> rootcause::
     let mut remaining = reader
         .seek(SeekFrom::End(0))
         .context("failed to seek to end of Codex session")?;
+
     let mut partial_line = Vec::new();
 
     while remaining > 0 {
         let chunk_len = usize::try_from(remaining.min(REVERSE_SCAN_BUFFER_BYTES))
             .context("Codex session reverse scan chunk is too large")?;
+
         let chunk_len_u64 = u64::try_from(chunk_len).context("Codex session reverse scan chunk length is invalid")?;
         remaining = remaining.saturating_sub(chunk_len_u64);
+
         reader
             .seek(SeekFrom::Start(remaining))
             .context("failed to seek within Codex session")?;
 
         let mut chunk = vec![0; chunk_len];
+
         reader
             .read_exact(&mut chunk)
             .context("failed to read Codex session reverse scan chunk")?;
+
         chunk.append(&mut partial_line);
 
         let mut lines = chunk.rsplit(|byte| *byte == b'\n').peekable();
+
         while let Some(line) = lines.next() {
             if lines.peek().is_none() {
                 partial_line = line.to_vec();
                 break;
             }
+
             if let Some(prompt) = user_prompt_from_ndjson_line(line) {
                 return Ok(Some(prompt));
             }
@@ -127,9 +138,11 @@ pub(crate) fn parse_metadata_for_deletion(
         let line = line
             .context("failed to read Codex session json line")
             .attach(format!("line_number={}", line_idx.saturating_add(1)))?;
+
         let line = serde_json::from_str::<CodexLine>(&line)
             .context("failed to parse Codex session json line")
             .attach(format!("line_number={}", line_idx.saturating_add(1)))?;
+
         if let Some(meta) = line.session_meta() {
             return Ok(CodexSessionMetadata {
                 id: meta.id.clone(),
@@ -209,12 +222,15 @@ impl CodexSessionParser {
             if self.first_user_message.is_none() {
                 self.first_user_message = Some(user_message.text.clone());
             }
+
             self.last_user_message = Some(user_message.text.clone());
             user_message.push_to(&mut self.search_text);
         }
+
         if let Some(assistant_message) = line.assistant_search_text() {
             assistant_message.push_to(&mut self.search_text);
         }
+
         Ok(())
     }
 
@@ -230,10 +246,12 @@ impl CodexSessionParser {
             .session_id
             .context("no Codex session_meta record found".to_owned())
             .attach(format!("session_name={session_name}"))?;
+
         let workspace_dir = self
             .workspace_dir
             .context("no Codex session_meta record found".to_owned())
             .attach(format!("session_name={session_name}"))?;
+
         let created_at = self
             .created_at
             .context("no Codex session_meta record found".to_owned())
@@ -257,6 +275,7 @@ impl CodexSessionParser {
 
 fn user_prompt_from_ndjson_line(line: &[u8]) -> Option<String> {
     let line = std::str::from_utf8(line).ok()?.trim_end_matches('\r');
+
     serde_json::from_str::<CodexLine>(line)
         .ok()?
         .user_search_text()
@@ -444,6 +463,7 @@ impl CodexMessageContentPart {
 
 fn is_injected_agents_context(content: &[CodexMessageContentPart]) -> bool {
     let mut input_texts = content.iter().filter_map(CodexMessageContentPart::input_text);
+
     input_texts
         .next()
         .is_some_and(|text| text.starts_with(AGENTS_INSTRUCTIONS_PREFIX))
@@ -457,10 +477,13 @@ fn search_text_from_content(
     extract: impl Fn(&CodexMessageContentPart) -> Option<&str>,
 ) -> Option<String> {
     let mut search_text = SearchTextBuilder::default();
+
     for snippet in content.iter().filter_map(extract) {
         search_text.push(snippet);
     }
+
     let message = search_text.build("");
+
     (!message.is_empty()).then_some(message)
 }
 
@@ -493,6 +516,7 @@ mod tests {
             &content,
             "rollout-2026-03-20T07-30-20-019d09f0-0d96-7e23-94cd-1f6aad7cdc09",
         );
+
         assert_that!(codex_session_result.as_ref().map(|_| ()), ok(eq(())));
         let codex_session = codex_session_result.expect("Codex session should parse");
         let session = codex_session.into_session(workspace.join("session.jsonl"));
@@ -649,6 +673,7 @@ mod tests {
     #[test]
     fn test_find_last_user_prompt_when_trailing_record_exceeds_buffer_returns_latest_user_prompt() {
         let large_assistant_message = "x".repeat(usize::try_from(REVERSE_SCAN_BUFFER_BYTES).unwrap_or(0));
+
         let content = concat!(
             "{\"timestamp\":\"2026-03-20T06:31:20.312Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"first prompt\"}}\n",
             "{\"timestamp\":\"2026-03-20T06:32:20.312Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"last prompt\"}}\n",

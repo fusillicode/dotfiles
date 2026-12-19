@@ -36,6 +36,7 @@ pub fn activate_pane_cmd(pane_id: i64) -> String {
 /// - `WEZTERM_PANE` is unset.
 pub fn get_current_pane_id() -> rootcause::Result<i64> {
     let value = env::var("WEZTERM_PANE").context("error missing WEZTERM_PANE environment variable")?;
+
     Ok(value
         .parse()
         .context("error parsing WEZTERM_PANE value as i64")
@@ -54,6 +55,7 @@ pub fn get_all_panes(envs: &[(&str, &str)]) -> rootcause::Result<Vec<WeztermPane
     let mut cmd = Command::new(BIN);
     cmd.args(["cli", "list", "--format", "json"]);
     cmd.envs(envs.iter().copied());
+
     Ok(
         serde_json::from_slice(&cmd.output().context("error running wezterm cli list")?.stdout)
             .context("error parsing wezterm cli list output")
@@ -142,6 +144,7 @@ impl WeztermPane {
         let mut path_parts = self.cwd.components();
         path_parts.next(); // Skip `file://`
         path_parts.next(); // Skip hostname
+
         PathBuf::from("/").join(path_parts.collect::<PathBuf>())
     }
 }
@@ -196,6 +199,7 @@ mod tests {
             pane_with(2, 10, "file:///host/home/user/project", "shell"),
             pane_with(3, 11, "file:///host/home/user/other", "hx"),
         ];
+
         assert_that!(
             get_sibling_pane_with_titles(&panes, 2, &["hx"]),
             ok(result_of!(|sibling: &WeztermPane| sibling.pane_id, eq(1)))
@@ -205,6 +209,7 @@ mod tests {
     #[test]
     fn test_get_sibling_pane_with_titles_errors_when_no_title_match() {
         let panes = vec![pane_with(1, 10, "file:///host/home/user/project", "shell")];
+
         assert_that!(
             (get_sibling_pane_with_titles(&panes, 1, &["hx"])).map(|_| ()),
             err(displays_as(contains_substring("error finding pane title in tab")))

@@ -44,7 +44,9 @@ impl SessionLayout {
                 .entries
                 .get_mut(tab_index)
                 .ok_or_else(|| report!("muxr final pane tab is missing"))?;
+
             tab.mark_pane_process_exited(pane_id, exited_at, exit_status)?;
+
             return Ok(PaneExitOutcome::Final);
         }
 
@@ -56,6 +58,7 @@ impl SessionLayout {
             == 1
         {
             self.remove_tab_at(tab_index)?;
+
             return Ok(PaneExitOutcome::Removed);
         }
 
@@ -63,16 +66,20 @@ impl SessionLayout {
             .entries
             .get_mut(tab_index)
             .ok_or_else(|| report!("muxr exited pane tab is missing"))?;
+
         let removed_active_pane = tab.active_pane == pane_id;
         let fallback_pane = tab.remove_pane(pane_id)?;
+
         if removed_active_pane {
             let _focused = tab.focus_pane(fallback_pane)?;
         }
+
         Ok(PaneExitOutcome::Removed)
     }
 
     fn close_active_pane(&mut self, exited_at: u64) -> rootcause::Result<ClosePaneOutcome> {
         let active_tab_index = self.active_tab_index()?;
+
         let final_pane = self.entries.len() == 1
             && self
                 .entries
@@ -80,6 +87,7 @@ impl SessionLayout {
                 .ok_or_else(|| report!("muxr active tab index is outside server layout"))?
                 .pane_count()
                 == 1;
+
         let active_pane = self
             .entries
             .get(active_tab_index)
@@ -91,6 +99,7 @@ impl SessionLayout {
                 .get_mut(active_tab_index)
                 .ok_or_else(|| report!("muxr active tab index is outside server layout"))?
                 .mark_pane_closed(active_pane, exited_at)?;
+
             return Ok(ClosePaneOutcome::Final { pane_id: active_pane });
         }
 
@@ -107,6 +116,7 @@ impl SessionLayout {
                 .entries
                 .get_mut(active_tab_index)
                 .ok_or_else(|| report!("muxr active tab index is outside server layout"))?;
+
             let fallback_pane = tab.remove_pane(active_pane)?;
             let _focused = tab.focus_pane(fallback_pane)?;
         }
@@ -126,6 +136,7 @@ impl Tab {
         };
 
         pane.mark_closed(exited_at);
+
         Ok(())
     }
 
@@ -140,6 +151,7 @@ impl Tab {
         };
 
         pane.mark_process_exited(exited_at, exit_status);
+
         Ok(())
     }
 }
@@ -149,6 +161,7 @@ impl PaneTree {
         let Some(fallback_pane) = self.remove_pane_from_split(pane_id)? else {
             return Err(report!("muxr pane is missing from server layout").attach(format!("pane_id={pane_id}")));
         };
+
         Ok(fallback_pane)
     }
 
@@ -162,6 +175,7 @@ impl PaneTree {
                     let replacement = (**second).clone();
                     let fallback_pane = replacement.first_pane_id();
                     *self = replacement;
+
                     Ok(Some(fallback_pane))
                 } else {
                     first.remove_pane_from_split(pane_id)
@@ -172,6 +186,7 @@ impl PaneTree {
                     let replacement = (**first).clone();
                     let fallback_pane = replacement.first_pane_id();
                     *self = replacement;
+
                     Ok(Some(fallback_pane))
                 } else {
                     second.remove_pane_from_split(pane_id)
@@ -192,6 +207,7 @@ impl PaneTree {
 pub fn handle_close_pane_cmd_client(state: &mut ClientSessionState<'_>) -> rootcause::Result<ClosePaneClientOutcome> {
     let previous_pane = state.layout.active_pane_id()?;
     fullscreen::clear_active_tab_for_layout_mutation(state);
+
     match handle_close_pane_cmd(state.config, state.layout, state.runtimes)? {
         ClosePaneOutcome::Final { pane_id } => Ok(ClosePaneClientOutcome::Final { pane_id }),
         ClosePaneOutcome::Removed { pane_id } => Ok(ClosePaneClientOutcome::Removed { pane_id, previous_pane }),
@@ -213,11 +229,14 @@ fn handle_close_pane_cmd(
     // Closing removes the runtime, so any title-derived cwd must be synced before queued PTY events disappear.
     let _synced = runtimes.sync_layout_terminal_titles(layout);
     let outcome = layout.close_active_pane(exited_at)?;
+
     let pane_id = match &outcome {
         ClosePaneOutcome::Final { pane_id } | ClosePaneOutcome::Removed { pane_id } => *pane_id,
     };
+
     runtimes.remove(pane_id);
     persisted::write_metadata(&config.paths, layout)?;
+
     Ok(outcome)
 }
 
@@ -274,6 +293,7 @@ mod tests {
             state_test_helpers::layout_active_tab_pane_ids(&layout)?,
             eq(vec!["pane-1"])
         );
+
         Ok(())
     }
 
@@ -286,11 +306,13 @@ mod tests {
             state_test_helpers::metadata("sh", 2),
             PaneSplitAxis::Vertical,
         )?;
+
         layout.split_active_pane(
             MuxrConfig::new()?.layout,
             state_test_helpers::metadata("sh", 3),
             PaneSplitAxis::Horizontal,
         )?;
+
         state_test_helpers::force_balanced_test_split_ratio(&mut layout)?;
         let close = layout.close_active_pane(3)?;
 
@@ -312,6 +334,7 @@ mod tests {
                 ("pane-2".to_owned(), 41, 0, 39, 24),
             ])
         );
+
         Ok(())
     }
 
@@ -323,43 +346,55 @@ mod tests {
         fs::create_dir_all(&config.paths.root).context("failed to create muxr test session root")?;
         let mut layout = SessionLayout::initial(&config.session, state_test_helpers::metadata("sh", 1))?;
         let terminal_size = TerminalSize::new(80, 24)?;
+
         let start_seed = SessionStartSeed {
             layout: layout.clone(),
             startup_cmds: Vec::new(),
         };
+
         let mut runtimes = PaneRuntimes::spawn_for_start_seed(
             &config,
             &start_seed,
             &terminal_size,
             Arc::new(tokio::sync::Notify::new()),
         )?;
+
         let pane_id = PaneId::new(1)?;
+
         {
             let handle = runtimes.handle(pane_id)?;
             let _scrolled_to_bottom = handle.write_input(b"\x1b]2;~\x07\n")?;
         }
 
         let started_at = Instant::now();
+
         loop {
             let title = runtimes.handle(pane_id)?.terminal_title();
+
             if title.as_deref() == Some("~") {
                 break;
             }
+
             if started_at.elapsed() > SERVER_READY_TIMEOUT {
                 return Err(report!("timed out waiting for muxr test terminal title"));
             }
+
             thread::sleep(Duration::from_millis(10));
         }
 
         let outcome = crate::pane::close::tests::handle_close_pane_cmd(&config, &mut layout, &mut runtimes)?;
 
         assert_that!(outcome, eq(ClosePaneOutcome::Final { pane_id }));
+
         let persisted = crate::state::persisted::load_metadata(&config.paths, &config.session)?
             .ok_or_else(|| report!("expected muxr layout metadata"))?;
+
         let pane = persisted
             .pane(pane_id)
             .ok_or_else(|| report!("expected persisted muxr pane").attach(format!("pane_id={pane_id}")))?;
+
         assert_that!(pane.cwd, eq("~"));
+
         Ok(())
     }
 }

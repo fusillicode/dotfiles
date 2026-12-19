@@ -290,6 +290,7 @@ impl<'de> Deserialize<'de> for Pos {
         D: Deserializer<'de>,
     {
         let t = RawPos::deserialize(deserializer)?;
+
         Ok(Self::from(t))
     }
 }
@@ -324,6 +325,7 @@ impl Poppable for Pos {
         // 2. The Lua stack has at least one value to pop
         unsafe {
             let obj = Object::pop(lstate)?;
+
             Self::from_object(obj).map_err(nvim_oxi::lua::Error::pop_error_from_err::<Self, _>)
         }
     }
@@ -335,6 +337,7 @@ fn get_selection(bounds: &mut SelectionBounds, is_linewise: bool) -> Option<Sele
     // Handle linewise mode: grab full lines
     if is_linewise {
         let end_lnum = bounds.end().lnum;
+
         let last_line = current_buffer
             .get_line(end_lnum)
             .inspect_err(|err| {
@@ -343,9 +346,11 @@ fn get_selection(bounds: &mut SelectionBounds, is_linewise: bool) -> Option<Sele
                 ));
             })
             .ok()?;
+
         // Adjust bounds to start at column 0 and end at the last line's length
         bounds.start.col = 0;
         bounds.end.col = last_line.len();
+
         // end.lnum inclusive for lines range
         let lines = current_buffer
             .get_lines(bounds.start().lnum..=bounds.end().lnum, false)
@@ -355,6 +360,7 @@ fn get_selection(bounds: &mut SelectionBounds, is_linewise: bool) -> Option<Sele
                 ));
             })
             .ok()?;
+
         return Some(Selection::new(bounds.clone(), lines));
     }
 
@@ -417,9 +423,11 @@ fn get_line_range_selection(line1: usize, line2: usize) -> Option<Selection> {
     if line2 < line1 {
         return None;
     }
+
     let start_lnum = line1.checked_sub(1)?;
     let end_lnum = line2.checked_sub(1)?;
     let current_buffer = Buffer::current();
+
     let last_line = current_buffer
         .get_line(end_lnum)
         .inspect_err(|err| {
@@ -428,6 +436,7 @@ fn get_line_range_selection(line1: usize, line2: usize) -> Option<Selection> {
             ));
         })
         .ok()?;
+
     let selected_lines = current_buffer
         .get_lines(start_lnum..=end_lnum, true)
         .inspect_err(|err| {
@@ -436,6 +445,7 @@ fn get_line_range_selection(line1: usize, line2: usize) -> Option<Selection> {
             ));
         })
         .ok()?;
+
     let bounds = SelectionBounds {
         buf_id: current_buffer.handle(),
         start: Bound {
@@ -514,6 +524,7 @@ mod tests {
 
         assert_that!(result, ok(anything()));
         let bounds = result.expect("selection bounds should parse");
+
         let selection = Selection::new(
             bounds,
             vec![nvim_oxi::String::from("{\"b\":2}"), nvim_oxi::String::from("x")].into_iter(),

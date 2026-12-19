@@ -77,9 +77,11 @@ impl Cmd {
         let args = Arguments::from_env();
         let help = Help::from_args(&args.clone().finish());
         let command = Self::try_from(args);
+
         if command.is_err() {
             writeln!(stderr, "{}", help.text())?;
         }
+
         command
     }
 }
@@ -90,6 +92,7 @@ impl TryFrom<Arguments> for Cmd {
     fn try_from(mut args: Arguments) -> Result<Self, Self::Error> {
         let raw_args = args.clone().finish();
         let handles_own_help = raw_args.first().is_some_and(|arg| arg == "arty" || arg == "checku");
+
         if !handles_own_help && args.contains("--help") {
             return Ok(Self::Help(Help::from_args(&args.finish())));
         }

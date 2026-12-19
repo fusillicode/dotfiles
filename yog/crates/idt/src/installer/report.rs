@@ -40,6 +40,7 @@ impl InstallationReport {
                     "{name} error installing {check_statuses}\n{}",
                     format!("{error:#?}").red()
                 )?;
+
                 return Err(error);
             }
             Self::Installed { health_check, .. } => match health_check {
@@ -55,6 +56,7 @@ impl InstallationReport {
                         bin_name.color(color),
                         format!("{error:#?}").red()
                     )?;
+
                     return Err(error);
                 }
                 HealthCheckOutcome::NotRun | HealthCheckOutcome::Unavailable => {
@@ -66,8 +68,10 @@ impl InstallationReport {
         if let Err(error) = written {
             // Preserve the stdout error if stderr also fails.
             let _ = writeln!(stderr, "could not write installation report for {bin_name}: {error}");
+
             return Err(error.into());
         }
+
         Ok(())
     }
 
@@ -145,6 +149,7 @@ mod tests {
             health_check: HealthCheckOutcome::Unavailable,
             total_duration: Duration::ZERO,
         };
+
         let mut stdout: &mut [u8] = &mut [];
         let mut stderr = Vec::new();
 
@@ -170,6 +175,7 @@ mod tests {
         #[values("passed", "failed", "unavailable")] status: &str,
     ) {
         let duration = Duration::from_millis(3);
+
         let health_check = match status {
             "passed" => HealthCheckOutcome::Passed {
                 duration,
@@ -181,17 +187,20 @@ mod tests {
             },
             _ => HealthCheckOutcome::Unavailable,
         };
+
         let report = InstallationReport::Installed {
             artifact_duration: Duration::from_secs(2),
             checksum,
             health_check,
             total_duration: Duration::from_secs(3),
         };
+
         let expected_color = if status == "failed" {
             AnsiColors::Red
         } else {
             success_color
         };
+
         let expected_health_time = if status == "unavailable" { "None" } else { "Some(3ms)" };
 
         let actual = (report.color(), report.check_statuses(), report.timing());
@@ -210,6 +219,7 @@ mod tests {
     fn test_installation_report_when_installation_fails_uses_red_and_marks_health_not_run() {
         let error: rootcause::Report = rootcause::report!("installation failed");
         let expected_error = error.to_string();
+
         let report = InstallationReport::InstallFailed {
             install_duration: Duration::from_secs(2),
             error,
@@ -230,6 +240,7 @@ mod tests {
                 None
             )
         );
+
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let result = report.write("tool", &mut stdout, &mut stderr);

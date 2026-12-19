@@ -44,8 +44,10 @@ pub fn handle_mouse_event_client_request(
     let Some(region) = crate::screen_render::visible_pane_region_snapshot_at_position(state, event.position)? else {
         return Ok(PaneMouseClientOutcome::unchanged());
     };
+
     let handle = state.runtimes.handle(*region.id())?;
     let action = PaneMouseAction::from_event(event, handle.application_mode());
+
     match action {
         PaneMouseAction::ForwardToPty { focus, protocol } => {
             // Focus-reporting apps must observe the pane transition before the click bytes; only the layout render can
@@ -55,11 +57,13 @@ pub fn handle_mouse_event_client_request(
             } else {
                 PaneFocusClientOutcome::Unchanged
             };
+
             let prepared_input = state.pane_tracked_processes.prepare_for_input(
                 *region.id(),
                 TrackedProcessUserInteraction::MayEcho,
                 &handle,
             );
+
             let viewport_move = match handle.write_mouse_event(event, &region, protocol)? {
                 PtyMouseWrite::Ignored => {
                     return Ok(PaneMouseClientOutcome {
@@ -70,12 +74,14 @@ pub fn handle_mouse_event_client_request(
                 }
                 PtyMouseWrite::Sent(viewport_move) => viewport_move,
             };
+
             let tracked_process_change = state.pane_tracked_processes.record_client_user_interaction(
                 state.layout,
                 *region.id(),
                 TrackedProcessUserInteraction::MayEcho,
                 prepared_input,
             )?;
+
             Ok(PaneMouseClientOutcome {
                 focus,
                 render_signal: PaneRenderSignal::from_dmg_and_deadline(
@@ -98,13 +104,16 @@ pub fn handle_mouse_event_client_request(
                 TrackedProcessUserInteraction::MayEcho,
                 &handle,
             );
+
             let viewport_move = handle.write_faux_scroll_input(direction, cursor_key_mode)?;
+
             let tracked_process_change = state.pane_tracked_processes.record_client_user_interaction(
                 state.layout,
                 *region.id(),
                 TrackedProcessUserInteraction::MayEcho,
                 prepared_input,
             )?;
+
             Ok(PaneMouseClientOutcome {
                 focus: PaneFocusClientOutcome::Unchanged,
                 render_signal: PaneRenderSignal::from_dmg_and_deadline(
@@ -120,6 +129,7 @@ pub fn handle_mouse_event_client_request(
         }
         PaneMouseAction::ScrollHistory { direction } => {
             let outcome = scroll::handle_scroll_pane_wheel_client_request(event.position, direction, state)?;
+
             Ok(PaneMouseClientOutcome {
                 focus: PaneFocusClientOutcome::Unchanged,
                 render_signal: outcome.render_signal,
@@ -147,7 +157,9 @@ pub fn encode_pty_mouse_event(
     let Some((row, col)) = pane_local_mouse_position(event.position, region) else {
         return Ok(None);
     };
+
     let row = row.checked_add(1).ok_or_else(|| report!("muxr mouse row overflowed"))?;
+
     let col = col
         .checked_add(1)
         .ok_or_else(|| report!("muxr mouse column overflowed"))?;
@@ -191,12 +203,14 @@ impl PaneMouseAction {
                     protocol,
                 };
             }
+
             if mode.screen_mode == TerminalScreenMode::Alternate {
                 return Self::FauxScrollPty {
                     cursor_key_mode: mode.cursor_key_mode,
                     direction,
                 };
             }
+
             return Self::ScrollHistory { direction };
         }
 
@@ -246,6 +260,7 @@ fn pane_local_mouse_position(position: ClientMousePosition, region: &PaneRegionS
     if region.containment(position.row, position.col) == PaneRegionContainment::Outside {
         return None;
     }
+
     Some((
         position.row.checked_sub(region.row())?,
         position.col.checked_sub(region.col())?,
@@ -257,6 +272,7 @@ fn sgr_mouse_event_bytes(event: ClientMouseEvent, row: u16, col: u16) -> Vec<u8>
         ClientMouseEventPhase::Press => "M",
         ClientMouseEventPhase::Release => "m",
     };
+
     format!("\x1b[<{};{col};{row}{final_byte}", event.button).into_bytes()
 }
 
@@ -266,6 +282,7 @@ fn default_mouse_event_bytes(event: ClientMouseEvent, row: u16, col: u16) -> Opt
     } else {
         event.button
     };
+
     let button = u8::try_from(button.checked_add(32)?).ok()?;
     let col = u8::try_from(col.checked_add(32)?).ok()?;
     let row = u8::try_from(row.checked_add(32)?).ok()?;
@@ -279,10 +296,12 @@ fn utf8_mouse_event_bytes(event: ClientMouseEvent, row: u16, col: u16) -> Option
     } else {
         event.button
     };
+
     let mut bytes = b"\x1b[M".to_vec();
     push_utf8_mouse_value(&mut bytes, button.checked_add(32)?)?;
     push_utf8_mouse_value(&mut bytes, col.checked_add(32)?)?;
     push_utf8_mouse_value(&mut bytes, row.checked_add(32)?)?;
+
     Some(bytes)
 }
 
@@ -290,6 +309,7 @@ fn push_utf8_mouse_value(bytes: &mut Vec<u8>, value: u16) -> Option<()> {
     let ch = char::from_u32(u32::from(value))?;
     let mut encoded = [0; 4];
     bytes.extend_from_slice(ch.encode_utf8(&mut encoded).as_bytes());
+
     Some(())
 }
 
@@ -313,6 +333,7 @@ mod tests {
             phase: ClientMouseEventPhase::Press,
             position: ClientMousePosition { row: 4, col: 7 },
         };
+
         let region = PaneRegionSnapshot::new(muxr_core::PaneId::new(1)?, 5, 3, 10, 4, PaneMouseMode::ButtonMotion, 0)?;
 
         assert_that!(
@@ -326,6 +347,7 @@ mod tests {
             )?,
             eq(Some(b"\x1b[<0;3;2M".to_vec()))
         );
+
         Ok(())
     }
 
@@ -336,6 +358,7 @@ mod tests {
             phase: ClientMouseEventPhase::Press,
             position: ClientMousePosition { row: 4, col: 7 },
         };
+
         let region = PaneRegionSnapshot::new(muxr_core::PaneId::new(1)?, 5, 3, 10, 4, PaneMouseMode::ButtonMotion, 0)?;
 
         assert_that!(
@@ -349,6 +372,7 @@ mod tests {
             )?,
             eq(None)
         );
+
         Ok(())
     }
 
@@ -359,6 +383,7 @@ mod tests {
             phase: ClientMouseEventPhase::Press,
             position: ClientMousePosition { row: 4, col: 7 },
         };
+
         let region = PaneRegionSnapshot::new(muxr_core::PaneId::new(1)?, 5, 3, 10, 4, PaneMouseMode::ButtonMotion, 0)?;
 
         assert_that!(
@@ -372,6 +397,7 @@ mod tests {
             )?,
             eq(None)
         );
+
         Ok(())
     }
 
@@ -382,6 +408,7 @@ mod tests {
             phase: ClientMouseEventPhase::Press,
             position: ClientMousePosition { row: 4, col: 7 },
         };
+
         let region = PaneRegionSnapshot::new(muxr_core::PaneId::new(1)?, 5, 3, 10, 4, PaneMouseMode::AnyMotion, 0)?;
 
         assert_that!(
@@ -395,6 +422,7 @@ mod tests {
             )?,
             eq(Some(b"\x1b[<35;3;2M".to_vec()))
         );
+
         Ok(())
     }
 
@@ -405,6 +433,7 @@ mod tests {
             phase: ClientMouseEventPhase::Press,
             position: ClientMousePosition { row: 4, col: 7 },
         };
+
         let region = PaneRegionSnapshot::new(muxr_core::PaneId::new(1)?, 5, 3, 10, 4, PaneMouseMode::ButtonMotion, 0)?;
 
         assert_that!(
@@ -418,6 +447,7 @@ mod tests {
             )?,
             eq(Some(b"\x1b[M #\"".to_vec()))
         );
+
         Ok(())
     }
 
@@ -426,10 +456,12 @@ mod tests {
     #[case::wheel_down(65)]
     fn test_resolve_pane_mouse_action_when_wheel_is_reported_forwards_to_pty(#[case] button: u16) {
         let event = mouse_press(button);
+
         let protocol = TerminalMouseProtocol {
             encoding: TerminalMouseProtocolEncoding::Sgr,
             mode: TerminalMouseProtocolMode::Press,
         };
+
         let mode = application_mode(
             TerminalScreenMode::Normal,
             TerminalCursorKeyMode::Normal,
@@ -487,10 +519,12 @@ mod tests {
     #[test]
     fn test_resolve_pane_mouse_action_when_click_is_reported_forwards_to_pty_and_focuses() {
         let event = mouse_press(0);
+
         let protocol = TerminalMouseProtocol {
             encoding: TerminalMouseProtocolEncoding::Sgr,
             mode: TerminalMouseProtocolMode::Press,
         };
+
         let mode = application_mode(
             TerminalScreenMode::Normal,
             TerminalCursorKeyMode::Normal,
@@ -535,10 +569,12 @@ mod tests {
     #[test]
     fn test_resolve_pane_mouse_action_when_button_motion_is_reported_forwards_motion() {
         let event = mouse_press(32);
+
         let protocol = TerminalMouseProtocol {
             encoding: TerminalMouseProtocolEncoding::Sgr,
             mode: TerminalMouseProtocolMode::ButtonMotion,
         };
+
         let mode = application_mode(
             TerminalScreenMode::Normal,
             TerminalCursorKeyMode::Normal,

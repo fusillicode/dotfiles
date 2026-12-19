@@ -16,12 +16,6 @@ pub(super) enum InputFiles {
     Git(GitScope),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum GitScope {
-    All,
-    New,
-}
-
 impl InputFiles {
     pub(super) fn resolve(self) -> rootcause::Result<Vec<PathBuf>> {
         match self {
@@ -29,6 +23,12 @@ impl InputFiles {
             Self::Git(scope) => git_paths(scope),
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum GitScope {
+    All,
+    New,
 }
 
 fn git_paths(scope: GitScope) -> rootcause::Result<Vec<PathBuf>> {

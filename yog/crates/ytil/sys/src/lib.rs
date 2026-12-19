@@ -44,6 +44,7 @@ pub fn join<T>(join_handle: JoinHandle<rootcause::Result<T>>) -> Result<T, Repor
 /// - `open` command fails.
 pub fn open(arg: &str) -> rootcause::Result<()> {
     let cmd = "open";
+
     Command::new("sh")
         .arg("-c")
         .arg(format!("{cmd} '{arg}'"))
@@ -53,6 +54,7 @@ pub fn open(arg: &str) -> rootcause::Result<()> {
         .exit_ok()
         .context("error cmd exit not ok")
         .attach_with(|| format!("cmd={cmd:?} arg={arg:?}"))?;
+
     Ok(())
 }
 
@@ -73,7 +75,9 @@ impl SysInfo {
             .exec()
             .context("error running cmd")
             .attach(r#"cmd="uname" arg="-mo""#)?;
+
         let s = ytil_cmd::extract_success_output(&output)?;
+
         Self::from_str(s.as_str())
     }
 }
@@ -89,6 +93,7 @@ impl FromStr for SysInfo {
             .ok_or_else(|| report!("error missing os part in uname output"))
             .attach_with(|| format!("output={output:?}"))
             .and_then(Os::from_str)?;
+
         let arch = os_arch
             .next()
             .ok_or_else(|| report!("error missing arch part in uname output"))
@@ -175,6 +180,7 @@ mod tests {
     #[test]
     fn test_os_from_str_when_unknown_input_returns_error_with_message() {
         let result = Os::from_str("unknown");
+
         assert_that!(
             (result).map(|_| ()),
             err(displays_as(contains_substring("error unknown normalized os value")))

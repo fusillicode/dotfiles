@@ -16,6 +16,7 @@ struct Receipt {
 
 fn parse_receipts(stdout: &[u8]) -> rootcause::Result<Vec<Receipt>> {
     let text = std::str::from_utf8(stdout)?;
+
     text.lines()
         .map(|line| serde_json::from_str(line).map_err(Into::into))
         .collect()
@@ -24,6 +25,7 @@ fn parse_receipts(stdout: &[u8]) -> rootcause::Result<Vec<Receipt>> {
 #[test]
 fn test_checku_when_launcher_passes_an_extra_descriptor_keeps_it_out_of_the_check() {
     let dir = tempfile::tempdir().expect("check directory");
+
     let commands = json!([[
         "/bin/sh",
         "-c",
@@ -41,9 +43,11 @@ fn test_checku_when_launcher_passes_an_extra_descriptor_keeps_it_out_of_the_chec
 
     assert!(output.status.success(), "{output:?}");
     let receipts = parse_receipts(&output.stdout).expect("parse check receipts");
+
     let [receipt] = receipts.as_slice() else {
         panic!("expected one check receipt: {receipts:?}");
     };
+
     assert_eq!(fs::read(&receipt.log).expect("read check log"), b"descriptor closed");
 }
 
@@ -62,9 +66,11 @@ fn test_checku_when_umask_is_022_creates_a_private_batch_directory() {
 
     assert!(output.status.success(), "{output:?}");
     let receipts = parse_receipts(&output.stdout).expect("parse check receipts");
+
     let [receipt] = receipts.as_slice() else {
         panic!("expected one check receipt: {receipts:?}");
     };
+
     let batch = receipt.log.parent().expect("batch log directory");
     let mode = fs::metadata(batch).expect("batch metadata").permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
@@ -76,6 +82,7 @@ fn test_checku_when_batch_has_failures_records_each_check_and_returns_first_fail
     let dir = tempfile::tempdir().expect("check directory");
     let logs = dir.path().join("--help");
     fs::create_dir(&logs).expect("create log parent");
+
     let commands = json!([
         [
             "sh",
@@ -100,10 +107,13 @@ fn test_checku_when_batch_has_failures_records_each_check_and_returns_first_fail
     assert_eq!(output.status.code(), Some(7), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
     let actual = parse_receipts(&output.stdout).expect("parse check receipts");
+
     let [first, second, missing, last] = actual.as_slice() else {
         panic!("expected four check receipts: {actual:?}");
     };
+
     let batch = first.log.parent().expect("batch log directory");
+
     assert_eq!(
         batch.parent(),
         Some(logs.canonicalize().expect("canonical log parent").as_path())
@@ -117,6 +127,7 @@ fn test_checku_when_batch_has_failures_records_each_check_and_returns_first_fail
         fs::read_to_string(&last.log).expect("read last log"),
         "ran after failure\n"
     );
+
     let start_error = fs::read_to_string(&missing.log).expect("read launch error log");
     assert_ne!(start_error.trim_end(), "");
     assert_eq!(
@@ -209,9 +220,11 @@ fn test_checku_when_executable_format_is_invalid_records_launch_failure(#[case] 
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(!dir.path().join("ran").exists());
     let actual = parse_receipts(&output.stdout).expect("parse check receipts");
+
     let [receipt] = actual.as_slice() else {
         panic!("expected one check receipt: {actual:?}");
     };
+
     let log = &receipt.log;
     let error = fs::read_to_string(log).expect("read launch error log");
     assert_ne!(error.trim_end(), "");
@@ -253,9 +266,11 @@ fn test_checku_when_path_has_a_later_valid_script_runs_it_with_unicode_arguments
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(!dir.path().join("ran").exists());
     let actual = parse_receipts(&output.stdout).expect("parse check receipts");
+
     let [receipt] = actual.as_slice() else {
         panic!("expected one check receipt: {actual:?}");
     };
+
     let log = &receipt.log;
     assert_eq!(fs::read_to_string(log).expect("read check log"), "caffè ☕\n");
     assert_eq!(
@@ -273,6 +288,7 @@ fn test_checku_when_path_has_a_later_valid_script_runs_it_with_unicode_arguments
 fn test_checku_when_child_is_signaled_records_signal_and_returns_shell_status() {
     let dir = tempfile::tempdir().expect("check directory");
     let commands = json!([["sh", "-c", "kill -TERM $$"]]).to_string();
+
     let output = crate::agg_command()
         .current_dir(dir.path())
         .args(["checku", ".", &commands])
@@ -281,10 +297,13 @@ fn test_checku_when_child_is_signaled_records_signal_and_returns_shell_status() 
 
     assert_eq!(output.status.code(), Some(143), "{output:?}");
     let actual = parse_receipts(&output.stdout).expect("parse check receipts");
+
     let [receipt] = actual.as_slice() else {
         panic!("expected one check receipt: {actual:?}");
     };
+
     let batch = receipt.log.parent().expect("batch log directory");
+
     assert_eq!(
         actual,
         vec![Receipt {

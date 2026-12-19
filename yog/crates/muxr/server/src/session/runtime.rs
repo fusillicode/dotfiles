@@ -157,6 +157,7 @@ impl ClientSessionTaskRuntime {
             &mut self.state.pane_runtimes,
         )
         .await;
+
         match self
             .completion_sender
             .try_send(SessionClientTaskMessage::Finished(self.state))
@@ -168,6 +169,7 @@ impl ClientSessionTaskRuntime {
                 client::state_handoff_failed("channel_full");
             }
         }
+
         match result {
             Ok(completion) => completion.finish().await,
             Err(error) => Err(error),
@@ -188,6 +190,7 @@ impl SessionRuntime {
         let metadata = SessionMetadata::try_from(config)?;
         let start_seed = SessionStartSeed::load(config, metadata)?;
         let pane_runtimes = PaneRuntimes::spawn_for_start_seed(config, &start_seed, initial_size, pane_exit_notify)?;
+
         Ok(Self {
             state: Some(SessionRuntimeState {
                 layout: start_seed.layout,
@@ -240,6 +243,7 @@ impl SessionRuntime {
         let Some(state) = &mut self.state else {
             return Ok(ReapResult::NoExitedPanes);
         };
+
         reap_exited_panes(config, &mut state.layout, &mut state.pane_runtimes)
     }
 
@@ -262,12 +266,14 @@ impl SessionRuntime {
         if self.state.is_none() {
             return SessionHandshakeOutcome::Respond(ServerEvent::Error(ServerError::ClientAlreadyAttached));
         }
+
         if attach_request.session != config.session {
             return SessionHandshakeOutcome::Respond(ServerEvent::Error(ServerError::SessionMismatch {
                 expected: config.session.clone(),
                 actual: attach_request.session,
             }));
         }
+
         SessionHandshakeOutcome::AttachAccepted(attach_request)
     }
 
@@ -284,6 +290,7 @@ pub fn reap_exited_panes(
     runtimes: &mut PaneRuntimes,
 ) -> rootcause::Result<ReapResult> {
     let exited_panes = runtimes.exited_panes()?;
+
     if exited_panes.is_empty() {
         return Ok(ReapResult::NoExitedPanes);
     }
@@ -292,14 +299,18 @@ pub fn reap_exited_panes(
     let mut final_pane_removed = false;
     let _synced = runtimes.sync_layout_terminal_titles(layout);
     let mut removed_panes = Vec::new();
+
     for (pane_id, exit_status) in &exited_panes {
         match layout.remove_exited_pane(*pane_id, exited_at, exit_status.clone())? {
             PaneExitOutcome::Final => final_pane_removed = true,
             PaneExitOutcome::Removed => {}
         }
+
         removed_panes.push(*pane_id);
     }
+
     persisted::write_metadata(&config.paths, layout)?;
+
     for pane_id in &removed_panes {
         runtimes.remove(*pane_id);
     }
@@ -339,40 +350,52 @@ mod tests {
         let log = crate::session::tracing::collect_test_log(&session, || {
             runtime.block_on(async {
                 let terminal_size = TerminalSize::new(80, 24)?;
+
                 let attach_request = AttachRequest {
                     session: config.session.clone(),
                     terminal_size,
                 };
 
                 crate::session::files::prepare_session_dirs(&config.paths)?;
+
                 let mut session_runtime = SessionRuntime::spawn(
                     &config,
                     &attach_request.terminal_size,
                     Arc::new(tokio::sync::Notify::new()),
                 )?;
+
                 let (completion_sender, _completion_receiver) = tokio::sync::mpsc::channel(1);
+
                 let blocked_state = SessionRuntimeState {
                     layout: SessionLayout::initial(&config.session, metadata("sh", 1))?,
                     pane_runtimes: pane_runtime_test_helpers::empty_runtimes(),
                 };
+
                 completion_sender
                     .send(SessionClientTaskMessage::Finished(blocked_state))
                     .await
                     .map_err(|_| report!("failed to pre-fill client-session completion channel"))?;
+
                 let task_runtime = session_runtime
                     .client_session_task_runtime(completion_sender, Arc::new(DeleteSessions::default()))?;
+
                 let listener = ServerListener::bind(&config.paths.socket)?;
+
                 let (mut client_connection, server_connection) =
                     tokio::try_join!(ClientConnection::connect(&config.paths.socket), listener.accept())?;
 
                 let client_session = task_runtime.run_client_session(&config, server_connection, attach_request);
+
                 let detached_client = async {
                     client_connection.send_request(&ClientRequest::Detach).await?;
+
                     read_connection_until_detached(&mut client_connection).await
                 };
+
                 let (client_session_result, detached_client_result) = tokio::join!(client_session, detached_client);
                 client_session_result?;
                 detached_client_result?;
+
                 Ok(())
             })
         })?;
@@ -380,6 +403,7 @@ mod tests {
         assert_that!(log, contains_substring("kind=\"client_session_state_handoff_failed\""));
         assert_that!(log, contains_substring("reason=\"channel_full\""));
         assert_that!(log, contains_substring("session=work"));
+
         Ok(())
     }
 

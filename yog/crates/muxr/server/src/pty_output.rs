@@ -24,6 +24,7 @@ pub async fn handle_pane_output_message(
             // may remain dirty behind the exited pane's marker.
             state.runtimes.acknowledge_output_wakeups();
             state.runtimes.retry_output_wakeups()?;
+
             match session::handle_reaped_panes(state, event_writer, timers).await? {
                 ReapedPanes::Unchanged => {}
                 ReapedPanes::LayoutChanged => {
@@ -32,6 +33,7 @@ pub async fn handle_pane_output_message(
                 }
                 ReapedPanes::Stop => return Ok(ClientSessionFlow::Disconnect),
             }
+
             Ok(ClientSessionFlow::Continue)
         }
         Some(SessionPaneOutputMessage::PaneOutputReady) => {
@@ -41,34 +43,41 @@ pub async fn handle_pane_output_message(
             let screen_dirty_panes = state.runtimes.take_screen_dirty_panes();
             let title_changes = state.runtimes.take_title_changes();
             let screen_dirty = !screen_dirty_panes.is_empty();
+
             let screen_dirty_visible = crate::screen_render::pane_ids_visible_render_dmg(
                 state.layout,
                 &state.pane_fullscreen,
                 &state.terminal_size,
                 &screen_dirty_panes,
             )?;
+
             // PTY output from hidden panes can still update titles/tracked-process state, but it must not make the
             // attached client rebuild the visible frame when the effective pane layout cannot show those cells.
             render_dmg.include_dmg(screen_dirty_visible.clone());
             // Start the coalescing window before bounded writer sends below; otherwise slow sends add another frame.
             timers.sync_render_deadline(render_dmg)?;
             let now = Instant::now();
+
             let tracked_process_changes = if screen_dirty {
                 let changes =
                     state
                         .pane_tracked_processes
                         .record_screen_dmg(state.runtimes, &screen_dirty_panes, now)?;
+
                 timers.schedule_output_activity_samples(&screen_dirty_panes)?;
+
                 changes
             } else {
                 TrackedProcessChanges::default()
             };
+
             if !title_changes.is_empty()
                 && crate::screen_render::flush_cmd_label_layout(event_writer, state, title_changes).await?
                     == ClientSessionFlow::Disconnect
             {
                 return Ok(ClientSessionFlow::Disconnect);
             }
+
             if tracked_process_changes.state_change()
                 == crate::pane::tracked_process::TrackedProcessStateChange::Changed
                 && crate::screen_render::flush_tracked_process_runtime_layout(
@@ -83,14 +92,17 @@ pub async fn handle_pane_output_message(
             {
                 return Ok(ClientSessionFlow::Disconnect);
             }
+
             // PTY exit status is sticky state. Detached exits wake the server loop through `pane_exit_notify`; while
             // attached, the bounded output channel is only a wakeup hint, so sweep the sticky state here.
             let reap = session::handle_reaped_panes(state, event_writer, timers).await?;
+
             let layout_changed = match reap {
                 ReapedPanes::Unchanged => false,
                 ReapedPanes::LayoutChanged => true,
                 ReapedPanes::Stop => return Ok(ClientSessionFlow::Disconnect),
             };
+
             if tracked_process_changes.deadline_change()
                 == crate::pane::tracked_process::TrackedProcessDeadlineChange::Changed
                 || layout_changed
@@ -99,6 +111,7 @@ pub async fn handle_pane_output_message(
                 // Reap/restore can change the focused pane, so both cases need one sync after the output turn settles.
                 timers.sync_tracked_process_quiet_deadline_for_layout(&state.pane_tracked_processes, state.layout)?;
             }
+
             Ok(ClientSessionFlow::Continue)
         }
         None => Ok(ClientSessionFlow::Disconnect),

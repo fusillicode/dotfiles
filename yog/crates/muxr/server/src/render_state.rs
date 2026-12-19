@@ -21,11 +21,13 @@ impl ClientRenderDmg {
 
     pub fn panes(pane_ids: impl IntoIterator<Item = PaneId>) -> Self {
         let mut pane_ids_out = SmallVec::new();
+
         for pane_id in pane_ids {
             if !pane_ids_out.contains(&pane_id) {
                 pane_ids_out.push(pane_id);
             }
         }
+
         if pane_ids_out.is_empty() {
             Self::Clean
         } else {

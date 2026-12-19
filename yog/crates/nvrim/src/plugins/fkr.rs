@@ -37,8 +37,10 @@ fn insert_string(_: ()) {
 
     let callback = {
         let opts = opts.clone();
+
         move |choice_idx| {
             let selected_opt: Option<&FkrOption> = opts.get(choice_idx);
+
             if let Some(selected_opt) = selected_opt {
                 Buffer::current().set_text_at_cursor_pos(&selected_opt.gen_string());
             }

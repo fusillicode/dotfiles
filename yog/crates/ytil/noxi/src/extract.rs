@@ -26,6 +26,7 @@ impl OxiExtract for nvim_oxi::String {
         let out = Self::try_from(value.clone())
             .context("unexpected object kind")
             .attach_with(|| unexpected_kind_error_msg(value, key, dict, ObjectKind::String))?;
+
         Ok(out.to_string())
     }
 }
@@ -39,6 +40,7 @@ impl OxiExtract for Integer {
         let out = Self::try_from(value.clone())
             .context("unexpected object kind")
             .attach_with(|| unexpected_kind_error_msg(value, key, dict, ObjectKind::Integer))?;
+
         Ok(out)
     }
 }

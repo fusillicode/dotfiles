@@ -20,14 +20,17 @@ pub struct Hadolint<'a> {
 impl SystemDependent for Hadolint<'_> {
     fn target_arch_and_os(&self) -> (&str, &str) {
         let SysInfo { os, arch } = self.sys_info;
+
         let os = match os {
             Os::MacOs => "macos",
             Os::Linux => "linux",
         };
+
         let arch = match arch {
             Arch::Arm => "arm64",
             Arch::X86 => "x86_64",
         };
+
         (arch, os)
     }
 }
@@ -41,6 +44,7 @@ impl Installer for Hadolint<'_> {
         let (arch, os) = self.target_arch_and_os();
 
         let filename = format!("{0}-{os}-{arch}", self.bin_name());
+
         let checksums_url = format!(
             "https://github.com/{0}/{0}/releases/latest/download/checksums.sha256",
             self.bin_name()

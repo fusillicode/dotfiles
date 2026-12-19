@@ -31,15 +31,19 @@ const DEFAULT_JOBS: usize = 7;
 pub fn run(mut cli_args: Arguments, stdout: &mut impl Write, stderr: &mut impl Write) -> rootcause::Result<()> {
     if cli_args.contains("--help") {
         write!(stdout, "{}", crate::cmds::Help::RepoFix.text())?;
+
         return Ok(());
     }
+
     let options = match RepoFixOpts::try_from(cli_args.finish()) {
         Ok(options) => options,
         Err(error) => {
             writeln!(stderr, "{}", crate::cmds::Help::RepoFix.text())?;
+
             return Err(error);
         }
     };
+
     fix(&options, stdout, stderr)
 }
 
@@ -62,6 +66,7 @@ impl TryFrom<Vec<OsString>> for RepoFixOpts {
         let mut before_dash_dash = Vec::new();
         let mut after_dash_dash = Vec::new();
         let mut after_separator = false;
+
         for argument in raw {
             if after_separator {
                 after_dash_dash.push(argument);
@@ -74,10 +79,13 @@ impl TryFrom<Vec<OsString>> for RepoFixOpts {
 
         let mut cli_args = Arguments::from_vec(before_dash_dash);
         let mut clean = false;
+
         while cli_args.contains("--clean") {
             clean = true;
         }
+
         let mut jobs = WorkerCount::try_new(DEFAULT_JOBS)?;
+
         while let Some(value) = cli_args
             .opt_value_from_str::<_, usize>("--jobs")
             .map_err(|error| report!("--jobs requires a positive integer").attach(error.to_string()))?
@@ -86,16 +94,20 @@ impl TryFrom<Vec<OsString>> for RepoFixOpts {
         }
 
         let mut positionals = cli_args.finish();
+
         if let Some(option) = positionals
             .iter()
             .find(|argument| argument.to_string_lossy().starts_with('-'))
         {
             return Err(report!("unknown repo fix option").attach(format!("option={}", option.to_string_lossy())));
         }
+
         positionals.append(&mut after_dash_dash);
+
         let [directory] = positionals.as_slice() else {
             return Err(report!("expected exactly one repo directory"));
         };
+
         Ok(Self {
             directory: PathBuf::from(directory),
             clean,
@@ -169,13 +181,16 @@ fn fix(opts: &RepoFixOpts, stdout: &mut impl Write, stderr: &mut impl Write) -> 
         .bold(),
         directory.display()
     )?;
+
     write!(stdout, "{} ", "Continue? [y/N]".yellow().bold())?;
 
     stdout.flush()?;
     let mut confirmation = String::new();
     io::stdin().read_line(&mut confirmation)?;
+
     if !matches!(confirmation.trim(), "y" | "Y") {
         writeln!(stdout, "{}", "Cancelled before making changes".yellow().bold())?;
+
         return Ok(());
     }
 
@@ -193,6 +208,7 @@ fn fix(opts: &RepoFixOpts, stdout: &mut impl Write, stderr: &mut impl Write) -> 
             manifest.display()
         )?;
     }
+
     writeln!(
         stdout,
         "{} {} Cargo manifest(s) in {} workspace(s) across {} Git repo(s)",
@@ -211,6 +227,7 @@ fn fix(opts: &RepoFixOpts, stdout: &mut impl Write, stderr: &mut impl Write) -> 
                 workspace.root.display()
             )?;
         }
+
         for cleanup in clean_workspaces(&repo_discovery.workspaces, opts.jobs) {
             match cleanup {
                 Ok(workspace) => writeln!(
@@ -258,14 +275,17 @@ fn fix(opts: &RepoFixOpts, stdout: &mut impl Write, stderr: &mut impl Write) -> 
 fn validate_directory(directory: &Path) -> rootcause::Result<PathBuf> {
     let metadata =
         std::fs::symlink_metadata(directory).attach_with(|| format!("directory not found: {}", directory.display()))?;
+
     if metadata.file_type().is_symlink() {
         return Err(
             report!("refusing to use a symbolic-link directory").attach(format!("path={}", directory.display()))
         );
     }
+
     if !metadata.is_dir() {
         return Err(report!("not a directory").attach(format!("path={}", directory.display())));
     }
+
     Ok(std::fs::canonicalize(directory)
         .attach_with(|| format!("cannot canonicalize directory: {}", directory.display()))?)
 }
@@ -274,6 +294,7 @@ fn require_command(command: &str) -> rootcause::Result<()> {
     if Command::new(command).arg("--version").output().is_err() {
         return Err(report!("required command not found").attach(format!("command={command}")));
     }
+
     Ok(())
 }
 
@@ -281,6 +302,7 @@ fn collect_manifest_paths(directory: &Path) -> ManifestDiscovery {
     let mut manifests = Vec::new();
     let mut failures = Vec::new();
     collect_manifest_paths_recursive(directory, &mut manifests, &mut failures);
+
     ManifestDiscovery { manifests, failures }
 }
 
@@ -291,6 +313,7 @@ fn collect_manifest_paths_recursive(directory: &Path, manifests: &mut Vec<PathBu
             failures.push(Failure::Traversal {
                 message: format!("Cargo manifest discovery failed below {}: {error}", directory.display()),
             });
+
             return;
         }
     };
@@ -302,22 +325,28 @@ fn collect_manifest_paths_recursive(directory: &Path, manifests: &mut Vec<PathBu
                 failures.push(Failure::Traversal {
                     message: format!("reading entry below {} failed: {error}", directory.display()),
                 });
+
                 continue;
             }
         };
+
         let path = entry.path();
+
         let file_type = match entry.file_type() {
             Ok(file_type) => file_type,
             Err(error) => {
                 failures.push(Failure::Traversal {
                     message: format!("reading file type for {} failed: {error}", path.display()),
                 });
+
                 continue;
             }
         };
+
         if file_type.is_symlink() {
             continue;
         }
+
         if file_type.is_dir() {
             collect_manifest_paths_recursive(&path, manifests, failures);
         } else if file_type.is_file() && path.file_name() == Some(OsStr::new("Cargo.toml")) {
@@ -339,15 +368,18 @@ fn discover_repos(manifests: &[PathBuf]) -> RepoDiscovery {
         let Some(manifest_directory) = manifest.parent() else {
             continue;
         };
+
         let Some(repo) = repo_root(manifest_directory) else {
             skipped_manifests.push(manifest.clone());
             continue;
         };
+
         manifest_count = manifest_count.saturating_add(1);
 
         if repo_set.insert(repo.clone()) {
             repos.push(repo.clone());
         }
+
         let metadata = match cargo_metadata(manifest) {
             Ok(metadata) => metadata,
             Err(error) => {
@@ -355,6 +387,7 @@ fn discover_repos(manifests: &[PathBuf]) -> RepoDiscovery {
                     repo,
                     format!("could not resolve Cargo metadata for {}: {error}", manifest.display()),
                 ));
+
                 continue;
             }
         };
@@ -369,6 +402,7 @@ fn discover_repos(manifests: &[PathBuf]) -> RepoDiscovery {
                         metadata.workspace_root.display()
                     ),
                 ));
+
                 continue;
             }
         };
@@ -376,7 +410,9 @@ fn discover_repos(manifests: &[PathBuf]) -> RepoDiscovery {
         if workspace_set.contains(&root) {
             continue;
         }
+
         let workspace_manifest = root.join("Cargo.toml");
+
         let metadata = match cargo_metadata(&workspace_manifest) {
             Ok(metadata) => metadata,
             Err(error) => {
@@ -387,6 +423,7 @@ fn discover_repos(manifests: &[PathBuf]) -> RepoDiscovery {
                         workspace_manifest.display()
                     ),
                 ));
+
                 continue;
             }
         };
@@ -411,6 +448,7 @@ fn discover_repos(manifests: &[PathBuf]) -> RepoDiscovery {
 
 fn repo_root(directory: &Path) -> Option<PathBuf> {
     let repo = GitRepo::discover(directory).ok()?;
+
     std::fs::canonicalize(repo.workdir()?).ok()
 }
 
@@ -418,6 +456,7 @@ fn cargo_metadata(manifest: &Path) -> rootcause::Result<CargoMetadata> {
     let directory = manifest
         .parent()
         .ok_or_else(|| report!("Cargo manifest has no parent").attach(format!("manifest={}", manifest.display())))?;
+
     let output = Command::new("cargo")
         .args([
             "metadata",
@@ -447,6 +486,7 @@ fn clean_workspaces(workspaces: &[Workspace], jobs: WorkerCount) -> Vec<Result<W
 
     for workspace in workspaces {
         pending.push((workspace.clone(), spawn_cargo_clean(workspace)));
+
         if pending.len() >= jobs.into_inner() {
             cleanups.push(collect_cargo_cleanup(pending.remove(0)));
         }
@@ -455,11 +495,13 @@ fn clean_workspaces(workspaces: &[Workspace], jobs: WorkerCount) -> Vec<Result<W
     for cleanup in pending {
         cleanups.push(collect_cargo_cleanup(cleanup));
     }
+
     cleanups
 }
 
 fn spawn_cargo_clean(workspace: &Workspace) -> JoinHandle<std::io::Result<bool>> {
     let root = workspace.root.clone();
+
     thread::spawn(move || {
         Command::new("cargo")
             .arg("clean")
@@ -496,12 +538,14 @@ fn configure_workspace_target(workspace: &Workspace) -> rootcause::Result<PathBu
             workspace.target.display()
         )
     })?;
+
     let target = std::fs::canonicalize(&workspace.target).attach_with(|| {
         format!(
             "could not canonicalize workspace target directory: {}",
             workspace.target.display()
         )
     })?;
+
     if target == workspace.root || !target.starts_with(&workspace.root) {
         return Err(
             report!("Cargo target directory is outside its workspace").attach(format!(
@@ -517,11 +561,13 @@ fn configure_workspace_target(workspace: &Workspace) -> rootcause::Result<PathBu
         .arg(&target)
         .output()
         .attach_with(|| format!("could not inspect Time Machine exclusion: {}", target.display()))?;
+
     if !output.status.success() {
         return Err(report!("Time Machine exclusion inspection failed").attach(format!("target={}", target.display())));
     }
 
     let state = String::from_utf8_lossy(&output.stdout);
+
     match (state.contains("[Included]"), state.contains("[Excluded]")) {
         (true, false) => {
             let status = Command::new("tmutil")
@@ -529,6 +575,7 @@ fn configure_workspace_target(workspace: &Workspace) -> rootcause::Result<PathBu
                 .arg(&target)
                 .status()
                 .attach_with(|| format!("could not add Time Machine exclusion: {}", target.display()))?;
+
             if !status.success() {
                 return Err(
                     report!("could not add Time Machine exclusion").attach(format!("target={}", target.display()))
@@ -569,6 +616,7 @@ fn summarize_repos(
             Failure::Traversal { message } => writeln!(stderr, "{} {message}", "Error".red().bold())?,
         }
     }
+
     if failures
         .iter()
         .any(|failure| matches!(failure, Failure::Traversal { .. }))
@@ -601,6 +649,7 @@ fn summarize_repos(
     if failures.is_empty() {
         return Ok(());
     }
+
     Err(report!("Rust repo maintenance failed"))
 }
 
@@ -620,6 +669,7 @@ mod tests {
             OsString::from(jobs.to_string()),
             OsString::from("repo"),
         ];
+
         let expected = RepoFixOpts {
             directory: PathBuf::from("repo"),
             clean: false,

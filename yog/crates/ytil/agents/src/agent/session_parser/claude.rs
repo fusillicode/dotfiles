@@ -42,8 +42,10 @@ pub fn parse(content: &str) -> rootcause::Result<ClaudeSession> {
             if first_user_message.is_none() {
                 first_user_message = Some(user_message.clone());
             }
+
             search_text.push(&user_message);
         }
+
         if let Some(assistant_message) = line.assistant_search_text() {
             search_text.push(&assistant_message);
         }
@@ -60,6 +62,7 @@ pub fn parse(content: &str) -> rootcause::Result<ClaudeSession> {
             .filter(|name| !name.is_empty())
             .map_or_else(|| session_id.clone(), str::to_owned)
     });
+
     let search_text = search_text.build(&name);
 
     Ok(ClaudeSession {
@@ -88,6 +91,7 @@ impl ClaudeSession {
         session.name = self.name;
         session.search_text = self.search_text;
         session.updated_at = self.updated_at;
+
         session
     }
 }
@@ -227,6 +231,7 @@ struct ClaudeAssistantMessage {
 impl ClaudeAssistantMessage {
     fn search_text(&self) -> Option<String> {
         let mut search_text = SearchTextBuilder::default();
+
         for snippet in self
             .content
             .iter()
@@ -234,7 +239,9 @@ impl ClaudeAssistantMessage {
         {
             search_text.push(snippet);
         }
+
         let search_text = search_text.build("");
+
         (!search_text.is_empty()).then_some(search_text)
     }
 }
@@ -253,13 +260,16 @@ impl ClaudeUserContent {
             Self::Text(text) => text.preview(),
             Self::Parts(items) => {
                 let mut search_text = SearchTextBuilder::default();
+
                 for snippet in items.iter().filter_map(|item| match item {
                     ClaudeUserContentPart::Text { text } => text.preview(),
                     ClaudeUserContentPart::ToolResult { .. } | ClaudeUserContentPart::Other => None,
                 }) {
                     search_text.push(&snippet);
                 }
+
                 let search_text = search_text.build("");
+
                 (!search_text.is_empty()).then_some(search_text)
             }
         }
@@ -330,6 +340,7 @@ impl<'de> Deserialize<'de> for ClaudeUserText {
         D: serde::Deserializer<'de>,
     {
         let text = String::deserialize(deserializer)?;
+
         Ok(crate::agent::session_parser::claude::ClaudeCmdInvocation::parse(&text)
             .map(Self::Cmd)
             .unwrap_or(Self::Plain(text)))
@@ -370,6 +381,7 @@ impl ClaudeCmdInvocation {
             let start = text.find(tag.open())?.saturating_add(tag.open().len());
             let tail = text.get(start..)?;
             let end = tail.find(tag.close())?.saturating_add(start);
+
             text.get(start..end)
         }
 
@@ -377,6 +389,7 @@ impl ClaudeCmdInvocation {
             .map(str::trim)
             .filter(|name| !name.is_empty())?
             .to_owned();
+
         let args = extract_tag(text, ClaudeCommandTag::Args)
             .map(str::trim)
             .filter(|args| !args.is_empty())
@@ -387,10 +400,12 @@ impl ClaudeCmdInvocation {
 
     fn preview(&self) -> String {
         let mut preview = self.name.clone();
+
         if let Some(command_args) = self.args.as_deref().map(str::trim).filter(|args| !args.is_empty()) {
             preview.push(' ');
             preview.push_str(command_args);
         }
+
         preview
     }
 }
@@ -441,6 +456,7 @@ mod tests {
     #[test]
     fn test_parse_claude_session_without_metadata_returns_error() {
         let content = "{\"type\":\"last-prompt\",\"sessionId\":\"8649a076-3ead-4d5a-9840-3200f0e1aae5\",\"lastPrompt\":\"hello\"}\n";
+
         assert_that!(
             (parse(content)).map(|_| ()),
             err(displays_as(contains_substring("no Claude session record found")))

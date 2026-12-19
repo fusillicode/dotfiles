@@ -9,6 +9,7 @@ mod cmds;
 fn main() -> rootcause::Result<()> {
     let mut stdout = io::stdout();
     let mut stderr = io::stderr();
+
     match Cmd::from_env(&mut stderr)? {
         Cmd::Help(help) => write!(stdout, "{}", help.text())?,
         Cmd::Issue => {
@@ -25,5 +26,6 @@ fn main() -> rootcause::Result<()> {
         }
         Cmd::List(args) => cmds::list::run(args, &mut stdout, &mut stderr)?,
     }
+
     Ok(())
 }

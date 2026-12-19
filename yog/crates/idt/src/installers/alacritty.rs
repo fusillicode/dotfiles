@@ -61,14 +61,17 @@ impl Installer for Alacritty<'_> {
         // bypasses macOS SIP on /usr/share, avoids tic compatibility issues).
         let home = env::var("HOME").context("error reading HOME env var")?;
         let terminfo_dest = Path::new(&home).join(".terminfo").join("61");
+
         fs::create_dir_all(&terminfo_dest)
             .context("error creating ~/.terminfo/61")
             .attach_with(|| format!("path={}", terminfo_dest.display()))?;
 
         let bundled = app.join("Contents").join("Resources").join("61");
+
         for entry in &["alacritty", "alacritty-direct"] {
             let src = bundled.join(entry);
             let dst = terminfo_dest.join(entry);
+
             fs::copy(&src, &dst)
                 .context("error copying terminfo entry")
                 .attach_with(|| format!("src={}", src.display()))

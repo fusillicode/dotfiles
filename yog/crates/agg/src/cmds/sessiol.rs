@@ -30,11 +30,13 @@ pub fn run(home_dir: &Path, stdout: &mut impl Write) -> rootcause::Result<()> {
 
     if sessions.is_empty() {
         writeln!(stdout, "No sessions")?;
+
         return Ok(());
     }
 
     let renderable_sessions = RenderableSession::from_sessions(sessions, home_dir);
     let searchable_sessions = SearchableSession::preload(renderable_sessions)?;
+
     let Some(selected) = ytil_tui::minimal_multi_select_with_raw_search(
         searchable_sessions,
         |entry| entry.renderable.to_string(),
@@ -43,12 +45,15 @@ pub fn run(home_dir: &Path, stdout: &mut impl Write) -> rootcause::Result<()> {
     )?
     else {
         writeln!(stdout, "No sessions selected")?;
+
         return Ok(());
     };
+
     let selected: Vec<_> = selected.into_iter().map(|entry| entry.renderable).collect();
 
     let Some(op) = ytil_tui::minimal_select::<Op>(Op::iter().collect())? else {
         writeln!(stdout, "No action selected")?;
+
         return Ok(());
     };
 
@@ -77,6 +82,7 @@ impl RenderableSession {
 
     pub(super) fn from_sessions(sessions: Vec<Session>, home_dir: &Path) -> Vec<Self> {
         let mut timestamps_by_workspace = HashMap::<PathBuf, Vec<(usize, Timestamp)>>::new();
+
         for (index, session) in sessions.iter().enumerate() {
             timestamps_by_workspace
                 .entry(session.workspace.clone())
@@ -85,8 +91,10 @@ impl RenderableSession {
         }
 
         let mut branches = vec![None; sessions.len()];
+
         for (workspace, timestamp_entries) in timestamps_by_workspace {
             let timestamps: Vec<Timestamp> = timestamp_entries.iter().map(|(_, timestamp)| *timestamp).collect();
+
             for ((index, _), branch) in timestamp_entries
                 .into_iter()
                 .zip(ytil_git::branch::get_at_many(&workspace, &timestamps))
@@ -106,27 +114,6 @@ impl RenderableSession {
                 home_dir: home_dir.to_path_buf(),
             })
             .collect()
-    }
-
-    fn can_resume(&self) -> bool {
-        self.session.workspace.is_dir()
-    }
-
-    fn workspace_status(&self) -> &'static str {
-        if self.can_resume() { "" } else { " [missing workspace]" }
-    }
-
-    fn branch(&self) -> Option<&str> {
-        self.branch.as_deref()
-    }
-
-    fn colored_agent_name(&self) -> String {
-        match self.session.agent {
-            Agent::Claude => self.session.agent.short_name().red().bold().to_string(),
-            Agent::Codex => self.session.agent.short_name().green().bold().to_string(),
-            Agent::Cursor => self.session.agent.short_name().bright_black().bold().to_string(),
-            Agent::Gemini | Agent::Opencode => self.session.agent.short_name().bold().to_string(),
-        }
     }
 
     pub(super) fn plain_summary(&self) -> String {
@@ -150,6 +137,27 @@ impl RenderableSession {
                 )
             },
         )
+    }
+
+    fn can_resume(&self) -> bool {
+        self.session.workspace.is_dir()
+    }
+
+    fn workspace_status(&self) -> &'static str {
+        if self.can_resume() { "" } else { " [missing workspace]" }
+    }
+
+    fn branch(&self) -> Option<&str> {
+        self.branch.as_deref()
+    }
+
+    fn colored_agent_name(&self) -> String {
+        match self.session.agent {
+            Agent::Claude => self.session.agent.short_name().red().bold().to_string(),
+            Agent::Codex => self.session.agent.short_name().green().bold().to_string(),
+            Agent::Cursor => self.session.agent.short_name().bright_black().bold().to_string(),
+            Agent::Gemini | Agent::Opencode => self.session.agent.short_name().bold().to_string(),
+        }
     }
 
     fn preview(&self) -> String {
@@ -197,6 +205,16 @@ impl Display for RenderableSession {
     }
 }
 
+pub(super) fn sort_sessions(sessions: &mut [Session]) {
+    sessions.sort_by(|a, b| {
+        b.updated_at
+            .cmp(&a.updated_at)
+            .then_with(|| b.created_at.cmp(&a.created_at))
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+}
+
 #[cfg_attr(test, derive(Debug, Eq, PartialEq))]
 struct SearchableSession {
     renderable: RenderableSession,
@@ -209,6 +227,7 @@ impl SearchableSession {
             .into_iter()
             .map(|renderable| {
                 let path = &renderable.session.path;
+
                 let paths = if renderable.session.agent == Agent::Cursor {
                     [path.join("meta.json"), path.join("prompt_history.json")]
                         .into_iter()
@@ -217,6 +236,7 @@ impl SearchableSession {
                 } else {
                     vec![path.clone()]
                 };
+
                 let contents = paths
                     .into_iter()
                     .map(|path| -> rootcause::Result<String> {
@@ -239,17 +259,8 @@ fn load_sorted_sessions() -> rootcause::Result<Vec<Session>> {
     let mut sessions = Vec::new();
     sessions.extend(session_loader::load_sessions()?);
     sort_sessions(&mut sessions);
-    Ok(sessions)
-}
 
-pub(super) fn sort_sessions(sessions: &mut [Session]) {
-    sessions.sort_by(|a, b| {
-        b.updated_at
-            .cmp(&a.updated_at)
-            .then_with(|| b.created_at.cmp(&a.created_at))
-            .then_with(|| a.name.cmp(&b.name))
-            .then_with(|| a.id.cmp(&b.id))
-    });
+    Ok(sessions)
 }
 
 #[derive(Debug, EnumIter)]
@@ -278,6 +289,7 @@ fn launch_session(session: &RenderableSession) -> rootcause::Result<()> {
     let (program, args) = session.build_resume_command()?;
 
     let mut cmd = Command::new(program);
+
     cmd.args(args)
         .current_dir(&session.workspace)
         .stdin(Stdio::inherit())
@@ -287,6 +299,7 @@ fn launch_session(session: &RenderableSession) -> rootcause::Result<()> {
     #[cfg(unix)]
     {
         let error = cmd.exec();
+
         Err(report!("failed to exec agent CLI")
             .attach(format!("error={error}"))
             .attach(format!("agent={}", session.agent.name()))
@@ -327,10 +340,12 @@ mod tests {
     fn test_preload_when_file_has_unindexed_fields_preserves_complete_raw_snapshot() {
         let dir = tempdir().expect("tempdir should be created");
         let path = dir.path().join("session.jsonl");
+
         let raw = format!(
             r#"{{"unknown_tool_output":"{}late-token  café\n"}}"#,
             "x".repeat(300_000)
         );
+
         fs::write(&path, &raw).expect("raw file should be written");
         let session = preload_fixture(Agent::Codex, path.clone(), dir.path());
 
@@ -357,10 +372,12 @@ mod tests {
         let history = r#"["history token"]"#.to_owned();
         fs::write(path.join("meta.json"), &metadata).expect("metadata should be written");
         let mut contents = vec![metadata];
+
         if has_history {
             fs::write(path.join("prompt_history.json"), &history).expect("history should be written");
             contents.push(history);
         }
+
         let session = preload_fixture(Agent::Cursor, path.clone(), dir.path());
 
         let actual = SearchableSession::preload(vec![session]).expect("sidecars should preload");
@@ -380,9 +397,11 @@ mod tests {
     fn test_preload_when_file_cannot_be_loaded_returns_path_diagnostic(#[case] bytes: Option<&[u8]>) {
         let dir = tempdir().expect("tempdir should be created");
         let path = dir.path().join("unreadable-session.jsonl");
+
         if let Some(bytes) = bytes {
             fs::write(&path, bytes).expect("invalid text file should be written");
         }
+
         let session = preload_fixture(Agent::Codex, path, dir.path());
 
         let error = SearchableSession::preload(vec![session]).expect_err("loading errors must propagate");
@@ -401,6 +420,7 @@ mod tests {
         std::fs::create_dir_all(&workspace).expect("workspace should be created");
         let created_at = Timestamp::from_second(1_700_000_000).expect("test timestamp should be valid");
         let updated_at = Timestamp::from_second(1_700_000_100).expect("test timestamp should be valid");
+
         let session = Session {
             id: "session-id".to_string(),
             agent: Agent::Codex,
@@ -412,6 +432,7 @@ mod tests {
             created_at,
             updated_at,
         };
+
         let renderable_sessions = RenderableSession::from_sessions(vec![session], dir.path());
         assert_that!(renderable_sessions.len(), eq(1));
         let renderable = &renderable_sessions[0];
@@ -437,9 +458,11 @@ mod tests {
             home_dir: renderable.home_dir.clone(),
         }
         .preview();
+
         assert_that!(cursor_preview, all!(contains_substring("—")));
 
         let prompt = "x".repeat(43);
+
         let full_prompt_preview = RenderableSession {
             session: Session {
                 name: prompt.clone(),
@@ -474,6 +497,7 @@ mod tests {
             home_dir: renderable.home_dir.clone(),
         }
         .to_string();
+
         assert_that!(
             display,
             all!(

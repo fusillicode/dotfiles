@@ -9,7 +9,22 @@ use std::time::Instant;
 fn arty_command(dir: &Path) -> Command {
     let mut command = crate::agg_command();
     command.current_dir(dir).env("HOME", dir).arg("arty");
+
     command
+}
+
+fn assert_artifact(path: &Path, prefix: &str, suffix: &str) {
+    let pattern = format!("{prefix}%Y%m%d-%H%M{suffix}_plan_retry-flow.md");
+    let filename = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+
+    let expected = jiff::civil::DateTime::strptime(&pattern, filename)
+        .map(|time| time.strftime(&pattern).to_string())
+        .ok();
+
+    let content = fs::read(path).ok();
+
+    assert_eq!(Some(filename), expected.as_deref());
+    assert_eq!(content.as_deref(), Some(b"# Plan\n".as_slice()));
 }
 
 #[rstest::rstest]
@@ -23,10 +38,12 @@ fn test_arty_when_outside_git_writes_unprefixed_artifact_in_supplied_directory(
     let destination = dir.path().join("chosen");
     fs::create_dir(&destination).expect("create output directory");
     let mut command = arty_command(dir.path());
+
     command
         .arg("--dir")
         .arg(&destination)
         .args(["--kind", "plan", "--slug", "retry-flow", "--ext", "md"]);
+
     if let Some(ticket) = ticket {
         command.args(["--ticket", ticket]);
     }
@@ -46,6 +63,7 @@ fn test_arty_when_directory_is_omitted_creates_artifact_under_home() {
     let checkout = home.path().join("sample");
     git2::Repository::init(&checkout).expect("init repository");
     let mut command = arty_command(&checkout);
+
     command
         .env("HOME", home.path())
         .args(["--kind", "plan", "--slug", "retry-flow", "--ext", "md"]);
@@ -65,6 +83,7 @@ fn test_arty_when_directory_is_omitted_creates_artifact_under_home() {
 fn test_arty_when_home_is_not_absolute_rejects_default_destination_without_writing(#[case] home: &str) {
     let dir = tempfile::tempdir().expect("working directory");
     let mut command = arty_command(dir.path());
+
     command
         .env("HOME", home)
         .args(["--kind", "plan", "--slug", "retry-flow", "--ext", "md"]);
@@ -86,11 +105,14 @@ fn test_arty_when_in_main_and_linked_checkouts_uses_same_visible_repository_pref
     let linked = dir.path().join("worktrees/sample-review-feature");
     let repo = git2::Repository::init(&main).expect("init repository");
     let author = git2::Signature::now("Test", "test@example.org").expect("author");
+
     let tree = repo
         .find_tree(repo.treebuilder(None).unwrap().write().unwrap())
         .unwrap();
+
     repo.commit(Some("HEAD"), &author, &author, "initial", &tree, &[])
         .expect("initial commit");
+
     fs::create_dir(dir.path().join("worktrees")).unwrap();
     repo.worktree("feature", &linked, None).expect("linked checkout");
 
@@ -98,6 +120,7 @@ fn test_arty_when_in_main_and_linked_checkouts_uses_same_visible_repository_pref
         let nested = checkout.join("src");
         fs::create_dir(&nested).unwrap();
         let mut command = arty_command(&nested);
+
         command.args([
             "--dir",
             ".",
@@ -119,18 +142,6 @@ fn test_arty_when_in_main_and_linked_checkouts_uses_same_visible_repository_pref
         assert_eq!(path.parent(), Some(Path::new(".")));
         assert_artifact(&nested.join(path), "sample_", "_PRJ-42");
     }
-}
-
-fn assert_artifact(path: &Path, prefix: &str, suffix: &str) {
-    let pattern = format!("{prefix}%Y%m%d-%H%M{suffix}_plan_retry-flow.md");
-    let filename = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
-    let expected = jiff::civil::DateTime::strptime(&pattern, filename)
-        .map(|time| time.strftime(&pattern).to_string())
-        .ok();
-    let content = fs::read(path).ok();
-
-    assert_eq!(Some(filename), expected.as_deref());
-    assert_eq!(content.as_deref(), Some(b"# Plan\n".as_slice()));
 }
 
 #[rstest::rstest]
@@ -157,6 +168,7 @@ fn test_arty_when_explicit_path_is_occupied_rejects_before_reading_stdin() {
     let path = dir.path().join("chosen.md");
     fs::write(&path, b"original").expect("seed existing file");
     let mut command = arty_command(dir.path());
+
     command
         .args(["--path", "chosen.md"])
         .stdin(Stdio::piped())
@@ -164,9 +176,11 @@ fn test_arty_when_explicit_path_is_occupied_rejects_before_reading_stdin() {
 
     let mut child = command.spawn().expect("run arty command");
     let deadline = Instant::now() + Duration::from_secs(5);
+
     while child.try_wait().expect("poll arty command").is_none() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(10));
     }
+
     let exited_with_stdin_open = child.try_wait().expect("poll arty command").is_some();
     let output = child.wait_with_output().expect("collect arty command output");
 

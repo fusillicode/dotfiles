@@ -35,6 +35,7 @@ mod tests {
         let dummy_filter_template = DummyFilterTemplate {
             value: Timestamp::from_second(1_735_787_045).unwrap(),
         };
+
         assert_that!(dummy_filter_template.render(), ok(eq("2025-01-02T03:04:05Z")));
     }
 

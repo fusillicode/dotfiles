@@ -48,9 +48,11 @@ impl Cmd {
         let args = Arguments::from_env();
         let help = Help::from_args(&args.clone().finish());
         let command = Self::try_from(args);
+
         if command.is_err() {
             writeln!(stderr, "{}", help.text())?;
         }
+
         command
     }
 }
@@ -69,13 +71,16 @@ impl TryFrom<Arguments> for Cmd {
 
         if args.clone().contains("--help") {
             let raw_args = args.clone().finish();
+
             let full_args = std::iter::once(OsString::from(command.as_str()))
                 .chain(raw_args)
                 .collect::<Vec<_>>();
+
             return Ok(Self::Help(Help::from_args(&full_args)));
         }
 
         let remaining = args.finish();
+
         match command.as_str() {
             "repo" => Ok(Self::Repo(remaining)),
             "rsl" => Ok(Self::Rsl(remaining)),

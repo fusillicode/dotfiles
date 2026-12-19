@@ -117,6 +117,7 @@ pub fn develop(issue_number: &str, checkout: bool) -> rootcause::Result<DevelopO
         .attach_with(|| format!("issue_number={issue_number}"))?;
 
     let branch_ref = str::from_utf8(&output.stdout)?.trim().to_string();
+
     let branch_name = branch_ref
         .rsplit('/')
         .next()
@@ -192,6 +193,7 @@ mod tests {
             issue_nr: issue_nr.to_string(),
             repo: "https://github.com/owner/repo/".to_string(),
         };
+
         assert_that!(issue.branch_name(), eq(expected));
     }
 }

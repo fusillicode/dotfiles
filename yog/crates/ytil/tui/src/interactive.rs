@@ -116,6 +116,7 @@ pub fn minimal_select<T: Display>(items: Vec<T>) -> rootcause::Result<Option<T>>
     }
 
     let (output, display_texts) = run_skim_prompt(&items, select_options(false, false))?;
+
     if output.is_abort || output.selected_items.is_empty() {
         return Ok(None);
     }
@@ -125,6 +126,7 @@ pub fn minimal_select<T: Display>(items: Vec<T>) -> rootcause::Result<Option<T>>
         .first()
         .and_then(|mi| {
             let output_text = mi.item.output();
+
             display_texts.iter().position(|t| *t == *output_text)
         })
         .ok_or_else(|| report!("failed to recover selected item index"))?;
@@ -144,7 +146,9 @@ pub fn text_prompt(message: &str) -> rootcause::Result<Option<String>> {
     let Some(output) = run_simple_prompt(simple_prompt_options(message, "3").build(), "")? else {
         return Ok(None);
     };
+
     let query = output.query.trim().to_owned();
+
     if query.is_empty() { Ok(None) } else { Ok(Some(query)) }
 }
 
@@ -158,6 +162,7 @@ pub fn yes_no_select(title: &str) -> rootcause::Result<Option<bool>> {
     let Some(output) = run_simple_prompt(options.build(), "Yes\nNo")? else {
         return Ok(None);
     };
+
     if output.selected_items.is_empty() {
         return Ok(None);
     }
@@ -178,6 +183,7 @@ pub fn require_single<'a, T>(selected: &'a [T], item_name_plural: &str) -> rootc
             .attach(format!("item_name_plural={item_name_plural}"))
             .attach(format!("selected_count={}", selected.len())));
     };
+
     Ok(item)
 }
 
@@ -205,7 +211,9 @@ where
     let Some((_, cli_arg)) = cli_args.iter().enumerate().find(|x| cli_arg_selector(x)) else {
         return minimal_select(items);
     };
+
     let mut item_find = item_find_by_arg(cli_arg);
+
     Ok(Some(items.iter().find(|x| item_find(*x)).cloned().ok_or_else(
         || report!("missing item matching CLI arg").attach(format!("cli_arg={cli_arg} items={items:#?}")),
     )?))
@@ -231,20 +239,24 @@ where
     let normalize = |value: &str| value.split_whitespace().collect::<Vec<_>>().join(" ");
     let display_texts: Vec<String> = items.iter().map(|item| normalize(&display_text(item))).collect();
     let display_items = preview::build_ansi_display_items(&display_texts)?;
+
     let skim_items: Vec<Arc<dyn SkimItem>> = items
         .iter()
         .enumerate()
         .map(|(index, item)| {
             let display_item = Arc::clone(display_items.get(index)?);
             let visible_match_text = display_item.text().into_owned();
+
             let search_corpus = match &mut search {
                 SelectionSearch::Text(search_text) => {
                     let hidden_search = normalize(&search_text(item));
+
                     let text = if hidden_search.is_empty() || hidden_search == visible_match_text {
                         visible_match_text.clone()
                     } else {
                         format!("{visible_match_text} {hidden_search}")
                     };
+
                     SearchCorpus::VisiblePrefix(text)
                 }
                 SelectionSearch::Raw(search_files) => SearchCorpus::RawFiles(search_files(item)),
@@ -262,16 +274,20 @@ where
         .ok_or_else(|| report!("missing ANSI display item while building skim rows"))?;
 
     let (tx_items, rx_items) = prelude::unbounded();
+
     tx_items
         .send(skim_items)
         .map_err(|e| report!("failed to queue skim items").attach(e.to_string()))?;
+
     drop(tx_items);
 
     let mut options = select_options(true, has_preview);
+
     let engine_factory: Rc<dyn MatchEngineFactory> = match search {
         SelectionSearch::Text(_) => skim::matcher::Matcher::create_engine_factory_with_builder(&options).0,
         SelectionSearch::Raw(_) => Rc::new(LiteralSearchEngineFactory::new(&mut options)),
     };
+
     let output = run_skim_with_matcher(options, rx_items, engine_factory)?;
 
     if output.is_abort || output.selected_items.is_empty() {
@@ -283,10 +299,12 @@ where
         .iter()
         .filter_map(|mi| mi.item.output().parse().ok())
         .collect();
+
     selected_indices.sort_unstable();
     selected_indices.dedup();
 
     let mut indexed_items: Vec<Option<T>> = items.into_iter().map(Some).collect();
+
     let selected: Vec<T> = selected_indices
         .into_iter()
         .filter_map(|i| indexed_items.get_mut(i).and_then(Option::take))
@@ -314,10 +332,12 @@ impl LiteralSearchEngineFactory {
         // creating each query engine, preserving literal spaces and punctuation.
         options.regex = true;
         options.case = CaseMatching::Ignore;
+
         // Rotating modes rebuilds Skim's matcher and would discard raw-file filtering.
         for actions in options.keymap.values_mut() {
             actions.retain(|action| !matches!(action, Action::RotateMode));
         }
+
         let (inner, _) = skim::matcher::Matcher::create_engine_factory_with_builder(options);
 
         Self { inner }
@@ -369,13 +389,16 @@ impl MatchEngine for SearchCorpusEngine {
             SearchCorpus::VisiblePrefix(text) => {
                 let mut result = self.inner.match_item(text)?;
                 result.matched_range = clip_match_range(result.matched_range, item);
+
                 return Some(result);
             }
             SearchCorpus::RawFiles(files) if files.is_empty() => self.inner.match_item(&String::new())?,
             SearchCorpus::RawFiles(files) => files.iter().find_map(|text| self.inner.match_item(text))?,
         };
+
         // Raw-file offsets do not refer to characters in the visible summary.
         result.matched_range = MatchRange::Chars(Vec::new());
+
         Some(result)
     }
 }
@@ -411,6 +434,7 @@ fn run_skim_with_matcher(
     engine_factory: Rc<dyn MatchEngineFactory>,
 ) -> rootcause::Result<SkimOutput> {
     let (_, rank_builder) = skim::matcher::Matcher::create_engine_factory_with_builder(&options);
+
     let matcher = skim::matcher::Matcher::builder(Rc::new(SearchCorpusEngineFactory::new(engine_factory)))
         .case(options.case)
         .rank_builder(rank_builder)
@@ -418,6 +442,7 @@ fn run_skim_with_matcher(
 
     let mut skim =
         Skim::init(options, Some(source)).map_err(|e| report!("skim failed to initialize").attach(e.to_string()))?;
+
     skim.app_mut().matcher = matcher;
     skim.start();
 
@@ -428,6 +453,7 @@ fn run_skim_with_matcher(
         let task = async {
             skim.enter().await.map_err(|e| e.to_string())?;
             skim.run().await.map_err(|e| e.to_string())?;
+
             Ok::<(), String>(())
         };
 
@@ -447,11 +473,14 @@ fn run_skim_with_matcher(
 /// Runs [`skim`] with plain-text `input` lines and returns [`Option::None`] on abort.
 fn run_simple_prompt(options: SkimOptions, input: &str) -> rootcause::Result<Option<SkimOutput>> {
     let skim_items = SkimItemReader::default().of_bufread(Cursor::new(input.to_owned()));
+
     let output =
         Skim::run_with(options, Some(skim_items)).map_err(|e| report!("skim failed to run").attach(e.to_string()))?;
+
     if output.is_abort {
         return Ok(None);
     }
+
     Ok(Some(output))
 }
 
@@ -462,8 +491,10 @@ fn run_skim_prompt<T: Display>(items: &[T], options: SkimOptions) -> rootcause::
     let input = display_texts.join("\n");
     let reader_options = SkimItemReaderOption::from_options(&options);
     let skim_items = SkimItemReader::new(reader_options).of_bufread(Cursor::new(input));
+
     let output =
         Skim::run_with(options, Some(skim_items)).map_err(|e| report!("skim failed to run").attach(e.to_string()))?;
+
     Ok((output, display_texts))
 }
 
@@ -472,6 +503,7 @@ fn simple_prompt_options(prompt: &str, height: &str) -> SkimOptions {
     let mut options = base_skim_options();
     options.height = height.into();
     options.prompt = format!("{prompt} ");
+
     options
 }
 
@@ -485,6 +517,7 @@ fn base_skim_options() -> SkimOptions {
     options.no_sort = true;
     options.cycle = true;
     options.bind = vec!["enter:accept".into(), "esc:abort".into(), "ctrl-c:abort".into()];
+
     options
 }
 
@@ -496,14 +529,17 @@ fn select_options(multi: bool, has_preview: bool) -> SkimOptions {
     options.no_info = false;
     options.inline_info = true;
     options.height = "40%".into();
+
     if has_preview {
         preview::configure_options(&mut options);
     }
+
     if multi {
         options
             .bind
             .extend(["ctrl-e:toggle".into(), "ctrl-a:toggle-all".into()]);
     }
+
     options.build()
 }
 
@@ -531,11 +567,13 @@ mod tests {
             .values()
             .flatten()
             .any(|action| matches!(action, Action::RotateMode));
+
         let legacy_rotates = legacy_options
             .keymap
             .values()
             .flatten()
             .any(|action| matches!(action, Action::RotateMode));
+
         assert_eq!((raw_rotates, legacy_rotates), (false, true));
     }
 
@@ -565,12 +603,14 @@ mod tests {
             r#"{{"tool_output":"Needle.[*] !literal ^caret dollar$ 'quote a  b CAFÉ \n {}late-token"}}"#,
             "x".repeat(300_000),
         );
+
         let item = raw_item(vec![text]);
         let engine = raw_engine(query);
 
         let actual = engine.match_item(&item);
 
         assert_eq!(actual.is_some(), expected);
+
         if let Some(result) = actual {
             // Skim owns ranking; raw offsets must never highlight summary characters.
             assert!(matches!(result.matched_range, MatchRange::Chars(indices) if indices.is_empty()));
@@ -633,6 +673,7 @@ mod tests {
     #[test]
     fn test_require_single_errors_for_multiple_items() {
         let selected = vec![1, 2];
+
         assert_that!(
             (super::require_single(&selected, "items")).map(|_| ()),
             err(displays_as(contains_substring("expected exactly one selection")))

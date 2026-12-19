@@ -57,6 +57,7 @@ pub fn configure_options(options: &mut SkimOptions) {
     // even when every item provides inline preview text.
     options.preview = Some(String::new());
     options.preview_window = "right:45%:wrap".into();
+
     options
         .bind
         .extend(["ctrl-d:preview-page-down".into(), "ctrl-u:preview-page-up".into()]);
@@ -68,6 +69,7 @@ pub fn build_ansi_display_items(display_texts: &[String]) -> rootcause::Result<V
     let reader_options = SkimItemReaderOption::default().ansi(true).build();
     let receiver = SkimItemReader::new(reader_options).of_bufread(Cursor::new(input));
     let mut items = Vec::with_capacity(display_texts.len());
+
     while let Ok(batch) = receiver.recv() {
         items.extend(batch);
     }
@@ -77,6 +79,7 @@ pub fn build_ansi_display_items(display_texts: &[String]) -> rootcause::Result<V
             .attach(format!("expected={}", display_texts.len()))
             .attach(format!("actual={}", items.len())));
     }
+
     Ok(items)
 }
 
@@ -88,12 +91,15 @@ fn wrap_ansi_text(text: &str, width: usize) -> String {
     let mut wrapped = String::with_capacity(text.len());
     let mut line_width: usize = 0;
     let mut index = 0;
+
     while index < text.len() {
         if text.as_bytes().get(index) == Some(&b'\x1b') {
             let escape_end = ansi_escape_end(text, index);
+
             if let Some(escape) = text.get(index..escape_end) {
                 wrapped.push_str(escape);
             }
+
             index = escape_end;
             continue;
         }
@@ -101,6 +107,7 @@ fn wrap_ansi_text(text: &str, width: usize) -> String {
         let Some(character) = text.get(index..).and_then(|suffix| suffix.chars().next()) else {
             break;
         };
+
         index = index.saturating_add(character.len_utf8());
 
         if character == '\n' {
@@ -110,10 +117,12 @@ fn wrap_ansi_text(text: &str, width: usize) -> String {
         }
 
         let character_width = Line::raw(character.to_string()).width();
+
         if line_width > 0 && line_width.saturating_add(character_width) > width {
             wrapped.push('\n');
             line_width = 0;
         }
+
         wrapped.push(character);
         line_width = line_width.saturating_add(character_width);
     }
@@ -124,11 +133,14 @@ fn wrap_ansi_text(text: &str, width: usize) -> String {
 fn ansi_escape_end(text: &str, start: usize) -> usize {
     let bytes = text.as_bytes();
     let mut index = start.saturating_add(1);
+
     match bytes.get(index).copied() {
         Some(b'[') => {
             index = index.saturating_add(1);
+
             while let Some(byte) = bytes.get(index).copied() {
                 index = index.saturating_add(1);
+
                 if (b'@'..=b'~').contains(&byte) {
                     break;
                 }
@@ -136,11 +148,14 @@ fn ansi_escape_end(text: &str, start: usize) -> usize {
         }
         Some(b']') => {
             index = index.saturating_add(1);
+
             while let Some(byte) = bytes.get(index).copied() {
                 index = index.saturating_add(1);
+
                 if byte == b'\x07' {
                     break;
                 }
+
                 if byte == b'\x1b' && bytes.get(index) == Some(&b'\\') {
                     index = index.saturating_add(1);
                     break;
@@ -154,6 +169,7 @@ fn ansi_escape_end(text: &str, start: usize) -> usize {
         }
         None => {}
     }
+
     index
 }
 

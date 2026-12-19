@@ -10,6 +10,7 @@ mod cmds;
 #[ytil_sys::main]
 fn main() -> rootcause::Result<()> {
     let mut stdout = io::stdout();
+
     match Cmd::from_env(&mut io::stderr())? {
         Cmd::Help(help) => write!(stdout, "{}", help.text())?,
         Cmd::Pick => cmds::pick::run(&mut stdout)?,
@@ -17,5 +18,6 @@ fn main() -> rootcause::Result<()> {
         Cmd::InitZsh => cmds::init::run(&mut stdout)?,
         Cmd::Rename(branch_name) => cmds::rename::run(&branch_name, &mut stdout)?,
     }
+
     Ok(())
 }

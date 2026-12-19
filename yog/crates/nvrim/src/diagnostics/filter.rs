@@ -26,6 +26,7 @@ pub fn filter(lsp_diags: Vec<Dictionary>) -> Vec<Dictionary> {
     // Keeping this as a separate filter because it short circuits the whole filtering and
     // does not require any LSP diagnostics to apply its logic, just the [`nvim_oxi::api::Buffer`].
     let buffer_filter = BufferFilterImpl;
+
     if buffer_filter
         .skip_diagnostic(&buffer_with_path)
         .inspect_err(|err| {
@@ -43,6 +44,7 @@ pub fn filter(lsp_diags: Vec<Dictionary>) -> Vec<Dictionary> {
     };
 
     let mut out = vec![];
+
     for lsp_diag in lsp_diags {
         if filters
             .skip_diagnostic(&buffer_with_path, &lsp_diag)
@@ -56,7 +58,9 @@ pub fn filter(lsp_diags: Vec<Dictionary>) -> Vec<Dictionary> {
         {
             continue;
         }
+
         out.push(lsp_diag);
     }
+
     out
 }

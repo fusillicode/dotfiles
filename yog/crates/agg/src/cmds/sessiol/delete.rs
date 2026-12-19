@@ -8,7 +8,7 @@ use ytil_agents::agent::session_deletion;
 use ytil_agents::agent::session_deletion::DeletionOutcome;
 use ytil_agents::agent::session_deletion::DeletionTarget;
 
-use super::RenderableSession;
+use crate::cmds::sessiol::RenderableSession;
 
 pub(super) fn delete_selected_sessions(
     selected: &[RenderableSession],
@@ -24,6 +24,7 @@ pub(super) fn delete_selected_sessions(
             ))
         })
         .collect::<rootcause::Result<Vec<_>>>()?;
+
     let report = session_deletion::delete_session_targets(home_dir, &targets);
     let mut failures = Vec::new();
 
@@ -46,6 +47,7 @@ pub(super) fn delete_selected_sessions(
             DeletionOutcome::Failed { key, error } => failures.push(format!("{key}: {error}")),
         }
     }
+
     for skipped_path in report.skipped_paths() {
         writeln!(
             stdout,
@@ -68,6 +70,7 @@ fn deleted_session_output(session: &RenderableSession, key: &SessionKey, related
     } else {
         String::new()
     };
+
     format!(
         "{} {session}\n  └─ {}{related_sessions}",
         "Deleted".red().bold(),
@@ -86,8 +89,8 @@ mod tests {
     use ytil_agents::agent::session::Session;
     use ytil_agents::agent::session::SessionKey;
 
-    use super::RenderableSession;
     use super::*;
+    use crate::cmds::sessiol::delete::RenderableSession;
 
     #[test]
     fn test_delete_selected_sessions_when_id_is_empty_returns_error_before_deletion() {
@@ -141,6 +144,7 @@ mod tests {
         let first_path = PathBuf::from("/tmp/chats/hash-a").join(session_id);
         let second_path = PathBuf::from("/tmp/chats/hash-b").join(session_id);
         let home_dir = PathBuf::from("/tmp");
+
         let selected = [
             RenderableSession::for_test(
                 Session {
@@ -187,22 +191,26 @@ mod tests {
     fn strip_ansi(output: &str) -> String {
         let mut plain = String::new();
         let mut chars = output.chars();
+
         while let Some(character) = chars.next() {
             if character != '\x1b' {
                 plain.push(character);
                 continue;
             }
+
             for escaped in chars.by_ref() {
                 if escaped.is_ascii_alphabetic() {
                     break;
                 }
             }
         }
+
         plain
     }
 
     fn render_test_session() -> RenderableSession {
         let created_at = Timestamp::from_millisecond(1).expect("test timestamp should be valid");
+
         RenderableSession::for_test(
             Session {
                 id: "session-id".to_owned(),

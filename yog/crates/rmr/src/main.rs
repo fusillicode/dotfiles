@@ -23,6 +23,7 @@ fn main() -> io::Result<ExitCode> {
 
     if files.has_help() {
         writeln!(stdout, "{}", include_str!("../help.txt"))?;
+
         return Ok(ExitCode::SUCCESS);
     }
 
@@ -31,6 +32,7 @@ fn main() -> io::Result<ExitCode> {
     }
 
     let mut status = ExitCode::SUCCESS;
+
     for file in &files {
         if !remove_path(file, &mut stderr)? {
             status = ExitCode::FAILURE;
@@ -56,11 +58,13 @@ fn remove_path(file: &str, stderr: &mut impl Write) -> io::Result<bool> {
                 path.display(),
                 format!("{error:?}").red()
             )?;
+
             return Ok(false);
         }
     };
 
     let ft = metadata.file_type();
+
     let (kind, result) = if ft.is_file() || ft.is_symlink() {
         ("file", fs::remove_file(path))
     } else if ft.is_dir() {
@@ -68,6 +72,7 @@ fn remove_path(file: &str, stderr: &mut impl Write) -> io::Result<bool> {
     } else {
         return Ok(false);
     };
+
     if let Err(error) = result {
         writeln!(
             stderr,
@@ -75,8 +80,10 @@ fn remove_path(file: &str, stderr: &mut impl Write) -> io::Result<bool> {
             path.display(),
             format!("{error:?}").red()
         )?;
+
         return Ok(false);
     }
+
     Ok(true)
 }
 

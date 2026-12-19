@@ -68,11 +68,14 @@ where
                 if let Err(err) = crate::quickfix::open(quickfix.all_items.iter().map(|(s, i)| (s.as_str(), *i))) {
                     crate::notify::error(format!("error opening quickfix: {err:#}"));
                 }
+
                 return Ok(());
             }
+
             if let Some(idx) = idx {
                 callback(idx.saturating_sub(1));
             }
+
             Ok(())
         })
         .map_err(|err| {

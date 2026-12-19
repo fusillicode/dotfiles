@@ -17,11 +17,13 @@ pub fn run(stdout: &mut impl Write) -> rootcause::Result<()> {
     };
 
     writeln!(stdout, "{}", branch.name_no_origin())?;
+
     Ok(())
 }
 
 fn select_branch_with_current_first() -> rootcause::Result<Option<Branch>> {
     let repo = repo::discover(Path::new(".")).context("error discovering repo for branch selection")?;
+
     let branches = prioritize_current_branch_first(
         ytil_git::branch::get_all_no_redundant(&repo)?,
         ytil_git::branch::get_current()?.as_str(),
@@ -83,6 +85,7 @@ fn prioritize_recent_branches(
     prioritized.extend(previous);
     prioritized.extend(mine);
     prioritized.extend(rest);
+
     prioritized
 }
 
@@ -100,6 +103,7 @@ impl Display for RenderableBranch {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let styled_date_time = format!("({})", self.committer_date_time());
         let styled_email = format!("<{}>", self.committer_email());
+
         write!(
             f,
             "{} {} {}",

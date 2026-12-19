@@ -62,11 +62,13 @@ fn get_enclosing_fn_name_of_position_internal(file_path: &Path, position: Point)
         Err(report!("invalid file extension"))
             .attach_with(|| format!("path={} expected_ext=\"rs\"", file_path.display()))?;
     }
+
     let src = fs::read(file_path)
         .context("error reading file")
         .attach_with(|| format!("path={}", file_path.display()))?;
 
     let mut parser = Parser::new();
+
     parser
         .set_language(&LANGUAGE.into())
         .context("error setting parser language")?;
@@ -93,7 +95,9 @@ fn get_enclosing_fn_name_of_node(src: &[u8], node: Option<Node>) -> Option<Strin
         "method_definition",
         "method_item",
     ];
+
     let mut current_node = node;
+
     while let Some(node) = current_node {
         if FN_NODE_KINDS.contains(&node.kind())
             && let Some(fn_node_name) = node
@@ -104,8 +108,10 @@ fn get_enclosing_fn_name_of_node(src: &[u8], node: Option<Node>) -> Option<Strin
         {
             return Some(fn_name.to_string());
         }
+
         current_node = node.parent();
     }
+
     None
 }
 
@@ -148,6 +154,7 @@ mod tests {
             Point { row: 0, column: 20 },
             get_enclosing_fn_name_of_node,
         );
+
         assert_that!(result, eq(Some("test_function".to_string())));
     }
 
@@ -158,6 +165,7 @@ mod tests {
             Point { row: 0, column: 5 },
             get_enclosing_fn_name_of_node,
         );
+
         assert_that!(result, eq(None));
     }
 
@@ -168,6 +176,7 @@ mod tests {
             Point { row: 0, column: 25 },
             get_enclosing_fn_name_of_node,
         );
+
         assert_that!(result, eq(Some("method".to_string())));
     }
 
@@ -186,6 +195,7 @@ mod tests {
         parser.set_language(&tree_sitter_rust::LANGUAGE.into()).unwrap();
         let tree = parser.parse(src, None).unwrap();
         let node = tree.root_node().descendant_for_point_range(position, position);
+
         f(src, node)
     }
 }

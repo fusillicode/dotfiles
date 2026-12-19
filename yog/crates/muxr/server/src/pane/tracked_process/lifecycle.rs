@@ -41,6 +41,7 @@ impl PaneTrackedProcessLifecycle {
             BusyStart::Activity => PaneTrackedProcessStatus::Busy,
             BusyStart::ScreenOutput => PaneTrackedProcessStatus::Seen,
         };
+
         Self {
             completion_before_work: None,
             last_focused_user_interaction: None,
@@ -66,6 +67,7 @@ impl PaneTrackedProcessLifecycle {
         // A different tracked foreground process starts a new lifecycle; old activity, attention, and local-echo
         // suppression belonged to the previous process and must not carry over.
         *self = Self::new(tracked_process.clone(), now);
+
         TrackedProcessStateChange::Changed
     }
 
@@ -79,12 +81,15 @@ impl PaneTrackedProcessLifecycle {
         let focused_deadline_extended = focus_state == TrackedProcessPaneFocus::Focused
             && self.has_quiet_deadline()
             && now > self.quiet_activity_at(focus_state);
+
         if focus_state == TrackedProcessPaneFocus::Focused {
             self.last_focused_user_interaction = Some(now);
         }
+
         // For Codex, Enter can redraw an empty prompt just like any other edit.
         if interaction == TrackedProcessUserInteraction::MayEcho || self.busy_start() == BusyStart::ScreenOutput {
             self.recent_user_interaction = Some(now);
+
             return if focused_deadline_extended {
                 TrackedProcessChanges::deadline_only()
             } else {
@@ -95,6 +100,7 @@ impl PaneTrackedProcessLifecycle {
         self.recent_user_interaction = None;
         self.pending_work_start = PendingTrackedWorkStart::Pending;
         self.last_tracked_activity = now;
+
         TrackedProcessChanges::for_activity(self.mark_visible_activity())
     }
 
@@ -109,16 +115,20 @@ impl PaneTrackedProcessLifecycle {
                 // Positive work evidence takes precedence over local-echo suppression and needs no Enter event.
                 self.clear_pending_work_start();
                 self.last_tracked_activity = now;
+
                 TrackedProcessChanges::for_activity(self.mark_visible_activity())
             }
             ScreenObservation::NeedsAttention(completion) if self.accept_completion(completion) => {
                 let pending = self.pending_work_start;
                 self.pending_work_start = PendingTrackedWorkStart::None;
+
                 if !self.has_quiet_deadline() && pending == PendingTrackedWorkStart::Pending {
                     self.status = PaneTrackedProcessStatus::Settling;
                     self.last_tracked_activity = now;
+
                     return TrackedProcessChanges::state_and_deadline();
                 }
+
                 // Completed TUIs can repaint unchanged cells. Do not postpone their quiet deadline.
                 TrackedProcessChanges::default()
             }
@@ -158,7 +168,9 @@ impl PaneTrackedProcessLifecycle {
         if !matches!(self.attention_need(), TrackedProcessAttentionNeed::NeedsAttention) {
             return TrackedProcessStateChange::Unchanged;
         }
+
         self.status = PaneTrackedProcessStatus::Seen;
+
         TrackedProcessStateChange::Changed
     }
 
@@ -170,6 +182,7 @@ impl PaneTrackedProcessLifecycle {
         if !self.has_quiet_deadline() {
             return Ok(None);
         }
+
         self.quiet_activity_at(focus_state)
             .checked_add(self.tracked_process.quiet_threshold)
             .map(Some)
@@ -191,22 +204,29 @@ impl PaneTrackedProcessLifecycle {
         now: Instant,
     ) -> TrackedProcessChanges {
         let codex_dmg = text.dmg.filter(|_| self.busy_start() == BusyStart::ScreenOutput);
+
         if source == ScreenSampleSource::TerminalDmg
             && codex_dmg.is_some_and(|dmg| self.last_sampled_dmg == Some(dmg.generation))
         {
             return TrackedProcessChanges::default();
         }
+
         let observation = self.observe_screen(text);
+
         if !matches!(observation, ScreenObservation::Unknown) {
             return self.record_screen_activity(observation, now);
         }
+
         if source == ScreenSampleSource::ProcessDiscovery {
             return TrackedProcessChanges::default();
         }
+
         if let Some(dmg) = codex_dmg {
             self.last_sampled_dmg = Some(dmg.generation);
+
             return self.mark_output_activity(dmg.arrived_at, now);
         }
+
         self.record_visible_activity(now)
     }
 
@@ -214,15 +234,18 @@ impl PaneTrackedProcessLifecycle {
         let Some(patterns) = self.tracked_process.screen_observation.as_ref() else {
             return ScreenObservation::Unknown;
         };
+
         let observation = self.screen_observer.observe(
             patterns,
             text.candidate_line_spans(),
             self.busy_start(),
             text.screen_mode,
         );
+
         if !matches!(observation, ScreenObservation::Unknown) {
             self.last_sampled_dmg = text.dmg.map(|dmg| dmg.generation);
         }
+
         observation
     }
 
@@ -269,6 +292,7 @@ impl PaneTrackedProcessLifecycle {
             // Typing and mouse gestures can cause the application to repaint.
             return TrackedProcessChanges::default();
         }
+
         if self.busy_start() == BusyStart::Activity
             && self.status != PaneTrackedProcessStatus::Busy
             && self.pending_work_start == PendingTrackedWorkStart::None
@@ -279,6 +303,7 @@ impl PaneTrackedProcessLifecycle {
 
         self.pending_work_start = PendingTrackedWorkStart::None;
         self.last_tracked_activity = processed_at;
+
         TrackedProcessChanges::for_activity(self.mark_visible_activity())
     }
 
@@ -290,6 +315,7 @@ impl PaneTrackedProcessLifecycle {
 
     const fn extend_quiet_deadline(&mut self, now: Instant) -> TrackedProcessChanges {
         self.last_tracked_activity = now;
+
         TrackedProcessChanges::deadline_only()
     }
 
@@ -298,6 +324,7 @@ impl PaneTrackedProcessLifecycle {
         self.status = PaneTrackedProcessStatus::Seen;
         self.clear_pending_work_start();
         self.last_focused_user_interaction = None;
+
         if changed {
             TrackedProcessChanges::state_and_deadline()
         } else {
@@ -308,6 +335,7 @@ impl PaneTrackedProcessLifecycle {
     fn clear_pending_work_start(&mut self) {
         self.pending_work_start = PendingTrackedWorkStart::None;
         self.completion_before_work = None;
+
         // Codex prompt echo can arrive after a status change. Its window still belongs to the last input.
         if matches!(self.busy_start(), BusyStart::Activity) {
             self.recent_user_interaction = None;
@@ -318,7 +346,9 @@ impl PaneTrackedProcessLifecycle {
         if self.completion_before_work.as_deref() == Some(completion) {
             return false;
         }
+
         self.completion_before_work = None;
+
         true
     }
 
@@ -340,6 +370,7 @@ impl PaneTrackedProcessLifecycle {
             PaneTrackedProcessStatus::Busy => TrackedProcessStateChange::Unchanged,
             PaneTrackedProcessStatus::Seen | PaneTrackedProcessStatus::Unseen | PaneTrackedProcessStatus::Settling => {
                 self.status = PaneTrackedProcessStatus::Busy;
+
                 TrackedProcessStateChange::Changed
             }
         }
@@ -349,6 +380,7 @@ impl PaneTrackedProcessLifecycle {
         if !self.has_quiet_deadline() {
             return TrackedProcessStateChange::Unchanged;
         }
+
         if quiet_for < self.tracked_process.quiet_threshold {
             return TrackedProcessStateChange::Unchanged;
         }
@@ -357,6 +389,7 @@ impl PaneTrackedProcessLifecycle {
             TrackedProcessPaneFocus::Focused => PaneTrackedProcessStatus::Seen,
             TrackedProcessPaneFocus::Unfocused => PaneTrackedProcessStatus::Unseen,
         };
+
         TrackedProcessStateChange::Changed
     }
 

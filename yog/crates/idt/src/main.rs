@@ -59,10 +59,13 @@ fn main() -> rootcause::Result<()> {
     let mut stdout = io::stdout();
     let mut stderr = io::stderr();
     let args = ytil_sys::cli::get();
+
     if args.has_help() {
         writeln!(stdout, "{}", include_str!("../help.txt"))?;
+
         return Ok(());
     }
+
     writeln!(
         stdout,
         "{:#?} started with args {}",
@@ -72,12 +75,16 @@ fn main() -> rootcause::Result<()> {
 
     let Some(dev_tools_dir) = args.first() else {
         writeln!(stderr, "{}", include_str!("../help.txt"))?;
+
         return Err(report!("missing dev_tools_dir arg").attach(format!("args={args:#?}")));
     };
+
     let Some(bin_dir) = args.get(1) else {
         writeln!(stderr, "{}", include_str!("../help.txt"))?;
+
         return Err(report!("missing bin_dir arg").attach(format!("args={args:#?}")));
     };
+
     let dev_tools_dir = dev_tools_dir.trim_end_matches('/');
     let bin_dir = bin_dir.trim_end_matches('/');
     let supplied_bin_names: Vec<&str> = args.iter().skip(2).map(AsRef::as_ref).collect();
@@ -92,6 +99,7 @@ fn main() -> rootcause::Result<()> {
     let cargo_bin_dir = crate::installers::cargo::bin_dir()?;
     let parallel_installers = parallel_installers(dev_tools_path, bin_path, &sys_info);
     let cargo_tools_installers = crate::installers::cargo::tools_installers(&cargo_bin_dir, bin_path);
+
     let (selected_parallel_installers, selected_cargo_installers, unknown_bin_names) =
         select_installers(&supplied_bin_names, &parallel_installers, &cargo_tools_installers);
 
@@ -111,6 +119,7 @@ fn main() -> rootcause::Result<()> {
     );
 
     let errors = report_thread_outcomes(&installers_res, &mut stderr)?;
+
     if !errors.is_empty() {
         writeln!(
             stderr,
@@ -118,6 +127,7 @@ fn main() -> rootcause::Result<()> {
             "error installing tools".red(),
             errors.len()
         )?;
+
         std::process::exit(1);
     }
 
@@ -186,6 +196,7 @@ fn select_installers<'installer, 'name>(
         .iter()
         .map(|installer| (installer.bin_name(), installer.as_ref()))
         .collect();
+
     let cargo_installer_map: HashMap<&str, &dyn Installer> = managed_cargo_installers
         .iter()
         .map(|installer| (installer.bin_name(), installer.as_ref()))
@@ -195,6 +206,7 @@ fn select_installers<'installer, 'name>(
     let mut selected_cargo_installers = Vec::with_capacity(supplied_bin_names.len());
     let mut unknown_installers = vec![];
     let mut selected_bin_names = HashSet::new();
+
     for chosen_bin in supplied_bin_names {
         if *chosen_bin == "cargo" {
             for installer in managed_cargo_installers {
@@ -231,12 +243,14 @@ fn run_installers<'a>(
 ) -> Vec<(&'a str, std::thread::Result<rootcause::Result<()>>)> {
     std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(selected_parallel_installers.len());
+
         for installer in selected_parallel_installers {
             handles.push((
                 installer.bin_name(),
                 scope.spawn(move || installer.run(&mut stdout, &mut stderr)),
             ));
         }
+
         let cargo_handle = scope.spawn(move || {
             selected_cargo_installers
                 .into_iter()
@@ -245,9 +259,11 @@ fn run_installers<'a>(
         });
 
         let mut results = Vec::with_capacity(handles.len());
+
         for (bin_name, handle) in handles {
             results.push((bin_name, handle.join()));
         }
+
         match cargo_handle.join() {
             Ok(cargo_results) => results.extend(
                 cargo_results
@@ -256,6 +272,7 @@ fn run_installers<'a>(
             ),
             Err(error) => results.push(("cargo", Err(error))),
         }
+
         results
     })
 }
@@ -276,6 +293,7 @@ fn report_thread_outcomes<'a>(
                     bin_name.red(), // removed bold
                     format!("{err:#?}").red()
                 )?;
+
                 errors_bins.push(*bin_name);
             }
             Ok(Err(_)) => errors_bins.push(*bin_name),

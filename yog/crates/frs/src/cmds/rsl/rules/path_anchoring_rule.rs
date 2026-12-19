@@ -205,16 +205,6 @@ impl RelativeModuleReferences {
     }
 }
 
-fn starts_with_super(tree: &UseTree) -> bool {
-    match tree {
-        UseTree::Path(path) => path.ident == "super",
-        UseTree::Name(name) => name.ident == "super",
-        UseTree::Rename(rename) => rename.ident == "super",
-        UseTree::Group(group) => group.items.iter().any(starts_with_super),
-        UseTree::Glob(_) => false,
-    }
-}
-
 impl<'ast> Visit<'ast> for RelativeModuleReferences {
     fn visit_item_mod(&mut self, module: &'ast ItemMod) {
         self.visit_visibility(&module.vis);
@@ -282,4 +272,14 @@ impl<'ast> Visit<'ast> for RelativeModuleReferences {
     fn visit_attribute(&mut self, _attribute: &'ast Attribute) {}
 
     fn visit_macro(&mut self, _mac: &'ast Macro) {}
+}
+
+fn starts_with_super(tree: &UseTree) -> bool {
+    match tree {
+        UseTree::Path(path) => path.ident == "super",
+        UseTree::Name(name) => name.ident == "super",
+        UseTree::Rename(rename) => rename.ident == "super",
+        UseTree::Group(group) => group.items.iter().any(starts_with_super),
+        UseTree::Glob(_) => false,
+    }
 }

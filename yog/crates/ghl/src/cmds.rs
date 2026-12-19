@@ -34,12 +34,15 @@ impl Help {
         if has_command(args, "issue") {
             return Self::Issue;
         }
+
         if has_command(args, "pr") {
             return Self::Pr;
         }
+
         if has_command(args, "branch") {
             return Self::Branch;
         }
+
         if args.is_empty() || args.iter().all(|arg| arg == "--help") {
             Self::Root
         } else {
@@ -61,9 +64,11 @@ impl Cmd {
         let args = Arguments::from_env();
         let help = Help::from_args(&args.clone().finish());
         let command = Self::try_from(args);
+
         if command.is_err() {
             writeln!(stderr, "{}", help.text())?;
         }
+
         command
     }
 }
@@ -73,6 +78,7 @@ impl TryFrom<Arguments> for Cmd {
 
     fn try_from(args: Arguments) -> Result<Self, Self::Error> {
         let raw_args = args.clone().finish();
+
         if args.has_help() {
             return Ok(Self::Help(Help::from_args(&raw_args)));
         }
@@ -95,6 +101,7 @@ impl TryFrom<Arguments> for Cmd {
 
 fn has_command(args: &[OsString], command: &str) -> bool {
     let mut skip_next = false;
+
     for argument in args {
         if skip_next {
             skip_next = false;
@@ -102,13 +109,16 @@ fn has_command(args: &[OsString], command: &str) -> bool {
         }
 
         let argument = argument.to_string_lossy();
+
         if matches!(argument.as_ref(), "--search" | "--merge-state") {
             skip_next = true;
             continue;
         }
+
         if argument.starts_with("--search=") || argument.starts_with("--merge-state=") {
             continue;
         }
+
         if argument == command {
             return true;
         }
@@ -137,6 +147,7 @@ mod tests {
     #[case::branch("branch", "branch")]
     fn test_parse_when_named_command_is_supplied_returns_command(#[case] command: &str, #[case] expected: &str) {
         let parsed = parse(&[command]);
+
         assert!(matches!(
             (expected, parsed),
             ("issue", Ok(Cmd::Issue)) | ("pr", Ok(Cmd::Pr)) | ("branch", Ok(Cmd::Branch))

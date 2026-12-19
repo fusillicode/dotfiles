@@ -36,6 +36,7 @@ pub fn resize_panes_to_layout(
     size: &TerminalSize,
 ) -> rootcause::Result<()> {
     let regions = layout.pane_regions(size)?;
+
     runtimes.resize_panes(&regions)
 }
 
@@ -48,6 +49,7 @@ pub fn initial_client_render(
     terminal_size: &TerminalSize,
 ) -> rootcause::Result<(LayoutSnapshot, RenderWorker)> {
     let mut render_worker = RenderWorker::default();
+
     let (layout_snapshot, _pane_regions, _initial_render) = crate::screen_render::initial_client_render_input(
         config,
         layout,
@@ -56,6 +58,7 @@ pub fn initial_client_render(
         terminal_size,
         &mut render_worker,
     )?;
+
     Ok((layout_snapshot, render_worker))
 }
 
@@ -70,6 +73,7 @@ pub fn initial_client_render_input(
     let tracked_processes = pane_tracked_processes.snapshot(layout);
     let layout_snapshot = layout_snapshot_and_persist(&config.paths, layout, runtimes, &tracked_processes)?;
     let pane_layout = PaneFullscreen::default().pane_layout(layout, terminal_size)?;
+
     let input = render_input(
         render_worker,
         PaneRenderConfig {
@@ -86,7 +90,9 @@ pub fn initial_client_render_input(
         ClientRenderDmg::Full,
         true,
     )?;
+
     let pane_regions = input.pane_regions()?;
+
     Ok((layout_snapshot, pane_regions, input))
 }
 
@@ -104,6 +110,7 @@ pub fn visible_pane_region_snapshot_at_position(
     let Some(region) = visible_pane_region_at_position(state, position)? else {
         return Ok(None);
     };
+
     Ok(Some(pane_region_snapshot(&region, state.runtimes)?))
 }
 
@@ -116,12 +123,14 @@ pub fn pane_ids_visible_render_dmg(
     if pane_ids.is_empty() {
         return Ok(ClientRenderDmg::Clean);
     }
+
     let visible = pane_fullscreen
         .pane_layout(layout, terminal_size)?
         .regions()
         .iter()
         .filter_map(|region| pane_ids.contains(&region.id).then_some(region.id))
         .collect::<Vec<_>>();
+
     Ok(ClientRenderDmg::panes(visible))
 }
 
@@ -150,7 +159,9 @@ pub async fn flush_render_diff(
         render_dmg.clone(),
         false,
     )?;
+
     let command = state.render_worker.stage_render(input)?;
+
     if crate::event_writer::send_render_with_timeout(event_writer, &command, state.config.client_write_timeout)
         .await?
         .session_flow()
@@ -158,7 +169,9 @@ pub async fn flush_render_diff(
     {
         return Ok(ClientSessionFlow::Disconnect);
     }
+
     render_dmg.clear();
+
     Ok(ClientSessionFlow::Continue)
 }
 
@@ -168,25 +181,32 @@ pub async fn flush_cmd_label_layout(
     title_changes: Vec<(PaneId, Option<String>)>,
 ) -> rootcause::Result<ClientSessionFlow> {
     let runtime_metadata = runtime_pane_metadata(state);
+
     let changes = {
         let mut last_layout_snapshot = state.last_layout_snapshot.clone();
         let mut metadata_sync = crate::state::PaneMetadataSync::Unchanged;
         let mut changes = Vec::new();
+
         for (pane_id, title) in title_changes {
             metadata_sync = metadata_sync.merge(state.layout.sync_terminal_titles(&[(pane_id, title.clone())]));
             let runtime_metadata = runtime_metadata.with_terminal_title_override(pane_id, title);
+
             let layout_snapshot = state
                 .layout
                 .snapshot_with_runtime_metadata(&runtime_metadata.pane_snapshot_fields())?;
+
             if layout_snapshot == last_layout_snapshot {
                 continue;
             }
+
             last_layout_snapshot = layout_snapshot.clone();
             changes.push(layout_snapshot);
         }
+
         if metadata_sync == crate::state::PaneMetadataSync::Changed && state.scrollback_editor.is_none() {
             persisted::write_metadata(&state.config.paths, state.layout)?;
         }
+
         changes
     };
 
@@ -197,6 +217,7 @@ pub async fn flush_cmd_label_layout(
             return Ok(ClientSessionFlow::Disconnect);
         }
     }
+
     Ok(ClientSessionFlow::Continue)
 }
 
@@ -207,6 +228,7 @@ pub async fn handle_cmd_handoff_sample(
     render_dmg: &mut ClientRenderDmg,
 ) -> rootcause::Result<ClientSessionFlow> {
     let pane_ids = timers.take_cmd_handoff_sample_panes()?;
+
     if pane_ids.is_empty() {
         return Ok(ClientSessionFlow::Continue);
     }
@@ -217,13 +239,17 @@ pub async fn handle_cmd_handoff_sample(
         &pane_ids,
         Instant::now(),
     )?;
+
     timers.remove_output_activity_sample_panes(&pane_ids)?;
     timers.sync_tracked_process_quiet_deadline_for_layout(&state.pane_tracked_processes, state.layout)?;
+
     if changes.state_change() == TrackedProcessStateChange::Changed {
         let pane_surface_dirty =
             pane_ids_visible_render_dmg(state.layout, &state.pane_fullscreen, &state.terminal_size, &pane_ids)?;
+
         return flush_tracked_process_runtime_layout(timers, event_writer, state, render_dmg, pane_surface_dirty).await;
     }
+
     Ok(ClientSessionFlow::Continue)
 }
 
@@ -234,6 +260,7 @@ pub async fn handle_output_activity_sample(
     render_dmg: &mut ClientRenderDmg,
 ) -> rootcause::Result<ClientSessionFlow> {
     let pane_ids = timers.take_due_output_activity_sample_panes()?;
+
     if pane_ids.is_empty() {
         return Ok(ClientSessionFlow::Continue);
     }
@@ -247,12 +274,16 @@ pub async fn handle_output_activity_sample(
         &pane_ids,
         Instant::now(),
     )?;
+
     timers.sync_tracked_process_quiet_deadline_for_layout(&state.pane_tracked_processes, state.layout)?;
+
     if changes.state_change() == TrackedProcessStateChange::Changed {
         let pane_surface_dirty =
             pane_ids_visible_render_dmg(state.layout, &state.pane_fullscreen, &state.terminal_size, &pane_ids)?;
+
         return flush_tracked_process_runtime_layout(timers, event_writer, state, render_dmg, pane_surface_dirty).await;
     }
+
     Ok(ClientSessionFlow::Continue)
 }
 
@@ -264,11 +295,14 @@ pub async fn flush_tracked_process_runtime_layout(
     pane_surface_dirty: ClientRenderDmg,
 ) -> rootcause::Result<ClientSessionFlow> {
     let runtime_metadata = runtime_pane_metadata(state);
+
     let layout_snapshot = state
         .layout
         .snapshot_with_runtime_metadata(&runtime_metadata.pane_snapshot_fields())?;
+
     render_dmg.include_dmg(pane_surface_dirty);
     timers.sync_render_deadline(render_dmg)?;
+
     send_sidebar_layout_if_changed(event_writer, state, layout_snapshot).await
 }
 
@@ -279,12 +313,14 @@ pub async fn flush_pane_attention(
     render_dmg: &mut ClientRenderDmg,
 ) -> rootcause::Result<ClientSessionFlow> {
     let now = Instant::now();
+
     let process_changes = state.pane_tracked_processes.guard_quiet_deadlines(
         &state.config.user_config,
         state.layout,
         state.runtimes,
         now,
     )?;
+
     let pane_surface_dirty = match state.pane_tracked_processes.mark_quiet_deadlines(state.layout, now)? {
         TrackedProcessAttention::Unchanged
             if process_changes.state_change() == TrackedProcessStateChange::Unchanged =>
@@ -296,9 +332,11 @@ pub async fn flush_pane_attention(
             pane_ids_visible_render_dmg(state.layout, &state.pane_fullscreen, &state.terminal_size, &pane_ids)?
         }
     };
+
     render_dmg.include_dmg(pane_surface_dirty);
     timers.sync_render_deadline(render_dmg)?;
     let runtime_metadata = runtime_pane_metadata(state);
+
     let layout_snapshot = state
         .layout
         .snapshot_with_runtime_metadata(&runtime_metadata.pane_snapshot_fields())?;
@@ -327,6 +365,7 @@ pub async fn resize_panes_and_render(
 ) -> rootcause::Result<ClientSessionFlow> {
     let pane_layout = visible_pane_layout(state)?;
     state.runtimes.resize_panes(pane_layout.regions())?;
+
     send_layout_and_baseline(event_writer, state).await
 }
 
@@ -365,14 +404,17 @@ fn layout_snapshot_and_maybe_persist(
     persistence: LayoutPersistence,
 ) -> rootcause::Result<LayoutSnapshot> {
     let synced = runtimes.sync_layout_terminal_titles(layout);
+
     if persistence == LayoutPersistence::Persist && synced.metadata_sync() == crate::state::PaneMetadataSync::Changed {
         persisted::write_metadata(paths, layout)?;
     }
+
     let runtime_metadata = PaneRuntimeMetadata::from_sources(
         synced.titles().to_vec(),
         runtimes.startup_cmd_labels(),
         tracked_processes,
     );
+
     layout.snapshot_with_runtime_metadata(&runtime_metadata.pane_snapshot_fields())
 }
 
@@ -381,6 +423,7 @@ fn pane_region_snapshot(region: &PaneRegion, runtimes: &PaneRuntimes) -> rootcau
     let mouse_mode = handle.mouse_mode();
     let visible_top_row = handle.visible_top_row()?;
     let wrapped_rows = handle.visible_row_wraps();
+
     PaneRegionSnapshot::new(
         region.id,
         region.area.origin.col,
@@ -413,6 +456,7 @@ fn render_input(
         .iter()
         .map(|region| runtimes.handle(region.id).map(|handle| (region.id, handle)))
         .collect::<rootcause::Result<BBTreeMap<_, _>>>()?;
+
     Ok(RenderInput::new(
         render_worker.next_generation()?,
         pane_render,
@@ -439,11 +483,13 @@ fn visible_pane_region_at_position(
 
 fn attention_pane_ids(layout: &SessionLayout, pane_tracked_processes: &PaneTrackedProcesses) -> Vec<PaneId> {
     let mut pane_ids = layout.attention_pane_ids();
+
     for pane_id in pane_tracked_processes.attention_pane_ids(layout) {
         if !pane_ids.contains(&pane_id) {
             pane_ids.push(pane_id);
         }
     }
+
     pane_ids
 }
 
@@ -451,6 +497,7 @@ fn runtime_pane_metadata(state: &ClientSessionState<'_>) -> PaneRuntimeMetadata 
     let terminal_titles = state.runtimes.terminal_titles();
     let startup_cmd_labels = state.runtimes.startup_cmd_labels();
     let tracked_processes = state.pane_tracked_processes.snapshot(state.layout);
+
     PaneRuntimeMetadata::from_sources(terminal_titles, startup_cmd_labels, &tracked_processes)
 }
 
@@ -462,7 +509,9 @@ async fn send_sidebar_layout_if_changed(
     if layout_snapshot == state.last_layout_snapshot {
         return Ok(ClientSessionFlow::Continue);
     }
+
     let event = RenderWorker::stage_mandatory(ServerEvent::SidebarLayout(layout_snapshot.clone()));
+
     if crate::event_writer::send_event_with_timeout(event_writer, &event, state.config.client_write_timeout)
         .await?
         .session_flow()
@@ -470,7 +519,9 @@ async fn send_sidebar_layout_if_changed(
     {
         return Ok(ClientSessionFlow::Disconnect);
     }
+
     state.last_layout_snapshot = layout_snapshot;
+
     Ok(ClientSessionFlow::Continue)
 }
 
@@ -481,6 +532,7 @@ async fn send_layout_and_render(
 ) -> rootcause::Result<ClientSessionFlow> {
     let (layout_snapshot, render_input) = {
         let tracked_processes = state.pane_tracked_processes.snapshot(state.layout);
+
         let layout_snapshot = layout_snapshot_and_maybe_persist(
             &state.config.paths,
             state.layout,
@@ -492,6 +544,7 @@ async fn send_layout_and_render(
                 LayoutPersistence::SnapshotOnly
             },
         )?;
+
         let render_input = render_input(
             state.render_worker,
             PaneRenderConfig {
@@ -508,10 +561,13 @@ async fn send_layout_and_render(
             ClientRenderDmg::Full,
             mode.forces_baseline(),
         )?;
+
         (layout_snapshot, render_input)
     };
+
     let layout_event = RenderWorker::stage_mandatory(ServerEvent::Layout(layout_snapshot.clone()));
     let command = state.render_worker.stage_render(render_input)?;
+
     if crate::event_writer::send_event_and_render_with_timeout(
         event_writer,
         &layout_event,
@@ -524,7 +580,9 @@ async fn send_layout_and_render(
     {
         return Ok(ClientSessionFlow::Disconnect);
     }
+
     state.last_layout_snapshot = layout_snapshot;
+
     Ok(ClientSessionFlow::Continue)
 }
 
@@ -563,6 +621,7 @@ mod tests {
         let runtimes = pane_runtime_test_helpers::empty_runtimes();
         let pane_id = PaneId::new(1)?;
         let mut tracked_processes = PaneTrackedProcesses::default();
+
         assert_that!(
             tracked_processes
                 .observe_pane_cmd(
@@ -581,6 +640,7 @@ mod tests {
         );
 
         let tracked_snapshot = tracked_processes.snapshot(&layout);
+
         let snapshot = crate::screen_render::tests::layout_snapshot_and_persist(
             &paths,
             &mut layout,
@@ -593,7 +653,9 @@ mod tests {
             .first()
             .and_then(|tab| tab.panes().first())
             .ok_or_else(|| report!("expected pane snapshot"))?;
+
         assert_that!(pane.cmd_label, eq(Some("cx".to_owned())));
+
         Ok(())
     }
 
@@ -605,6 +667,7 @@ mod tests {
         let terminal_size = TerminalSize::new(80, 24)?;
         let mut layout = SessionLayout::initial(&config.session, metadata("sh", 1))?;
         layout.split_active_pane(config.user_config.layout, metadata("sh", 2), PaneSplitAxis::Vertical)?;
+
         let runtimes = PaneRuntimes::spawn_for_start_seed(
             &config,
             &SessionStartSeed {
@@ -614,12 +677,14 @@ mod tests {
             &terminal_size,
             Arc::new(tokio::sync::Notify::new()),
         )?;
+
         let inactive_pane = PaneId::new(1)?;
         let active_pane = PaneId::new(2)?;
         wait_for_runtime_snapshot_contains(&runtimes, inactive_pane, "dirty")?;
         wait_for_runtime_snapshot_contains(&runtimes, active_pane, "dirty")?;
 
         crate::screen_render::tests::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
+
         drop(crate::screen_render::tests::initial_client_render(
             &config,
             &mut layout,
@@ -629,6 +694,7 @@ mod tests {
         )?);
 
         assert_that!(layout.attention_pane_ids(), eq(Vec::<PaneId>::new()));
+
         Ok(())
     }
 
@@ -657,6 +723,7 @@ mod tests {
             self::pane_ids_visible_render_dmg(&layout, &fullscreen, &terminal_size, &[])?,
             eq(ClientRenderDmg::Clean)
         );
+
         Ok(())
     }
 
@@ -683,22 +750,27 @@ mod tests {
         needle: &str,
     ) -> rootcause::Result<()> {
         let started_at = Instant::now();
+
         loop {
             let snapshot = runtimes
                 .handle(pane_id)?
                 .pane_render_snapshot(crate::terminal::TerminalSnapshotScope::Full)?;
+
             let rendered = snapshot
                 .terminal()
                 .rows()
                 .iter()
                 .flat_map(|row| row.cells().iter().map(muxr_core::RenderCell::text))
                 .collect::<String>();
+
             if rendered.contains(needle) {
                 return Ok(());
             }
+
             if started_at.elapsed() > Duration::from_secs(2) {
                 return Err(report!("timed out waiting for muxr runtime snapshot").attach(rendered));
             }
+
             thread::sleep(Duration::from_millis(10));
         }
     }

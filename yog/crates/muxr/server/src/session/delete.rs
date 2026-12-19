@@ -44,9 +44,11 @@ pub async fn handle_handshake_delete(
     client_write_timeout: Duration,
 ) -> rootcause::Result<()> {
     delete_sessions.request();
+
     record_delete_ack_send_failure(
         send_connection_event_failure(connection, &ServerEvent::Deleted, client_write_timeout).await,
     );
+
     Ok(())
 }
 
@@ -56,10 +58,12 @@ pub async fn handle_client_delete(
     client_write_timeout: Duration,
 ) -> rootcause::Result<()> {
     delete_sessions.request();
+
     record_delete_ack_send_failure(
         crate::event_writer::send_lifecycle_event_failure(event_writer, &ServerEvent::Deleted, client_write_timeout)
             .await,
     );
+
     Ok(())
 }
 
@@ -70,11 +74,13 @@ pub fn remove_session_files(paths: &SessionPaths) -> rootcause::Result<()> {
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         Err(error) => return Err(error).context("failed to remove muxr session dir")?,
     }
+
     match fs::remove_file(&paths.socket) {
         Ok(()) => {}
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         Err(error) => return Err(error).context("failed to remove muxr session socket")?,
     }
+
     Ok(())
 }
 
@@ -114,6 +120,7 @@ mod tests {
         let timestamp = "20260611143012".parse()?;
         let paths = test_paths(tempdir.path(), &session);
         fs::create_dir_all(&paths.root).context("failed to create test session root")?;
+
         fs::create_dir_all(
             paths
                 .socket
@@ -121,6 +128,7 @@ mod tests {
                 .ok_or_else(|| rootcause::report!("expected socket parent"))?,
         )
         .context("failed to create test socket root")?;
+
         fs::write(&paths.socket, b"socket").context("failed to create test socket")?;
         fs::create_dir_all(paths.logs_root()?).context("failed to create test logs root")?;
         let log_path = paths.server_log_path(&session, &timestamp, 12345)?;
@@ -131,6 +139,7 @@ mod tests {
         assert_that!(paths.root.exists(), eq(false));
         assert_that!(paths.socket.exists(), eq(false));
         assert_that!(log_path.exists(), eq(true));
+
         Ok(())
     }
 
@@ -142,25 +151,31 @@ mod tests {
             let span = tracing::info_span!("muxr_session", session = %session);
             let _guard = span.enter();
             crate::session::delete::tests::record_delete_ack_send_failure(Some(ClientEventSendFailure::Timeout));
+
             Ok(())
         })?;
+
         assert_that!(log, contains_substring("kind=\"delete_ack_send_failed\""));
         assert_that!(log, contains_substring("event=\"deleted\""));
         assert_that!(log, contains_substring("reason=\"timeout\""));
+
         Ok(())
     }
 
     #[test]
     fn test_record_delete_ack_send_failure_when_reason_is_none_is_silent() -> rootcause::Result<()> {
         let session = SessionName::default_name()?;
+
         let log = crate::session::tracing::collect_test_log(&session, || {
             let span = tracing::info_span!("muxr_session", session = %session);
             let _guard = span.enter();
             crate::session::delete::tests::record_delete_ack_send_failure(None);
+
             Ok(())
         })?;
 
         assert_that!(log, not(contains_substring("kind=\"delete_ack_send_failed\"")));
+
         Ok(())
     }
 

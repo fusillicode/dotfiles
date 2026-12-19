@@ -26,8 +26,8 @@ use crate::cmds::rsl::mod_resolution::ModuleGraph;
 use crate::cmds::rsl::mod_resolution::SourceFile;
 use crate::cmds::rsl::output::FileReport;
 use crate::cmds::rsl::output::RuleFinding;
-use crate::cmds::rsl::rules::Rule;
 use crate::cmds::rsl::rules::BLANK_LINES_RULE;
+use crate::cmds::rsl::rules::Rule;
 use crate::cmds::rsl::rules::SelectedRules;
 use crate::cmds::rsl::rustfmt;
 

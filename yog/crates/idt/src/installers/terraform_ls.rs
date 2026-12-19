@@ -22,14 +22,17 @@ pub struct TerraformLs<'a> {
 impl SystemDependent for TerraformLs<'_> {
     fn target_arch_and_os(&self) -> (&str, &str) {
         let SysInfo { os, arch } = self.sys_info;
+
         let os = match os {
             Os::MacOs => "darwin",
             Os::Linux => "linux",
         };
+
         let arch = match arch {
             Arch::Arm => "arm64",
             Arch::X86 => "amd64",
         };
+
         (arch, os)
     }
 }
@@ -44,12 +47,14 @@ impl Installer for TerraformLs<'_> {
 
         let repo = format!("hashicorp/{}", self.bin_name());
         let latest_release_tag = github::get_latest_release_tag(&repo)?;
+
         let latest_release = latest_release_tag
             .get(1..)
             .ok_or_else(|| rootcause::report!("error trimming 'v' prefix from release tag"))
             .attach_with(|| format!("tag={latest_release_tag:?}"))?;
 
         let filename = format!("{0}_{latest_release}_{os}_{arch}.zip", self.bin_name());
+
         let checksums_url = format!(
             "https://releases.hashicorp.com/{0}/{latest_release}/{0}_{latest_release}_SHA256SUMS",
             self.bin_name()

@@ -116,6 +116,7 @@ pub fn set(colorscheme: Option<String>) {
         }
 
         let diag_underline_hl_name = format!("DiagnosticUnderline{lvl}");
+
         // Errors are already notified by [`get_overridden_hl_opts`]
         if let Ok(hl_opts) = get_overridden_hl_opts(
             &diag_underline_hl_name,
@@ -146,6 +147,7 @@ fn get_overridden_hl_opts(
 ) -> rootcause::Result<HighlightOpts> {
     let mut get_hl_opts = opts_builder.unwrap_or_default();
     let hl_infos = get_hl_single(0, &get_hl_opts.name(hl_name).build())?;
+
     Ok(override_hl_opts(HighlightOpts::from(&hl_infos)))
 }
 
@@ -240,36 +242,43 @@ impl HighlightOpts {
 
     fn fg(mut self, color: &str) -> Self {
         self.foreground = Some(color.to_owned());
+
         self
     }
 
     fn bg(mut self, color: &str) -> Self {
         self.background = Some(color.to_owned());
+
         self
     }
 
     fn special(mut self, color: &str) -> Self {
         self.special_color = Some(color.to_owned());
+
         self
     }
 
     const fn bold(mut self, value: bool) -> Self {
         self.bold = Some(value);
+
         self
     }
 
     const fn reverse(mut self, value: bool) -> Self {
         self.reverse = Some(value);
+
         self
     }
 
     const fn underline(mut self, value: bool) -> Self {
         self.underline = Some(value);
+
         self
     }
 
     const fn undercurl(mut self, value: bool) -> Self {
         self.undercurl = Some(value);
+
         self
     }
 
@@ -279,64 +288,84 @@ impl HighlightOpts {
         if let Some(v) = self.foreground.as_deref() {
             let _ = opts.foreground(v);
         }
+
         if let Some(v) = self.background.as_deref() {
             let _ = opts.background(v);
         }
+
         if let Some(v) = self.special_color.as_deref() {
             let _ = opts.special(v);
         }
+
         if let Some(v) = self.bold {
             let _ = opts.bold(v);
         }
+
         if let Some(v) = self.italic {
             let _ = opts.italic(v);
         }
+
         if let Some(v) = self.reverse {
             let _ = opts.reverse(v);
         }
+
         if let Some(v) = self.standout {
             let _ = opts.standout(v);
         }
+
         if let Some(v) = self.strikethrough {
             let _ = opts.strikethrough(v);
         }
+
         if let Some(v) = self.underline {
             let _ = opts.underline(v);
         }
+
         if let Some(v) = self.undercurl {
             let _ = opts.undercurl(v);
         }
+
         if let Some(v) = self.underdouble {
             let _ = opts.underdouble(v);
         }
+
         if let Some(v) = self.underdotted {
             let _ = opts.underdotted(v);
         }
+
         if let Some(v) = self.underdashed {
             let _ = opts.underdashed(v);
         }
+
         if let Some(v) = self.altfont {
             let _ = opts.altfont(v);
         }
+
         if let Some(v) = self.nocombine {
             let _ = opts.nocombine(v);
         }
+
         if let Some(v) = self.fallback {
             let _ = opts.fallback(v);
         }
+
         if let Some(v) = self.fg_indexed {
             let _ = opts.fg_indexed(v);
         }
+
         if let Some(v) = self.bg_indexed {
             let _ = opts.bg_indexed(v);
         }
+
         if let Some(v) = self.force {
             let _ = opts.force(v);
         }
+
         if let Some(v) = self.blend {
             let Ok(v) = v.try_into() else {
                 return opts.build();
             };
+
             let _ = opts.blend(v);
         }
 
@@ -347,15 +376,19 @@ impl HighlightOpts {
 impl From<&HighlightInfos> for HighlightOpts {
     fn from(infos: &HighlightInfos) -> Self {
         let mut opts = Self::new();
+
         if let Some(v) = infos.foreground {
             opts.foreground = Some(decimal_to_hex_color(v));
         }
+
         if let Some(v) = infos.background {
             opts.background = Some(decimal_to_hex_color(v));
         }
+
         if let Some(v) = infos.special {
             opts.special_color = Some(decimal_to_hex_color(v));
         }
+
         opts.bold = infos.bold;
         opts.italic = infos.italic;
         opts.reverse = infos.reverse;
@@ -372,6 +405,7 @@ impl From<&HighlightInfos> for HighlightOpts {
         opts.bg_indexed = infos.bg_indexed;
         opts.force = infos.force;
         opts.blend = infos.blend;
+
         opts
     }
 }
@@ -423,6 +457,7 @@ mod tests {
     fn test_from_highlight_infos_converts_special_to_hex() {
         let mut infos = HighlightInfos::default();
         infos.special = Some(0xFF_00_00);
+
         assert_that!(
             HighlightOpts::from(&infos).special_color.as_deref(),
             eq(Some("#FF0000"))

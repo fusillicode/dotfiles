@@ -58,6 +58,7 @@ impl PtyWriter {
                     "failed to write muxr terminal focus event to shell pty",
                     "failed to flush muxr terminal focus event",
                 )?;
+
                 Ok(())
             }
         }
@@ -72,21 +73,26 @@ impl PtyWriter {
             .iter()
             .try_fold(0_usize, |sum, reply| sum.checked_add(reply.len()))
             .ok_or_else(|| report!("muxr terminal reply bytes overflowed"))?;
+
         let mut bytes = Vec::with_capacity(bytes_len);
+
         for reply in replies {
             bytes.extend_from_slice(reply);
         }
+
         queue_pty_write(
             self,
             &bytes,
             "failed to write muxr terminal reply to shell pty",
             "failed to flush muxr terminal reply to shell pty",
         )?;
+
         Ok(())
     }
 
     pub fn shutdown(&self) -> rootcause::Result<()> {
         self.state.close();
+
         match try_send_pty_write_request(&self.sender, PtyWriteRequest::Shutdown)? {
             PtyWriteSendOutcome::Sent | PtyWriteSendOutcome::Full(PtyWriteRequest::Shutdown) => Ok(()),
             PtyWriteSendOutcome::Disconnected(PtyWriteRequest::Shutdown) => {
@@ -102,11 +108,14 @@ impl PtyWriter {
     fn enqueue(&self, mut write: PtyWrite) -> rootcause::Result<()> {
         let write_len = write.len();
         let mut queue_guard = self.state.queue.lock();
+
         loop {
             if let Err(error) = PtyWriteState::ensure_open(&queue_guard) {
                 drop(queue_guard);
+
                 return Err(error);
             }
+
             match self.state.reserve_write_bytes(&mut queue_guard, write_len)? {
                 PtyWriteReservation::Reserved => {}
                 PtyWriteReservation::WouldBlock => {
@@ -115,9 +124,11 @@ impl PtyWriter {
                     continue;
                 }
             }
+
             match try_send_pty_write_request(&self.sender, PtyWriteRequest::Write(write))? {
                 PtyWriteSendOutcome::Sent => {
                     drop(queue_guard);
+
                     return Ok(());
                 }
                 PtyWriteSendOutcome::Full(PtyWriteRequest::Write(returned)) => {
@@ -129,11 +140,13 @@ impl PtyWriter {
                 PtyWriteSendOutcome::Disconnected(PtyWriteRequest::Write(_)) => {
                     PtyWriteState::release_reserved_write_bytes(&mut queue_guard, write_len);
                     drop(queue_guard);
+
                     return Err(self.state.stopped_report("reason=pty writer channel disconnected"));
                 }
                 PtyWriteSendOutcome::Full(PtyWriteRequest::Shutdown)
                 | PtyWriteSendOutcome::Disconnected(PtyWriteRequest::Shutdown) => {
                     drop(queue_guard);
+
                     return Err(report!("unexpected muxr pty writer enqueue send result"));
                 }
             }
@@ -144,13 +157,16 @@ impl PtyWriter {
 pub fn spawn(mut writer: Box<dyn Write + Send>) -> rootcause::Result<(PtyWriter, JoinHandle<()>)> {
     let (sender, receiver) = kanal::bounded(PTY_WRITE_QUEUE_LIMIT);
     let state = Arc::new(PtyWriteState::new());
+
     let queue = PtyWriter {
         sender,
         state: Arc::clone(&state),
     };
+
     // Raw OS threads do not inherit thread-local tracing state, so carry both the dispatcher and span explicitly.
     let span = tracing::Span::current();
     let dispatch = dispatcher::get_default(Clone::clone);
+
     let writer_handle = thread::Builder::new()
         .name("muxr-pty-writer".to_owned())
         .spawn(move || {
@@ -160,6 +176,7 @@ pub fn spawn(mut writer: Box<dyn Write + Send>) -> rootcause::Result<(PtyWriter,
             });
         })
         .context("failed to spawn muxr pty writer thread")?;
+
     Ok((queue, writer_handle))
 }
 
@@ -258,18 +275,22 @@ impl PtyWriteState {
                 .attach(format!("write_len={write_len}"))
                 .attach(format!("byte_limit={}", self.byte_limit)));
         }
+
         let Some(remaining) = self.byte_limit.checked_sub(queue.queued_bytes) else {
             return Err(report!("muxr pty write queue byte accounting underflowed")
                 .attach(format!("queued_bytes={}", queue.queued_bytes))
                 .attach(format!("byte_limit={}", self.byte_limit)));
         };
+
         if write_len > remaining {
             return Ok(PtyWriteReservation::WouldBlock);
         }
+
         queue.queued_bytes = queue
             .queued_bytes
             .checked_add(write_len)
             .ok_or_else(|| report!("muxr pty write queue byte accounting overflowed"))?;
+
         Ok(PtyWriteReservation::Reserved)
     }
 
@@ -286,10 +307,13 @@ impl PtyWriteState {
     fn stopped_report(&self, reason: &'static str) -> Report {
         let mut report = report!("muxr pty writer stopped").attach(reason);
         let queue = self.queue.lock();
+
         if let PtyWriterStatus::Failed(error) = &queue.status {
             report = report.attach(error.clone());
         }
+
         drop(queue);
+
         report
     }
 
@@ -301,6 +325,7 @@ impl PtyWriteState {
         self.queue_progress.wait_while(&mut guard, |queue| {
             queue.status.stop_state() == PtyWriterStopState::Open && queue.progress_version == observed_progress
         });
+
         guard
     }
 
@@ -367,11 +392,13 @@ fn queue_pty_write(
     for chunk in bytes.chunks(PTY_WRITE_MAX_MESSAGE_BYTES) {
         writer.enqueue(PtyWrite::new(chunk.to_vec(), write_context, flush_context))?;
     }
+
     Ok(())
 }
 
 fn run_writer_loop(writer: &mut dyn Write, receiver: &Receiver<PtyWriteRequest>, state: &PtyWriteState) {
     let mut batch = Vec::new();
+
     loop {
         let request = match state.stop_state() {
             PtyWriterStopState::Stopped => match receiver.try_recv() {
@@ -383,6 +410,7 @@ fn run_writer_loop(writer: &mut dyn Write, receiver: &Receiver<PtyWriteRequest>,
                 Err(_) => break,
             },
         };
+
         match request {
             PtyWriteRequest::Write(write) => {
                 let mut batch_bytes = write.bytes.len();
@@ -390,13 +418,16 @@ fn run_writer_loop(writer: &mut dyn Write, receiver: &Receiver<PtyWriteRequest>,
                 let drain_outcome = drain_pending_writes(receiver, &mut batch, &mut batch_bytes);
                 let write_result = write_pty_batch(writer, &batch);
                 state.release_queued_bytes(batch_bytes);
+
                 if let Err(error) = write_result {
                     let error = error.into_cloneable();
                     state.record_error(error.clone());
                     pty::writer_stopped_after_error("write_batch", &error);
                     break;
                 }
+
                 batch.clear();
+
                 if drain_outcome == PtyWriteDrainOutcome::Shutdown {
                     break;
                 }
@@ -415,6 +446,7 @@ fn drain_pending_writes(
         if batch.len() >= PTY_WRITE_BATCH_MAX_MESSAGES || *batch_bytes >= PTY_WRITE_BATCH_MAX_BYTES {
             return PtyWriteDrainOutcome::Continue;
         }
+
         match receiver.try_recv() {
             Ok(Some(PtyWriteRequest::Write(write))) => {
                 *batch_bytes = batch_bytes.saturating_add(write.bytes.len());
@@ -438,15 +470,19 @@ fn write_pty_batch(writer: &mut dyn Write, batch: &[PtyWrite]) -> rootcause::Res
     let Some(first_write) = batch.first() else {
         return Ok(());
     };
+
     for write in batch {
         writer.write_all(write.bytes.as_slice()).context(write.write_context)?;
     }
+
     let flush_context = if batch.len() == 1 {
         first_write.flush_context
     } else {
         "failed to flush muxr shell pty write batch"
     };
+
     writer.flush().context(flush_context)?;
+
     Ok(())
 }
 
@@ -457,6 +493,7 @@ fn try_send_pty_write_request(
     request: PtyWriteRequest,
 ) -> rootcause::Result<PtyWriteSendOutcome> {
     let mut pending = Some(request);
+
     match sender.try_send_option(&mut pending) {
         Ok(true) => Ok(PtyWriteSendOutcome::Sent),
         Ok(false) => Ok(PtyWriteSendOutcome::Full(pending_pty_write_request(pending)?)),
@@ -490,6 +527,7 @@ mod tests {
         drain_queued_writes(&queue, &receiver, capturing_pty_writer(Arc::clone(&written)))?;
 
         assert_that!(self::captured_pty_bytes(written.as_ref()), eq(b"onetwo".to_vec()));
+
         Ok(())
     }
 
@@ -504,11 +542,13 @@ mod tests {
             "failed to write test one",
             "failed to flush test one",
         ))?;
+
         queue.enqueue(PtyWrite::new(
             b"two".to_vec(),
             "failed to write test two",
             "failed to flush test two",
         ))?;
+
         drain_queued_writes(
             &queue,
             &receiver,
@@ -520,12 +560,14 @@ mod tests {
 
         assert_that!(self::captured_pty_bytes(written.as_ref()), eq(b"onetwo".to_vec()));
         assert_that!(self::captured_flushes(flushes.as_ref()), eq(1));
+
         Ok(())
     }
 
     #[test]
     fn test_pty_writer_when_limit_reached_applies_backpressure() -> rootcause::Result<()> {
         let (queue, _receiver) = queued_pty_writer_with_limit(1);
+
         queue.enqueue(PtyWrite::new(
             b"one".to_vec(),
             "failed to write first bounded test payload",
@@ -546,6 +588,7 @@ mod tests {
         };
 
         assert_that!(returned_write.bytes, eq(b"two".to_vec()));
+
         Ok(())
     }
 
@@ -565,6 +608,7 @@ mod tests {
 
         assert_that!(error.to_string(), contains_substring("pty writer channel disconnected"));
         assert_that!(queue.state.queue.lock().queued_bytes, eq(0));
+
         Ok(())
     }
 
@@ -584,16 +628,20 @@ mod tests {
     fn test_pty_writer_when_byte_limit_reached_applies_backpressure_until_written() -> rootcause::Result<()> {
         let (queue, receiver) = queued_pty_writer_with_limits(4, 3);
         let written = Arc::new(Mutex::new(Vec::new()));
+
         queue.enqueue(PtyWrite::new(
             b"abc".to_vec(),
             "failed to write first byte-budget test payload",
             "failed to flush first byte-budget test payload",
         ))?;
+
         let (waiting_started_sender, waiting_started_receiver) = mpsc::channel();
         let (waiting_done_sender, waiting_done_receiver) = mpsc::channel();
         let waiting_queue = queue.clone();
+
         let waiting_handle = thread::spawn(move || {
             let _started = waiting_started_sender.send(());
+
             let result = waiting_queue
                 .enqueue(PtyWrite::new(
                     b"d".to_vec(),
@@ -601,21 +649,26 @@ mod tests {
                     "failed to flush blocked byte-budget test payload",
                 ))
                 .map_err(|error| error.to_string());
+
             let _sent = waiting_done_sender.send(result);
         });
+
         waiting_started_receiver
             .recv_timeout(Duration::from_secs(1))
             .map_err(|error| {
                 report!("muxr byte-budget waiting enqueue test thread did not start").attach(format!("error={error}"))
             })?;
+
         assert_that!(
             waiting_done_receiver.recv_timeout(Duration::from_millis(20)),
             err(anything())
         );
 
         let writer_queue = queue.clone();
+
         let writer_handle = thread::spawn({
             let written = Arc::clone(&written);
+
             move || {
                 crate::pty::writer::tests::run_writer_loop(
                     &mut *capturing_pty_writer(written),
@@ -624,6 +677,7 @@ mod tests {
                 );
             }
         });
+
         waiting_done_receiver
             .recv_timeout(Duration::from_secs(1))
             .map_err(|error| {
@@ -631,31 +685,39 @@ mod tests {
                     .attach(format!("error={error}"))
             })?
             .map_err(|error| report!("muxr byte-budget waiting enqueue failed").attach(error))?;
+
         waiting_handle
             .join()
             .map_err(|_| report!("muxr byte-budget waiting enqueue test thread panicked"))?;
+
         queue.shutdown()?;
+
         writer_handle
             .join()
             .map_err(|_| report!("muxr byte-budget writer test thread panicked"))?;
 
         assert_that!(self::captured_pty_bytes(written.as_ref()), eq(b"abcd".to_vec()));
+
         Ok(())
     }
 
     #[test]
     fn test_pty_writer_when_shutdown_races_full_queue_unblocks_waiting_enqueue() -> rootcause::Result<()> {
         let (queue, _receiver) = queued_pty_writer_with_limit(1);
+
         queue.enqueue(PtyWrite::new(
             b"queued".to_vec(),
             "failed to write queued shutdown-race test payload",
             "failed to flush queued shutdown-race test payload",
         ))?;
+
         let (waiting_started_sender, waiting_started_receiver) = mpsc::channel();
         let (waiting_done_sender, waiting_done_receiver) = mpsc::channel();
         let waiting_queue = queue.clone();
+
         let waiting_handle = thread::spawn(move || {
             let _started = waiting_started_sender.send(());
+
             let result = waiting_queue
                 .enqueue(PtyWrite::new(
                     b"blocked".to_vec(),
@@ -663,17 +725,21 @@ mod tests {
                     "failed to flush blocked shutdown-race test payload",
                 ))
                 .map_err(|error| error.to_string());
+
             let _sent = waiting_done_sender.send(result);
         });
+
         waiting_started_receiver
             .recv_timeout(Duration::from_secs(1))
             .map_err(|error| {
                 report!("muxr waiting enqueue test thread did not start").attach(format!("error={error}"))
             })?;
+
         thread::sleep(Duration::from_millis(10));
 
         let (shutdown_done_sender, shutdown_done_receiver) = mpsc::channel();
         let shutdown_queue = queue;
+
         let shutdown_handle = thread::spawn(move || {
             let result = shutdown_queue.shutdown().map_err(|error| error.to_string());
             let _sent = shutdown_done_sender.send(result);
@@ -685,22 +751,27 @@ mod tests {
                 report!("muxr writer shutdown blocked behind waiting enqueue").attach(format!("error={error}"))
             })?
             .map_err(|error| report!("muxr writer shutdown failed").attach(error))?;
+
         let waiting_result = waiting_done_receiver
             .recv_timeout(Duration::from_secs(1))
             .map_err(|error| {
                 report!("muxr waiting enqueue did not unblock after shutdown").attach(format!("error={error}"))
             })?;
+
         waiting_handle
             .join()
             .map_err(|_| report!("muxr waiting enqueue test thread panicked"))?;
+
         shutdown_handle
             .join()
             .map_err(|_| report!("muxr writer shutdown test thread panicked"))?;
+
         let error = waiting_result
             .err()
             .ok_or_else(|| report!("expected waiting muxr pty write enqueue to fail after shutdown"))?;
 
         assert_that!(error, contains_substring("pty writer is closed"));
+
         Ok(())
     }
 
@@ -716,9 +787,11 @@ mod tests {
             "failed to write chunked test payload",
             "failed to flush chunked test payload",
         )?;
+
         drain_queued_writes(&queue, &receiver, capturing_pty_writer(Arc::clone(&written)))?;
 
         assert_that!(self::captured_pty_bytes(written.as_ref()), eq(payload));
+
         Ok(())
     }
 
@@ -726,6 +799,7 @@ mod tests {
     fn test_run_writer_loop_when_closed_with_full_queue_drains_accepted_write() -> rootcause::Result<()> {
         let (queue, receiver) = queued_pty_writer_with_limit(1);
         let written = Arc::new(Mutex::new(Vec::new()));
+
         queue.enqueue(PtyWrite::new(
             b"accepted".to_vec(),
             "failed to write accepted test payload",
@@ -733,6 +807,7 @@ mod tests {
         ))?;
 
         queue.shutdown()?;
+
         crate::pty::writer::tests::run_writer_loop(
             &mut *capturing_pty_writer(Arc::clone(&written)),
             &receiver,
@@ -740,6 +815,7 @@ mod tests {
         );
 
         assert_that!(self::captured_pty_bytes(written.as_ref()), eq(b"accepted".to_vec()));
+
         Ok(())
     }
 
@@ -756,6 +832,7 @@ mod tests {
                 "failed to flush batch-limit test payload",
             ))?;
         }
+
         drain_queued_writes(
             &queue,
             &receiver,
@@ -770,6 +847,7 @@ mod tests {
             eq(vec![b'x'; PTY_WRITE_BATCH_MAX_MESSAGES + 1])
         );
         assert_that!(self::captured_flushes(flushes.as_ref()), eq(2));
+
         Ok(())
     }
 
@@ -787,11 +865,13 @@ mod tests {
                 "failed to flush byte-limit test payload",
             ))?;
         }
+
         queue.enqueue(PtyWrite::new(
             b"c".to_vec(),
             "failed to write trailing byte-limit test payload",
             "failed to flush trailing byte-limit test payload",
         ))?;
+
         drain_queued_writes(
             &queue,
             &receiver,
@@ -806,12 +886,14 @@ mod tests {
         assert_that!(written.first(), eq(Some(&b'a')));
         assert_that!(written.last(), eq(Some(&b'c')));
         assert_that!(self::captured_flushes(flushes.as_ref()), eq(2));
+
         Ok(())
     }
 
     #[test]
     fn test_run_writer_loop_when_write_fails_stores_error_for_later_enqueue() -> rootcause::Result<()> {
         let (queue, receiver) = queued_pty_writer();
+
         queue.enqueue(PtyWrite::new(
             b"first".to_vec(),
             "failed to write first test payload",
@@ -819,6 +901,7 @@ mod tests {
         ))?;
 
         crate::pty::writer::tests::run_writer_loop(&mut *failing_pty_writer(), &receiver, queue.state.as_ref());
+
         let error = queue
             .enqueue(PtyWrite::new(
                 b"second".to_vec(),
@@ -829,12 +912,14 @@ mod tests {
             .ok_or_else(|| report!("expected muxr pty writer enqueue to fail after writer error"))?;
 
         assert_that!(error.to_string(), contains_substring("test pty writer failed"));
+
         Ok(())
     }
 
     #[test]
     fn test_pty_writer_shutdown_after_write_failure_preserves_error_for_later_enqueue() -> rootcause::Result<()> {
         let (queue, receiver) = queued_pty_writer();
+
         queue.enqueue(PtyWrite::new(
             b"first".to_vec(),
             "failed to write first shutdown-after-error test payload",
@@ -843,6 +928,7 @@ mod tests {
 
         crate::pty::writer::tests::run_writer_loop(&mut *failing_pty_writer(), &receiver, queue.state.as_ref());
         queue.shutdown()?;
+
         let error = queue
             .enqueue(PtyWrite::new(
                 b"second".to_vec(),
@@ -853,6 +939,7 @@ mod tests {
             .ok_or_else(|| report!("expected muxr pty writer enqueue to fail after writer error and shutdown"))?;
 
         assert_that!(error.to_string(), contains_substring("test pty writer failed"));
+
         Ok(())
     }
 
@@ -867,6 +954,7 @@ mod tests {
             let span = tracing::info_span!("muxr_session", session = %session);
             let _guard = span.enter();
             crate::pty::writer::tests::run_writer_loop(&mut *failing_pty_writer(), &receiver, queue.state.as_ref());
+
             Ok(())
         })?;
 
@@ -874,6 +962,7 @@ mod tests {
         assert_that!(log, contains_substring("event=\"write_batch\""));
         assert_that!(log, contains_substring("session="));
         assert_that!(log, contains_substring("test pty writer failed"));
+
         Ok(())
     }
 
@@ -886,6 +975,7 @@ mod tests {
         drain_queued_writes(&queue, &receiver, capturing_pty_writer(Arc::clone(&written)))?;
 
         assert_that!(self::captured_pty_bytes(written.as_ref()), eq(Vec::<u8>::new()));
+
         Ok(())
     }
 
@@ -903,6 +993,7 @@ mod tests {
         drain_queued_writes(&queue, &receiver, capturing_pty_writer(Arc::clone(&written)))?;
 
         assert_that!(self::captured_pty_bytes(written.as_ref()), eq(expected.to_vec()));
+
         Ok(())
     }
 
@@ -915,6 +1006,7 @@ mod tests {
             let mut written = self.written.lock();
             written.extend_from_slice(buf);
             drop(written);
+
             Ok(buf.len())
         }
 
@@ -933,15 +1025,19 @@ mod tests {
             let mut written = self.written.lock();
             written.extend_from_slice(buf);
             drop(written);
+
             Ok(buf.len())
         }
 
         fn flush(&mut self) -> std::io::Result<()> {
             let mut flushes = self.flushes.lock();
+
             *flushes = flushes
                 .checked_add(1)
                 .ok_or_else(|| std::io::Error::other("muxr test flush count overflowed"))?;
+
             drop(flushes);
+
             Ok(())
         }
     }
@@ -971,6 +1067,7 @@ mod tests {
         byte_limit: usize,
     ) -> (PtyWriter, Receiver<PtyWriteRequest>) {
         let (sender, receiver) = kanal::bounded(message_limit);
+
         (
             PtyWriter {
                 sender,
@@ -987,6 +1084,7 @@ mod tests {
     ) -> rootcause::Result<()> {
         queue.shutdown()?;
         crate::pty::writer::tests::run_writer_loop(&mut *writer, receiver, queue.state.as_ref());
+
         Ok(())
     }
 

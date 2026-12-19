@@ -41,10 +41,12 @@ pub fn queue(
 
     let tabs = sidebar_tabs(layout);
     let mut row = 0;
+
     for tab in &tabs {
         if row >= rows {
             break;
         }
+
         queue_sidebar_row(
             stdout,
             config,
@@ -53,11 +55,13 @@ pub fn queue(
             TrackedProcessState::None,
             &tab.path_label,
         )?;
+
         row = row.saturating_add(1);
 
         if row >= rows {
             break;
         }
+
         queue_sidebar_row(
             stdout,
             config,
@@ -66,11 +70,13 @@ pub fn queue(
             tab.tracked_process_state,
             tab.cmd_label.as_deref().unwrap_or(""),
         )?;
+
         row = row.saturating_add(1);
 
         if row >= rows {
             break;
         }
+
         // Keep each tab entry a stable three-row block with a spacer row.
         queue_sidebar_row(stdout, config, row, tab.state, TrackedProcessState::None, "")?;
         row = row.saturating_add(1);
@@ -85,18 +91,21 @@ pub fn queue(
             TrackedProcessState::None,
             "",
         )?;
+
         row = row.saturating_add(1);
     }
 
     queue_cmd(stdout, ResetColor)?;
     queue_cmd(stdout, SetAttribute(Attribute::Reset))?;
     queue_cmd(stdout, RestorePosition)?;
+
     Ok(())
 }
 
 #[must_use]
 pub fn tab_id_at_row(layout: &LayoutSnapshot, row: u16) -> Option<TabId> {
     let index = usize::from(row / ROWS_PER_TAB);
+
     layout.tabs().get(index).map(|tab| *tab.id())
 }
 
@@ -124,10 +133,12 @@ fn queue_sidebar_row(
 ) -> rootcause::Result<()> {
     let content_width = usize::from(config.width.saturating_sub(2));
     queue_cmd(stdout, MoveTo(0, row))?;
+
     queue_cmd(
         stdout,
         SetBackgroundColor(crate::frame_buffer::crossterm_color(config.bg)),
     )?;
+
     queue_cmd(
         stdout,
         SetForegroundColor(if state == TabBarItemState::Active {
@@ -136,14 +147,17 @@ fn queue_sidebar_row(
             crate::frame_buffer::crossterm_color(config.rail.inactive_fg)
         }),
     )?;
+
     queue_cmd(stdout, Print("\u{258e}"))?;
     queue_sidebar_text_style(stdout, config, state)?;
+
     // Keep normal labels flush after the rail; marker rows prefix the dot and one space.
     let marker_width = if tracked_process_state_dot_color(config, tracked_process_state).is_some() {
         2
     } else {
         0
     };
+
     // Alacritty advances its grid per codepoint using `unicode-width`, so a Rust character
     // count is not a terminal width. Use the same cell contract for truncation and padding.
     let label = take_terminal_cells(text, content_width.saturating_sub(marker_width));
@@ -152,19 +166,25 @@ fn queue_sidebar_row(
     queue_cmd(stdout, Print(&label))?;
     queue_sidebar_text_style(stdout, config, state)?;
     let trailing_width = content_width.saturating_sub(used_width);
+
     if trailing_width > 0 {
         queue_cmd(stdout, Print(pad("", trailing_width)))?;
     }
+
     queue_cmd(stdout, SetAttribute(Attribute::Reset))?;
+
     queue_cmd(
         stdout,
         SetBackgroundColor(crate::frame_buffer::crossterm_color(config.bg)),
     )?;
+
     queue_cmd(
         stdout,
         SetForegroundColor(crate::frame_buffer::crossterm_color(config.separator_fg)),
     )?;
+
     queue_cmd(stdout, Print(SEPARATOR))?;
+
     Ok(())
 }
 
@@ -174,10 +194,12 @@ fn queue_sidebar_text_style(
     state: TabBarItemState,
 ) -> rootcause::Result<()> {
     queue_cmd(stdout, SetAttribute(Attribute::Reset))?;
+
     queue_cmd(
         stdout,
         SetBackgroundColor(crate::frame_buffer::crossterm_color(config.bg)),
     )?;
+
     queue_cmd(
         stdout,
         SetForegroundColor(if state == TabBarItemState::Active {
@@ -186,9 +208,11 @@ fn queue_sidebar_text_style(
             crate::frame_buffer::crossterm_color(config.inactive_fg)
         }),
     )?;
+
     if state == TabBarItemState::Active {
         queue_cmd(stdout, SetAttribute(Attribute::Bold))?;
     }
+
     Ok(())
 }
 
@@ -207,6 +231,7 @@ fn queue_tracked_process_state_marker(
     queue_cmd(stdout, Print("\u{2022}"))?;
     queue_sidebar_text_style(stdout, config, state)?;
     queue_cmd(stdout, Print(" "))?;
+
     Ok(())
 }
 
@@ -223,6 +248,7 @@ const fn tracked_process_state_dot_color(
 
 fn sidebar_tabs(layout: &LayoutSnapshot) -> Vec<SidebarTab> {
     let home = env::var("HOME").ok();
+
     sidebar_tabs_with_home(layout, home.as_deref())
 }
 
@@ -236,7 +262,9 @@ fn sidebar_tabs_with_home(layout: &LayoutSnapshot, home: Option<&str>) -> Vec<Si
             } else {
                 TabBarItemState::Inactive
             };
+
             let display_pane = display_pane(tab, state);
+
             SidebarTab {
                 state,
                 tracked_process_state: display_pane.map(|pane| pane.tracked_process_state).unwrap_or_default(),
@@ -289,6 +317,7 @@ fn cmd_label(pane: Option<&PaneSnapshot>) -> Option<String> {
 
 fn path_label(tab: &TabSnapshot, pane: Option<&PaneSnapshot>, home: Option<&str>) -> String {
     let cwd = pane.map_or("", |pane| pane.cwd.trim());
+
     if cwd.is_empty() {
         tab.title().to_owned()
     } else {
@@ -302,28 +331,34 @@ fn active_pane(tab: &TabSnapshot) -> Option<&PaneSnapshot> {
 
 fn short_cwd_with_home(cwd: &str, home: Option<&str>) -> String {
     let cwd = cwd.trim();
+
     if cwd.is_empty() {
         return String::new();
     }
 
     let (prefix, rest) = strip_home_or_root(cwd, home);
+
     let components = rest
         .split('/')
         .filter(|component| !component.is_empty())
         .collect::<Vec<_>>();
+
     if components.is_empty() {
         return prefix;
     }
 
     let mut out = prefix;
+
     for (index, component) in components.iter().enumerate() {
         let segment = if index.saturating_add(1) == components.len() {
             (*component).to_owned()
         } else {
             component.chars().next().map_or_else(String::new, |ch| ch.to_string())
         };
+
         push_path_segment(&mut out, &segment);
     }
+
     out
 }
 
@@ -332,6 +367,7 @@ fn strip_home_or_root<'a>(cwd: &'a str, home: Option<&str>) -> (String, &'a str)
         && (cwd == home || cwd.strip_prefix(home).is_some_and(|rest| rest.starts_with('/')))
     {
         let rest = cwd.strip_prefix(home).unwrap_or(cwd).trim_start_matches('/');
+
         return ("~".to_owned(), rest);
     }
 
@@ -343,15 +379,18 @@ fn push_path_segment(out: &mut String, segment: &str) {
     if !out.is_empty() && out != "/" {
         out.push('/');
     }
+
     out.push_str(segment);
 }
 
 fn pad(text: &str, width: usize) -> String {
     let mut out = take_terminal_cells(text, width);
     let used_width = terminal_cell_width(&out);
+
     for _ in used_width..width {
         out.push(' ');
     }
+
     out
 }
 
@@ -359,29 +398,36 @@ fn take_terminal_cells(text: &str, max_width: usize) -> String {
     let mut out = String::new();
     let mut width = 0_usize;
     let mut pending_zero_width = String::new();
+
     for character in text.chars() {
         let character_width = character.width().unwrap_or(0);
+
         if character_width == 0 {
             pending_zero_width.push(character);
             continue;
         }
+
         let Some(next_width) = width.checked_add(character_width) else {
             pending_zero_width.clear();
             break;
         };
+
         if next_width > max_width {
             pending_zero_width.clear();
             break;
         }
+
         out.push_str(&pending_zero_width);
         pending_zero_width.clear();
         out.push(character);
         width = next_width;
     }
+
     // Do not leave a zero-width suffix dangling when truncation dropped its following base.
     if !out.is_empty() {
         out.push_str(&pending_zero_width);
     }
+
     out
 }
 
@@ -454,6 +500,7 @@ mod tests {
                 },
             ])
         );
+
         Ok(())
     }
 
@@ -498,6 +545,7 @@ mod tests {
                 },
             ])
         );
+
         Ok(())
     }
 
@@ -540,8 +588,10 @@ mod tests {
     ) -> rootcause::Result<()> {
         let mut older_tracked_process_pane = pane_snapshot(4, first_cwd, Some(first_cmd_label), tracked_process_state)?;
         older_tracked_process_pane.focus_seq = 10;
+
         let mut recent_tracked_process_pane =
             pane_snapshot(3, second_cwd, Some(second_cmd_label), tracked_process_state)?;
+
         recent_tracked_process_pane.focus_seq = 20;
 
         let layout = layout_snapshot(
@@ -577,6 +627,7 @@ mod tests {
                 path_label: expected_path_label.to_owned(),
             })
         );
+
         Ok(())
     }
 
@@ -615,6 +666,7 @@ mod tests {
                 path_label: "/t/codex".to_owned(),
             })
         );
+
         Ok(())
     }
 
@@ -643,6 +695,7 @@ mod tests {
                 path_label: "/t/codex".to_owned(),
             }])
         );
+
         Ok(())
     }
 
@@ -691,14 +744,17 @@ mod tests {
 
         let visible = strip_ansi(&output.rendered_string()?);
         assert_that!(visible, starts_with("\u{258e}/t/👩‍🌾"));
+
         let Some((before_separator, _)) = visible.split_once(SEPARATOR) else {
             return Err(report!("expected tab-bar separator"));
         };
+
         assert_that!(
             self::terminal_cell_width(before_separator),
             eq(usize::from(config.width.saturating_sub(1)))
         );
         assert_that!(self::terminal_cell_width(&visible), eq(usize::from(config.width)));
+
         Ok(())
     }
 
@@ -718,6 +774,7 @@ mod tests {
                 )?],
             )?],
         )?;
+
         let mut output = CountingWriter::default();
 
         queue(&mut output, MuxrConfig::new()?.tab_bar, &layout, 3)?;
@@ -728,6 +785,7 @@ mod tests {
         assert_that!(rendered, contains_substring("\u{2022}"));
         assert_that!(rendered, contains_substring(SEPARATOR));
         assert_that!(output.flushes, eq(0));
+
         Ok(())
     }
 
@@ -747,6 +805,7 @@ mod tests {
                 )?],
             )?],
         )?;
+
         let mut output = CountingWriter::default();
 
         queue(&mut output, MuxrConfig::new()?.tab_bar, &layout, 2)?;
@@ -754,6 +813,7 @@ mod tests {
         let visible = strip_ansi(&output.rendered_string()?);
         assert_that!(visible, contains_substring("\u{258e}cx"));
         assert_that!(visible, not(contains_substring("\u{2022} cx")));
+
         Ok(())
     }
 
@@ -774,6 +834,7 @@ mod tests {
                 )?],
             )?],
         )?;
+
         let mut output = CountingWriter::default();
 
         queue(&mut output, MuxrConfig::new()?.tab_bar, &layout, 2)?;
@@ -784,6 +845,7 @@ mod tests {
         assert_that!(visible, not(contains_substring("\u{258e} project")));
         assert_that!(visible, not(contains_substring("\u{258e} cx")));
         assert_that!(visible, not(contains_substring("\u{258e}cx \u{2022}")));
+
         Ok(())
     }
 
@@ -803,6 +865,7 @@ mod tests {
                 )?],
             )?],
         )?;
+
         let mut output = CountingWriter::default();
 
         queue(&mut output, MuxrConfig::new()?.tab_bar, &layout, 3)?;
@@ -813,6 +876,7 @@ mod tests {
         assert_that!(rows[0], starts_with("\u{258e}project"));
         assert_that!(rows[1], starts_with("\u{258e}\u{2022} cx"));
         assert_that!(rows[2].trim(), eq("\u{258e}"));
+
         Ok(())
     }
 
@@ -847,6 +911,7 @@ mod tests {
         )?;
 
         assert_that!(tab_id_at_row(&layout, row).map(TabId::get), eq(expected));
+
         Ok(())
     }
 
@@ -865,11 +930,13 @@ mod tests {
     impl std::io::Write for CountingWriter {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
             self.bytes.extend_from_slice(buf);
+
             Ok(buf.len())
         }
 
         fn flush(&mut self) -> std::io::Result<()> {
             self.flushes = self.flushes.saturating_add(1);
+
             Ok(())
         }
     }
@@ -906,17 +973,20 @@ mod tests {
     fn strip_ansi(s: &str) -> String {
         let mut out = String::new();
         let mut chars = s.chars();
+
         while let Some(ch) = chars.next() {
             if ch != '\x1b' {
                 out.push(ch);
                 continue;
             }
+
             for escaped in chars.by_ref() {
                 if escaped.is_ascii_alphabetic() {
                     break;
                 }
             }
         }
+
         out
     }
 }

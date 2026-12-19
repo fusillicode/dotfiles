@@ -73,10 +73,12 @@ pub struct ClientSessionState<'a> {
 impl ClientSessionState<'_> {
     pub(crate) fn open_file_pane_route(&self, source_pane_id: PaneId) -> rootcause::Result<OpenFilePaneRoute> {
         let right_pane = self.layout.active_tab()?.pane_tree.right_pane_of(source_pane_id);
+
         let nvim_state = match right_pane {
             PaneTreeRightPane::Pane(right_pane_id) => self.pane_nvim_state(right_pane_id),
             PaneTreeRightPane::Missing => NvimState::Unknown,
         };
+
         Ok(open_file_pane_route_for_right_pane(right_pane, nvim_state))
     }
 
@@ -87,17 +89,21 @@ impl ClientSessionState<'_> {
     ) -> rootcause::Result<()> {
         let previous_pane = self.layout.active_pane_id()?;
         self.layout.active_tab_mut()?.focus_pane(pane_id)?;
+
         if previous_pane != pane_id {
             crate::pane::focus::write_active_pane_focus_events(previous_pane, self)?;
             crate::state::persisted::write_metadata(&self.config.paths, self.layout)?;
         }
+
         let _changes = self.pane_tracked_processes.acknowledge_active_pane_attention(
             self.config.user_config.as_ref(),
             self.layout,
             self.runtimes,
             Instant::now(),
         )?;
+
         timers.sync_tracked_process_quiet_deadline_for_layout(&self.pane_tracked_processes, self.layout)?;
+
         Ok(())
     }
 
@@ -105,9 +111,11 @@ impl ClientSessionState<'_> {
         let Ok(handle) = self.runtimes.handle(pane_id) else {
             return NvimState::Unknown;
         };
+
         let Ok(snapshot) = PaneCmdSnapshot::try_from(&handle) else {
             return NvimState::Unknown;
         };
+
         PaneCmdObservation::from(&snapshot).nvim_state()
     }
 }
@@ -130,12 +138,14 @@ pub fn attach_pane_sink_to_state(state: &mut ClientSessionState<'_>, pane_id: Pa
         || Arc::new(AtomicBool::new(false)),
         |sink| Arc::clone(&sink.output_wakeup_pending),
     );
+
     state.sink_guards.push(attach_pane_sink(
         state.runtimes,
         state.pty_event_sender,
         pane_id,
         &output_wakeup_pending,
     )?);
+
     Ok(())
 }
 
@@ -145,6 +155,7 @@ pub fn remove_pane_from_client_state(
     pane_id: PaneId,
 ) -> rootcause::Result<()> {
     state.sink_guards.retain(|sink| sink.pane_id != pane_id);
+
     remove_live_pane_tracking(state, timers, pane_id)
 }
 
@@ -161,14 +172,17 @@ pub async fn handle_client(
     let mut sink_guards = attach_pane_sinks(runtimes, &pty_event_sender)?;
     let (mut request_reader, event_writer) = connection.split();
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
+
     pane_tracked_processes.observe_all_runtime_pane_cmds(
         config.user_config.as_ref(),
         layout,
         runtimes,
         Instant::now(),
     )?;
+
     let mut render_worker = RenderWorker::default();
     let mut event_writer = render_worker.attach_writer(event_writer, config.client_write_timeout)?;
+
     let (layout_snapshot, pane_regions, initial_render) = crate::screen_render::initial_client_render_input(
         config,
         layout,
@@ -177,7 +191,9 @@ pub async fn handle_client(
         &attach_request.terminal_size,
         &mut render_worker,
     )?;
+
     let last_layout_snapshot = layout_snapshot.clone();
+
     if crate::event_writer::send_event_with_timeout(
         &mut event_writer,
         &ServerEvent::Attached(AttachAccepted {
@@ -191,18 +207,22 @@ pub async fn handle_client(
         == ClientSessionFlow::Disconnect
     {
         render_worker.shutdown().await?;
+
         return Ok(ClientSessionCompletion {
             render_worker,
             result: Ok(()),
         });
     }
+
     let initial_render = render_worker.stage_render(initial_render)?;
+
     if crate::event_writer::send_render_with_timeout(&mut event_writer, &initial_render, config.client_write_timeout)
         .await?
         .session_flow()
         == ClientSessionFlow::Disconnect
     {
         render_worker.shutdown().await?;
+
         return Ok(ClientSessionCompletion {
             render_worker,
             result: Ok(()),
@@ -210,6 +230,7 @@ pub async fn handle_client(
     }
 
     let (mut async_pty_receiver, bridge_handle) = spawn_pty_event_bridge(pty_event_receiver);
+
     let mut client_state = ClientSessionState {
         pane_tracked_processes,
         config,
@@ -225,6 +246,7 @@ pub async fn handle_client(
         sink_guards: &mut sink_guards,
         terminal_size: attach_request.terminal_size,
     };
+
     let result = run_client_session(
         &mut request_reader,
         &mut event_writer,
@@ -232,29 +254,36 @@ pub async fn handle_client(
         &mut async_pty_receiver,
     )
     .await;
+
     let restore_result = crate::scrollback_editor::restore_without_render(&mut client_state);
+
     if let Ok(outcome) = &restore_result
         && let Some(editor_pane_id) = outcome.editor_pane_id
     {
         remove_pane_client_resources(&mut client_state, editor_pane_id);
     }
+
     drop(client_state);
 
     drop(sink_guards);
     drop(pty_event_sender);
     drop(async_pty_receiver);
+
     bridge_handle
         .await
         .map_err(|error| report!("muxr server pty bridge task panicked").attach(format!("{error}")))?;
+
     let result = match result {
         Ok(()) => restore_result.map(|_| ()),
         Err(error) => {
             let _ = restore_result.inspect_err(|restore_error| {
                 crate::session::tracing::scrollback::restore_failed(restore_error);
             });
+
             Err(error)
         }
     };
+
     Ok(ClientSessionCompletion { render_worker, result })
 }
 
@@ -266,6 +295,7 @@ pub struct ClientSessionCompletion {
 impl ClientSessionCompletion {
     pub async fn finish(mut self) -> rootcause::Result<()> {
         self.render_worker.shutdown().await?;
+
         self.result
     }
 }
@@ -277,18 +307,23 @@ pub async fn handle_reaped_panes(
 ) -> rootcause::Result<ReapedPanes> {
     let previous_pane_before_restore = state.layout.active_pane_id()?;
     let restored_editor = crate::scrollback_editor::restore_before_reap_if_needed(state)?;
+
     if let Some(editor_pane_id) = restored_editor.editor_pane_id {
         remove_pane_from_client_state(state, timers, editor_pane_id)?;
     }
+
     let previous_pane_before_reap = state.layout.active_pane_id()?;
+
     match crate::session::runtime::reap_exited_panes(state.config, state.layout, state.runtimes)? {
         ReapResult::Final => Ok(ReapedPanes::Stop),
         ReapResult::NoExitedPanes => {
             if restored_editor.status() == crate::scrollback_editor::ScrollbackEditorRestoreStatus::Unchanged {
                 return Ok(ReapedPanes::Unchanged);
             }
+
             crate::pane::focus::write_active_pane_focus_events(previous_pane_before_restore, state)?;
             acknowledge_active_tracked_process(state)?;
+
             match crate::screen_render::send_layout_and_baseline(event_writer, state).await? {
                 ClientSessionFlow::Continue => Ok(ReapedPanes::LayoutChanged),
                 ClientSessionFlow::Disconnect => Ok(ReapedPanes::Stop),
@@ -298,6 +333,7 @@ pub async fn handle_reaped_panes(
             for pane_id in &pane_ids {
                 remove_live_pane_tracking(state, timers, *pane_id)?;
             }
+
             // Keep the common single-pane reap allocation-free. Batched reaps build membership once so cleanup does
             // not become sink_guards * removed_panes work.
             match pane_ids.as_slice() {
@@ -308,14 +344,17 @@ pub async fn handle_reaped_panes(
                     state.sink_guards.retain(|sink| !pane_ids.contains(&sink.pane_id));
                 }
             }
+
             let previous_pane =
                 if restored_editor.status() == crate::scrollback_editor::ScrollbackEditorRestoreStatus::Restored {
                     previous_pane_before_restore
                 } else {
                     previous_pane_before_reap
                 };
+
             crate::pane::focus::write_active_pane_focus_events(previous_pane, state)?;
             acknowledge_active_tracked_process(state)?;
+
             match crate::screen_render::resize_panes_and_render(event_writer, state).await? {
                 ClientSessionFlow::Continue => Ok(ReapedPanes::LayoutChanged),
                 ClientSessionFlow::Disconnect => Ok(ReapedPanes::Stop),
@@ -328,6 +367,7 @@ pub fn acknowledge_active_tracked_process(
     state: &mut ClientSessionState<'_>,
 ) -> rootcause::Result<crate::pane::tracked_process::TrackedProcessChanges> {
     let active_pane = state.layout.active_pane_id()?;
+
     // Close/reap fallback focus is not a runtime sample. Only acknowledge already-known attention here; command
     // observation stays with output and explicit focus paths so a transient shell sample cannot clear unrelated work.
     Ok(state.pane_tracked_processes.acknowledge_attention(active_pane))
@@ -350,6 +390,7 @@ fn open_file_pane_route_for_right_pane(right_pane: PaneTreeRightPane, nvim_state
 
 fn attach_pane_sinks(runtimes: &PaneRuntimes, sender: &Sender<PtyEvent>) -> rootcause::Result<Vec<ClientPtySink>> {
     let output_wakeup_pending = Arc::new(AtomicBool::new(false));
+
     runtimes
         .pane_ids()
         .into_iter()
@@ -396,6 +437,7 @@ fn remove_live_pane_tracking(
     // runtime disappears; otherwise a later sample can ask for a stale pane handle and tear down the client session.
     state.pane_tracked_processes.remove_pane(pane_id);
     timers.remove_cmd_handoff_sample_pane(pane_id)?;
+
     timers.remove_output_activity_sample_pane(pane_id)
 }
 
@@ -403,10 +445,12 @@ fn spawn_pty_event_bridge(
     pty_event_receiver: Receiver<PtyEvent>,
 ) -> (tokio::sync::mpsc::Receiver<SessionPaneOutputMessage>, JoinHandle<()>) {
     let (async_pty_sender, async_pty_receiver) = tokio::sync::mpsc::channel(PANE_OUTPUT_EVENT_CHANNEL_LIMIT);
+
     // kanal 0.1.1 documents async receives as unsuitable for `tokio::select!` cancellation. Keep this bridge so the
     // client loop can select PTY output against requests and timers without risking a lost output wakeup.
     let bridge_handle =
         tokio::task::spawn_blocking(move || forward_pty_events_to_async(&pty_event_receiver, &async_pty_sender));
+
     (async_pty_receiver, bridge_handle)
 }
 
@@ -461,7 +505,9 @@ async fn run_test_client_session(
         select_bias,
     )
     .await;
+
     state.render_worker.shutdown().await?;
+
     result
 }
 
@@ -486,6 +532,7 @@ async fn run_client_session_loop(
         if heartbeat.sync_delivery() == ClientSessionFlow::Disconnect {
             return Ok(());
         }
+
         if crate::client::lifecycle::client_should_exit(
             state.sink_guards.iter().map(|sink| sink.guard.output_freshness()),
             state.config.client_heartbeat_timeout,
@@ -495,9 +542,11 @@ async fn run_client_session_loop(
         {
             return Ok(());
         }
+
         timers.sync_render_deadline(&render_dmg)?;
         let ready_quiet = quiet_turn.take_ready(timers.tracked_process_quiet_deadline());
         let mut skip_quiet_this_turn = false;
+
         if ready_quiet == QuietTurn::DrainBeforeClear {
             match drain_queued_output_before_quiet(
                 pty_event_receiver,
@@ -520,6 +569,7 @@ async fn run_client_session_loop(
                 OutputDrain::Detached => return Ok(()),
             }
         }
+
         if !skip_quiet_this_turn
             && ready_quiet == QuietTurn::DrainBeforeClear
             && timers.tracked_process_quiet_deadline() == crate::client::timers::QuietDeadline::Elapsed
@@ -537,6 +587,7 @@ async fn run_client_session_loop(
             {
                 return Ok(());
             }
+
             continue;
         }
 
@@ -721,11 +772,14 @@ async fn drain_queued_output_before_quiet(
                     {
                         return Ok(OutputDrain::NoOutput);
                     }
+
                     return Ok(OutputDrain::Detached);
                 }
+
                 break;
             }
         }
+
         batch_limit_reached = remaining_events == 1;
     }
 
@@ -743,9 +797,11 @@ async fn drain_queued_output_before_quiet(
     {
         return Ok(OutputDrain::Detached);
     }
+
     if batch_limit_reached && timers.tracked_process_quiet_deadline() == QuietDeadline::Elapsed {
         return Ok(OutputDrain::BatchLimitReached);
     }
+
     Ok(OutputDrain::Output)
 }
 
@@ -766,6 +822,7 @@ async fn handle_session_runtime_timer_message(
             // `Sleep` stays ready after it fires. Complete the frame immediately so the one-shot wakeup is disabled
             // and the next dirty frame is rate-limited from this render attempt.
             timers.complete_render_frame()?;
+
             Ok(flow)
         }
         SessionRuntimeTimerMessage::CmdHandoffSampleReady => {
@@ -773,12 +830,15 @@ async fn handle_session_runtime_timer_message(
         }
         SessionRuntimeTimerMessage::TrackedProcessQuietDeadlineReached => {
             timers.disable_tracked_process_quiet_sleep()?;
+
             if crate::screen_render::flush_pane_attention(timers, event_writer, state, render_dmg).await?
                 == ClientSessionFlow::Disconnect
             {
                 return Ok(ClientSessionFlow::Disconnect);
             }
+
             timers.sync_tracked_process_quiet_deadline_for_layout(&state.pane_tracked_processes, state.layout)?;
+
             Ok(ClientSessionFlow::Continue)
         }
     }

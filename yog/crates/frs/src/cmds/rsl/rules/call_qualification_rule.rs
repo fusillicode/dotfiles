@@ -168,13 +168,6 @@ struct Decisions {
 }
 
 impl Decisions {
-    fn names(aliases: &[import_aliasing_rule::Change]) -> HashMap<String, String> {
-        aliases
-            .iter()
-            .map(|change| (change.alias.clone(), change.original.clone()))
-            .collect()
-    }
-
     // Each binding and callee has a distinct start in the original syntax tree.
     // A cycle permanently keeps the original spelling at every varying site.
     fn reconsider(&mut self, aliases: &[import_aliasing_rule::Change], calls: &CallPlan) -> bool {
@@ -214,6 +207,13 @@ impl Decisions {
         }
 
         true
+    }
+
+    fn names(aliases: &[import_aliasing_rule::Change]) -> HashMap<String, String> {
+        aliases
+            .iter()
+            .map(|change| (change.alias.clone(), change.original.clone()))
+            .collect()
     }
 }
 
@@ -274,87 +274,6 @@ fn analyze_scope(
 
         return calls.emit(ctx, scope, info, plan);
     }
-}
-
-fn collect_rewrites(
-    ctx: &FileContext<'_>,
-    idx: &ModuleIdx<'_>,
-    scope: &ModuleScope<'_>,
-    info: &ScopeInfo,
-    analysis: &CallAnalysis<'_>,
-    decisions: &Decisions,
-    plan: &mut RulePlan<'_>,
-) -> Vec<CallRewrite> {
-    let mut rewrites = Vec::new();
-
-    for call in &analysis.calls {
-        if decisions.frozen.contains(&call.span().start()) || (call.is_bare() && call.is_locally_bound()) {
-            continue;
-        }
-
-        let Some(suggestion) = common::expected_fn_path(ctx, idx, &scope.path, call.path, &decisions.aliases) else {
-            continue;
-        };
-
-        let source_path = path_resolution::path_label(call.path);
-
-        if source_path == suggestion.expected_path {
-            continue;
-        }
-
-        let change = Change {
-            span: call.span(),
-            source_path,
-            expected_path: suggestion.expected_path.clone(),
-        };
-
-        if call
-            .path
-            .segments
-            .first()
-            .is_some_and(|segment| import_resolution::has_conditional_import(scope.items, &segment.ident.to_string()))
-        {
-            plan.record_blocked(&change, ImportError::UnknownImports);
-            continue;
-        }
-
-        if call.conditional {
-            plan.record_blocked(&change, common::conditional_code_reason());
-            continue;
-        }
-
-        let target = match common::ensure_no_comments(&plan.edits, change.span)
-            .and_then(|()| call.resolve_target(&suggestion, info).map_err(Into::into))
-        {
-            Ok(target) => target,
-            Err(reason) => {
-                plan.record_blocked(&change, reason);
-                continue;
-            }
-        };
-
-        let source = if call.is_bare() {
-            let matching: Vec<_> = info
-                .imports
-                .iter()
-                .enumerate()
-                .filter(|(_, binding)| binding.name == change.source_path)
-                .collect();
-
-            let [(index, _)] = matching.as_slice() else {
-                plan.record_blocked(&change, import_usage_reason());
-                continue;
-            };
-
-            CallSource::FunctionImport(*index)
-        } else {
-            CallSource::Qualified
-        };
-
-        rewrites.push(CallRewrite { change, target, source });
-    }
-
-    rewrites
 }
 
 struct ImportUsage<'scope, 'ast> {
@@ -505,6 +424,87 @@ impl ImportUsage<'_, '_> {
 
         rewrites.len() != before
     }
+}
+
+fn collect_rewrites(
+    ctx: &FileContext<'_>,
+    idx: &ModuleIdx<'_>,
+    scope: &ModuleScope<'_>,
+    info: &ScopeInfo,
+    analysis: &CallAnalysis<'_>,
+    decisions: &Decisions,
+    plan: &mut RulePlan<'_>,
+) -> Vec<CallRewrite> {
+    let mut rewrites = Vec::new();
+
+    for call in &analysis.calls {
+        if decisions.frozen.contains(&call.span().start()) || (call.is_bare() && call.is_locally_bound()) {
+            continue;
+        }
+
+        let Some(suggestion) = common::expected_fn_path(ctx, idx, &scope.path, call.path, &decisions.aliases) else {
+            continue;
+        };
+
+        let source_path = path_resolution::path_label(call.path);
+
+        if source_path == suggestion.expected_path {
+            continue;
+        }
+
+        let change = Change {
+            span: call.span(),
+            source_path,
+            expected_path: suggestion.expected_path.clone(),
+        };
+
+        if call
+            .path
+            .segments
+            .first()
+            .is_some_and(|segment| import_resolution::has_conditional_import(scope.items, &segment.ident.to_string()))
+        {
+            plan.record_blocked(&change, ImportError::UnknownImports);
+            continue;
+        }
+
+        if call.conditional {
+            plan.record_blocked(&change, common::conditional_code_reason());
+            continue;
+        }
+
+        let target = match common::ensure_no_comments(&plan.edits, change.span)
+            .and_then(|()| call.resolve_target(&suggestion, info).map_err(Into::into))
+        {
+            Ok(target) => target,
+            Err(reason) => {
+                plan.record_blocked(&change, reason);
+                continue;
+            }
+        };
+
+        let source = if call.is_bare() {
+            let matching: Vec<_> = info
+                .imports
+                .iter()
+                .enumerate()
+                .filter(|(_, binding)| binding.name == change.source_path)
+                .collect();
+
+            let [(index, _)] = matching.as_slice() else {
+                plan.record_blocked(&change, import_usage_reason());
+                continue;
+            };
+
+            CallSource::FunctionImport(*index)
+        } else {
+            CallSource::Qualified
+        };
+
+        rewrites.push(CallRewrite { change, target, source });
+    }
+
+    rewrites
 }
 
 fn import_usage_reason() -> FixBlockReason {

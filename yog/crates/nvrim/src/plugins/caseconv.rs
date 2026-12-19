@@ -56,7 +56,9 @@ fn convert_selection(_: ()) {
                 .iter()
                 .map(|line| line.as_str().to_case(*case))
                 .collect::<Vec<_>>();
+
             buffer::replace_text_and_notify_if_error(&selection, converted_lines);
+
             Ok::<(), Report>(())
         });
     };

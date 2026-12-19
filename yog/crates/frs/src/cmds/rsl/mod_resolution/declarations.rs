@@ -32,6 +32,7 @@ impl ModuleDirectory {
 
     pub(super) fn external_file(path: &Path, layout: FileLayout) -> Self {
         let parent = path.parent().unwrap_or_else(|| Path::new(""));
+
         let children = match layout {
             FileLayout::DirectoryOwner => parent.to_owned(),
             FileLayout::NamedFile if path.file_name().is_some_and(|name| name == "mod.rs") => parent.to_owned(),
@@ -47,11 +48,13 @@ impl ModuleDirectory {
 
     pub(super) fn inline(&self, module: &ItemMod) -> Vec<Self> {
         let paths = AttributePaths::collect(module);
+
         let mut directories: Vec<_> = paths
             .alternatives
             .iter()
             .map(|path| self.inline_directory(self.attributes.join(path)))
             .collect();
+
         if !paths.unconditional {
             directories.push(self.inline_directory(self.children.join(module.ident.to_string())));
         }
@@ -67,6 +70,7 @@ impl ModuleDirectory {
 
     pub(super) fn external(&self, module: &ItemMod) -> Vec<ModuleFiles> {
         let paths = AttributePaths::collect(module);
+
         let mut files: Vec<_> = paths
             .alternatives
             .iter()
@@ -75,8 +79,10 @@ impl ModuleDirectory {
                 layout: FileLayout::DirectoryOwner,
             })
             .collect();
+
         if !paths.unconditional {
             let name = module.ident.to_string();
+
             files.push(ModuleFiles {
                 candidates: vec![
                     self.children.join(format!("{name}.rs")),

@@ -22,14 +22,17 @@ pub struct Shellcheck<'a> {
 impl SystemDependent for Shellcheck<'_> {
     fn target_arch_and_os(&self) -> (&str, &str) {
         let SysInfo { os, arch } = self.sys_info;
+
         let os = match os {
             Os::MacOs => "darwin",
             Os::Linux => "linux",
         };
+
         let arch = match arch {
             Arch::Arm => "aarch64",
             Arch::X86 => "x86_64",
         };
+
         (arch, os)
     }
 }
@@ -59,13 +62,16 @@ impl Installer for Shellcheck<'_> {
         )?;
 
         let target = self.bin_dir.join(self.bin_name());
+
         let extracted = dest_dir
             .join(format!("{0}-{latest_release}", self.bin_name()))
             .join(self.bin_name());
+
         fs::rename(&extracted, &target)
             .context("error moving extracted shellcheck binary")
             .attach_with(|| format!("from={}", extracted.display()))
             .attach_with(|| format!("to={}", target.display()))?;
+
         file::chmod_x(target)?;
 
         Ok(InstallOutcome::Downloaded(download))

@@ -46,6 +46,7 @@ impl PaneSplitRatio {
 
     pub fn resized(self, layout_config: LayoutConfig, resize: PaneSplitResize) -> rootcause::Result<Self> {
         let resize_step = layout_config.resize_step.per_mille();
+
         let value = match resize {
             PaneSplitResize::DecreaseFirst => self
                 .into_inner()
@@ -56,6 +57,7 @@ impl PaneSplitRatio {
                 .saturating_add(resize_step)
                 .min(SPLIT_RATIO_MAX_PER_MILLE),
         };
+
         Self::new(value)
     }
 
@@ -63,6 +65,7 @@ impl PaneSplitRatio {
         if total < 2 {
             return Err(report!("muxr terminal is too small for pane split").attach(format!("cells={total}")));
         }
+
         let max_first = total
             .checked_sub(1)
             .ok_or_else(|| report!("muxr pane split max length underflowed"))?;
@@ -70,14 +73,18 @@ impl PaneSplitRatio {
         let scaled = u32::from(total)
             .checked_mul(u32::from(self.into_inner()))
             .ok_or_else(|| report!("muxr pane split ratio multiplication overflowed"))?;
+
         let rounded = scaled
             .checked_add(u32::from(SPLIT_RATIO_HALF_SCALE))
             .ok_or_else(|| report!("muxr pane split ratio rounding overflowed"))?;
+
         let first = rounded
             .checked_div(u32::from(SPLIT_RATIO_SCALE))
             .ok_or_else(|| report!("muxr pane split ratio divisor was zero"))?
             .clamp(1, u32::from(max_first));
+
         let first = u16::try_from(first).context("muxr pane split ratio result overflowed")?;
+
         let second = total
             .checked_sub(first)
             .ok_or_else(|| report!("muxr pane split ratio produced an invalid second length"))?;
@@ -90,6 +97,7 @@ impl PaneSplitRatio {
             PaneSplitAxis::Horizontal => layout_config.horizontal_split_ratio,
             PaneSplitAxis::Vertical => layout_config.vertical_split_ratio,
         };
+
         Self::new(ratio.per_mille())
     }
 
@@ -120,6 +128,7 @@ impl SessionLayout {
         let pane_id = PaneId::new(self.next_pane_number()?)?;
         let tab = self.active_tab_mut()?;
         let focus_seq = tab.next_focus_seq()?;
+
         let new_pane = Pane {
             attention_state: PaneAttentionState::Idle,
             cmd_label: metadata.cmd_label.clone(),
@@ -130,8 +139,10 @@ impl SessionLayout {
             state: PaneState::Running,
             title: metadata.cmd_label,
         };
+
         tab.split_active_pane(layout_config, &new_pane, split_axis)?;
         tab.active_pane = pane_id;
+
         Ok(pane_id)
     }
 }
@@ -151,6 +162,7 @@ impl Tab {
             return Err(report!("muxr active pane is missing from server layout")
                 .attach(format!("active_pane={}", self.active_pane)));
         }
+
         Ok(())
     }
 }
@@ -166,12 +178,14 @@ impl PaneTree {
         match self {
             Self::Pane(pane) if pane.id == pane_id => {
                 let old_pane = pane.clone();
+
                 *self = Self::Split {
                     axis: split_axis,
                     first_ratio: PaneSplitRatio::default_for_axis(layout_config, split_axis)?,
                     first: Box::new(Self::Pane(old_pane)),
                     second: Box::new(Self::Pane(new_pane.clone())),
                 };
+
                 Ok(PaneSplit::Split)
             }
             Self::Pane(_) => Ok(PaneSplit::Missing),
@@ -179,6 +193,7 @@ impl PaneTree {
                 if first.split_pane(layout_config, pane_id, new_pane, split_axis)? == PaneSplit::Split {
                     return Ok(PaneSplit::Split);
                 }
+
                 second.split_pane(layout_config, pane_id, new_pane, split_axis)
             }
         }
@@ -197,6 +212,7 @@ pub fn handle_split_pane_cmd_client(
 ) -> rootcause::Result<PaneSplitClientOutcome> {
     let previous_pane = state.layout.active_pane_id()?;
     fullscreen::clear_active_tab_for_layout_mutation(state);
+
     let new_pane_id = handle_split_pane_cmd(
         split_axis,
         state.config,
@@ -204,6 +220,7 @@ pub fn handle_split_pane_cmd_client(
         state.runtimes,
         &state.terminal_size,
     )?;
+
     Ok(PaneSplitClientOutcome {
         new_pane_id,
         previous_pane,
@@ -221,6 +238,7 @@ fn handle_split_pane_cmd(
     let metadata = crate::server::active_pane_session_metadata(config, layout)?;
     let previous_layout = layout.clone();
     let pane_id = layout.split_active_pane(config.user_config.layout, metadata, split_axis)?;
+
     let pane_id = crate::pane::runtime::spawn_pane_or_restore_layout(
         layout,
         previous_layout,
@@ -229,7 +247,9 @@ fn handle_split_pane_cmd(
         runtimes,
         terminal_size,
     )?;
+
     persisted::write_metadata(&config.paths, layout)?;
+
     Ok(pane_id)
 }
 
@@ -276,11 +296,13 @@ mod tests {
             state_test_helpers::metadata("sh", 2),
             first_axis,
         )?;
+
         layout.split_active_pane(
             MuxrConfig::new()?.layout,
             state_test_helpers::metadata("sh", 3),
             second_axis,
         )?;
+
         state_test_helpers::force_balanced_test_split_ratio(&mut layout)?;
 
         assert_that!(layout.active_pane_id()?.to_string(), eq("pane-3"));
@@ -288,14 +310,17 @@ mod tests {
             state_test_helpers::layout_active_tab_pane_ids(&layout)?,
             eq(vec!["pane-1", "pane-2", "pane-3"])
         );
+
         let expected_regions = expected_regions
             .into_iter()
             .map(|(id, col, row, cols, rows)| (id.to_owned(), col, row, cols, rows))
             .collect::<Vec<_>>();
+
         assert_that!(
             state_test_helpers::layout_active_tab_pane_regions(&layout, &TerminalSize::new(80, 24)?)?,
             eq(expected_regions)
         );
+
         Ok(())
     }
 
@@ -319,12 +344,14 @@ mod tests {
             state_test_helpers::metadata("sh", 2),
             split_axis,
         )?;
+
         state_test_helpers::force_balanced_test_split_ratio(&mut layout)?;
 
         assert_that!(
             state_test_helpers::layout_active_tab_pane_borders(&layout, &TerminalSize::new(80, 24)?)?,
             eq(expected_borders)
         );
+
         Ok(())
     }
 
@@ -354,6 +381,7 @@ mod tests {
             eq(crate::pane::runtime::PaneRuntimeSetStatus::Empty)
         );
         assert_that!(config.paths.layout.exists(), eq(false));
+
         Ok(())
     }
 }

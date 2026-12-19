@@ -138,20 +138,24 @@ Keep this body delimiter.
         let dir = tempfile::tempdir().expect("test directory");
         let src_dir = create_src_dir(dir.path());
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir: src_dir.clone(),
             agents: vec![agent],
         };
+
         let mut warnings = Vec::new();
 
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("sync configuration");
 
         assert_link(&home.join(agents_md), &src_dir.join("AGENTS.md"));
+
         assert!(
             !fs::symlink_metadata(home.join(skills))
                 .expect("skills directory")
                 .is_symlink()
         );
+
         assert_link(&home.join(skills).join("review"), &src_dir.join("skills/review"));
         assert_link(&home.join(skills).join("_shared"), &src_dir.join("skills/_shared"));
         assert!(!home.join(skills).join("README.md").exists());
@@ -164,6 +168,7 @@ Keep this body delimiter.
         let dir = tempfile::tempdir().expect("test directory");
         let src_dir = create_src_dir(dir.path());
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir: src_dir.clone(),
             agents: vec![Agent::Claude, Agent::Gemini],
@@ -183,10 +188,12 @@ Keep this body delimiter.
         let dir = tempfile::tempdir().expect("test directory");
         let src_dir = create_src_dir(dir.path());
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir: src_dir.clone(),
             agents: vec![Agent::Cursor],
         };
+
         let mut warnings = Vec::new();
 
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("configure cursor");
@@ -202,10 +209,12 @@ Keep this body delimiter.
         let dir = tempfile::tempdir().expect("test directory");
         let src_dir = create_src_dir(dir.path());
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir: src_dir.clone(),
             agents: vec![Agent::Cursor],
         };
+
         run(&options, &home, &mut Vec::new(), &mut Vec::new()).expect("initial cursor rule");
         let destination = home.join(".cursor/rules/agents.mdc");
         fs::write(src_dir.join("AGENTS.md"), "updated instructions").expect("update source");
@@ -231,17 +240,21 @@ Keep this body delimiter.
         fs::create_dir_all(home.join(".cursor/rules")).expect("rules directory");
         let other = dir.path().join("other.mdc");
         fs::write(&other, "local rule").expect("other rule");
+
         match kind {
             "directory" => fs::create_dir(&destination).expect("conflicting directory"),
             "symlink" => symlink(&other, &destination).expect("conflicting symlink"),
             "dangling" => symlink("missing.mdc", &destination).expect("dangling symlink"),
             _ => panic!("unknown test scenario"),
         }
+
         let metadata = fs::symlink_metadata(&destination).expect("existing metadata");
+
         let options = Opts {
             src_dir: src_dir.clone(),
             agents: vec![Agent::Cursor, Agent::Claude],
         };
+
         let mut warnings = Vec::new();
 
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("continue past rule conflict");
@@ -252,9 +265,11 @@ Keep this body delimiter.
             "foreign_cursor_rule_preserved",
             fs::read_to_string(&other).expect("other rule")
         );
+
         assert_link(&home.join(".cursor/skills/review"), &src_dir.join("skills/review"));
         assert_link(&home.join(".claude/CLAUDE.md"), &src_dir.join("AGENTS.md"));
         let warnings = String::from_utf8(warnings).expect("warning text");
+
         insta::assert_snapshot!(
             format!("cursor_rule_conflict_{kind}"),
             normalize_output(&warnings, dir.path())
@@ -269,10 +284,12 @@ Keep this body delimiter.
         let destination = home.join(".cursor/rules/agents.mdc");
         fs::create_dir_all(home.join(".cursor/rules")).expect("rules directory");
         fs::write(&destination, "manually maintained rule").expect("existing rule");
+
         let options = Opts {
             src_dir,
             agents: vec![Agent::Cursor],
         };
+
         let mut warnings = Vec::new();
 
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("overwrite manual rule");
@@ -287,10 +304,12 @@ Keep this body delimiter.
         let dir = tempfile::tempdir().expect("test directory");
         let src_dir = create_src_dir(dir.path());
         let home = dir.path().join("home");
+
         let mut options = Opts {
             src_dir,
             agents: vec![Agent::Cursor],
         };
+
         run(&options, &home, &mut Vec::new(), &mut Vec::new()).expect("initial cursor rule");
         let destination = home.join(".cursor/rules/agents.mdc");
         fs::create_dir(dir.path().join("other")).expect("other source parent");
@@ -311,10 +330,12 @@ Keep this body delimiter.
         let dir = tempfile::tempdir().expect("test directory");
         let src_dir = create_src_dir(dir.path());
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir: src_dir.clone(),
             agents: vec![Agent::Claude],
         };
+
         run(&options, &home, &mut Vec::new(), &mut Vec::new()).expect("initial sync");
         let mut warnings = Vec::new();
 
@@ -330,6 +351,7 @@ Keep this body delimiter.
         let dir = tempfile::tempdir_in(".").expect("relative test directory");
         let src_dir = create_src_dir(dir.path());
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir: src_dir.clone(),
             agents: vec![Agent::Claude],
@@ -342,6 +364,7 @@ Keep this body delimiter.
                 .expect("instruction link")
                 .is_absolute()
         );
+
         assert_link(&home.join(".claude/skills/review"), &src_dir.join("skills/review"));
     }
 
@@ -352,12 +375,15 @@ Keep this body delimiter.
         let dir = tempfile::tempdir().expect("test directory");
         let src_dir = create_src_dir(dir.path());
         let missing = src_dir.join(missing);
+
         if missing.is_dir() {
             fs::remove_dir_all(&missing).expect("remove source dir");
         } else {
             fs::remove_file(&missing).expect("remove source file");
         }
+
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir,
             agents: vec![Agent::Claude],
@@ -384,10 +410,12 @@ Keep this body delimiter.
         fs::create_dir_all(home.join(".claude/skills")).expect("destination directory");
         symlink(&target, home.join(".claude/CLAUDE.md")).expect("conflicting instructions");
         symlink(&target, home.join(".claude/skills/review")).expect("conflicting skill");
+
         let options = Opts {
             src_dir: src_dir.clone(),
             agents: vec![Agent::Claude, Agent::Gemini],
         };
+
         let mut warnings = Vec::new();
 
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("continue past conflicts");
@@ -400,9 +428,11 @@ Keep this body delimiter.
             fs::read_link(home.join(".claude/skills/review")).expect("original link"),
             target
         );
+
         assert_link(&home.join(".claude/skills/_shared"), &src_dir.join("skills/_shared"));
         assert_link(&home.join(".gemini/GEMINI.md"), &src_dir.join("AGENTS.md"));
         let warnings = String::from_utf8(warnings).expect("warning text");
+
         insta::assert_snapshot!(
             format!(
                 "symlink_conflict_{}",
@@ -420,10 +450,12 @@ Keep this body delimiter.
         fs::create_dir_all(home.join(".claude/skills/review")).expect("existing skill");
         fs::write(home.join(".claude/CLAUDE.md"), "local instructions").expect("existing instructions");
         fs::write(home.join(".claude/skills/review/local.txt"), "local skill").expect("existing skill content");
+
         let options = Opts {
             src_dir: src_dir.clone(),
             agents: vec![Agent::Claude],
         };
+
         let mut warnings = Vec::new();
 
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("preserve conflicts");
@@ -436,6 +468,7 @@ Keep this body delimiter.
             "local_skill_preserved",
             fs::read_to_string(home.join(".claude/skills/review/local.txt")).expect("local skill")
         );
+
         assert_link(&home.join(".claude/skills/_shared"), &src_dir.join("skills/_shared"));
         let warnings = String::from_utf8(warnings).expect("warning text");
         insta::assert_snapshot!("regular_file_conflicts", normalize_output(&warnings, dir.path()));
@@ -450,10 +483,12 @@ Keep this body delimiter.
         fs::create_dir(&other).expect("other skill root");
         fs::create_dir_all(home.join(".claude")).expect("vendor root");
         symlink(&other, home.join(".claude/skills")).expect("conflicting skills root");
+
         let options = Opts {
             src_dir: src_dir.clone(),
             agents: vec![Agent::Claude, Agent::Gemini],
         };
+
         let mut warnings = Vec::new();
 
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("continue past skills root conflict");
@@ -477,10 +512,12 @@ Keep this body delimiter.
         fs::create_dir_all(home.join(".claude")).expect("vendor root");
         symlink("../../source/AGENTS.md", home.join(".claude/CLAUDE.md")).expect("relative instructions link");
         symlink("../../source/skills", home.join(".claude/skills")).expect("matching skills root link");
+
         let options = Opts {
             src_dir: src_dir.clone(),
             agents: vec![Agent::Claude],
         };
+
         let mut warnings = Vec::new();
 
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("matching relative links");
@@ -489,6 +526,7 @@ Keep this body delimiter.
             fs::read_link(home.join(".claude/CLAUDE.md")).expect("original relative link"),
             Path::new("../../source/AGENTS.md")
         );
+
         assert_link(&home.join(".claude/skills"), &src_dir.join("skills"));
         assert_eq!(warnings, Vec::<u8>::new());
     }
@@ -499,6 +537,7 @@ Keep this body delimiter.
         let src_dir = dir.path().join("source");
         fs::create_dir(&src_dir).expect("empty source");
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir,
             agents: vec![Agent::Claude],
@@ -517,6 +556,7 @@ Keep this body delimiter.
     fn test_run_when_source_is_invalid_reports_error_before_linking(#[case] scenario: &str) {
         let dir = tempfile::tempdir().expect("test directory");
         let src_dir = create_src_dir(dir.path());
+
         match scenario {
             "missing" => fs::remove_dir_all(&src_dir).expect("remove source"),
             "file" => {
@@ -533,7 +573,9 @@ Keep this body delimiter.
             }
             _ => panic!("unknown test scenario"),
         }
+
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir,
             agents: vec![Agent::Claude],
@@ -558,10 +600,12 @@ Keep this body delimiter.
         fs::create_dir_all(src_dir.join("skills/review")).expect("skill directory");
         fs::write(src_dir.join("skills/review/SKILL.md"), "Review skill\n").expect("skill");
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir,
             agents: vec![agent],
         };
+
         let mut warnings = Vec::new();
 
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("sync AGENTS.md, skills, and subagents");
@@ -578,6 +622,7 @@ Keep this body delimiter.
                 .expect("frontmatter start")
                 .split_once("---\n")
                 .expect("frontmatter end");
+
             let _: Value = serde_saphyr::from_str(yaml).expect("valid YAML");
         }
 
@@ -585,6 +630,7 @@ Keep this body delimiter.
 
         let root = common::agent_config_dir(&home, agent);
         let skills = root.join("skills");
+
         assert!(
             fs::symlink_metadata(skills.join("review"))
                 .expect("skill link")
@@ -596,11 +642,14 @@ Keep this body delimiter.
     #[test]
     fn test_run_when_multiple_agents_are_selected_generates_only_selected_formats() {
         let dir = tempfile::tempdir().expect("test directory");
+
         let src_dir = create_subagent_src_dir(
             dir.path(),
             "---\nname: reviewer\ndescription: Review changes\n---\nPrompt\n",
         );
+
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir,
             agents: vec![Agent::Claude, Agent::Codex],
@@ -620,10 +669,12 @@ Keep this body delimiter.
         let dir = tempfile::tempdir().expect("test directory");
         let src_dir = create_subagent_src_dir(dir.path(), GENERIC_SUBAGENT);
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir: src_dir.clone(),
             agents: vec![Agent::Claude],
         };
+
         fs::create_dir_all(home.join(".claude/agents")).expect("subagent directory");
         fs::write(home.join(".claude/agents/reviewer.md"), "Manual content").expect("old output");
         fs::write(home.join(".claude/agents/unrelated.md"), "Other agent").expect("unrelated subagent");
@@ -631,10 +682,12 @@ Keep this body delimiter.
         run(&options, &home, &mut Vec::new(), &mut Vec::new()).expect("replace regular file");
 
         let destination = home.join(".claude/agents/reviewer.md");
+
         insta::assert_snapshot!(
             "subagent_replaced",
             fs::read_to_string(&destination).expect("initial output")
         );
+
         let initial_metadata = fs::metadata(&destination).expect("initial metadata");
 
         run(&options, &home, &mut Vec::new(), &mut Vec::new()).expect("repeat sync");
@@ -646,6 +699,7 @@ Keep this body delimiter.
                 .expect("mtime"),
             initial_metadata.modified().expect("initial mtime")
         );
+
         fs::write(
             src_dir.join("subagents/input.md"),
             GENERIC_SUBAGENT.replace("Reviews: changes", "Updated description"),
@@ -680,6 +734,7 @@ Keep this body delimiter.
         fs::create_dir_all(&root).expect("subagent directory");
         fs::create_dir(&foreign).expect("foreign directory");
         fs::write(foreign.join("reviewer.md"), "Original").expect("foreign subagent");
+
         match conflict {
             "file-symlink" => {
                 symlink(foreign.join("reviewer.md"), &destination).expect("file symlink");
@@ -698,16 +753,19 @@ Keep this body delimiter.
             }
             _ => panic!("unknown fixture"),
         }
+
         let options = Opts {
             src_dir,
             agents: vec![Agent::Claude, Agent::Gemini],
         };
+
         let mut warnings = Vec::new();
 
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("continue past conflict");
 
         assert!(home.join(".gemini/agents/reviewer.md").is_file());
         let warnings = String::from_utf8(warnings).expect("warning output");
+
         insta::assert_snapshot!(
             format!("subagent_conflict_{conflict}"),
             normalize_output(&warnings, dir.path())
@@ -716,6 +774,7 @@ Keep this body delimiter.
             "foreign_subagent_preserved",
             fs::read_to_string(foreign.join("reviewer.md")).expect("foreign subagent")
         );
+
         match conflict {
             "file-symlink" | "dangling-symlink" => {
                 assert!(fs::symlink_metadata(destination).expect("preserved entry").is_symlink());
@@ -764,6 +823,7 @@ Keep this body delimiter.
         fs::create_dir_all(src_dir.join("skills/review")).expect("valid skill");
         write_valid_subagents(&src_dir);
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir,
             agents: vec![Agent::Claude, Agent::Codex],
@@ -774,15 +834,19 @@ Keep this body delimiter.
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("continue past invalid subagent");
 
         let warnings = String::from_utf8(warnings).expect("warning text");
+
         insta::assert_snapshot!(
             format!("invalid_subagent_{scenario}"),
             normalize_error(&warnings, dir.path())
         );
+
         assert_link(&home.join(".claude/CLAUDE.md"), &options.src_dir.join("AGENTS.md"));
+
         assert_link(
             &home.join(".claude/skills/review"),
             &options.src_dir.join("skills/review"),
         );
+
         assert_valid_subagents(&home);
         assert!(!home.join(".claude/agents/reviewer.md").exists());
         assert!(!home.join(".codex/agents/reviewer.toml").exists());
@@ -792,13 +856,16 @@ Keep this body delimiter.
     fn test_run_when_subagent_names_repeat_warns_and_preserves_first_definition() {
         let dir = tempfile::tempdir().expect("test directory");
         let src_dir = create_subagent_src_dir(dir.path(), GENERIC_SUBAGENT);
+
         fs::write(
             src_dir.join("subagents/duplicate.md"),
             GENERIC_SUBAGENT.replace("Reviews: changes", "First definition"),
         )
         .expect("duplicate definition");
+
         write_valid_subagents(&src_dir);
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir,
             agents: vec![Agent::Claude, Agent::Codex],
@@ -814,6 +881,7 @@ Keep this body delimiter.
             "first_duplicate_subagent",
             fs::read_to_string(home.join(".claude/agents/reviewer.md")).expect("first definition output")
         );
+
         assert_valid_subagents(&home);
     }
 
@@ -824,6 +892,7 @@ Keep this body delimiter.
         fs::create_dir_all(src_dir.join("subagents/nested")).expect("nested directory");
         fs::write(src_dir.join("subagents/README.txt"), "Not a subagent").expect("other file");
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir,
             agents: vec![Agent::Claude],
@@ -837,11 +906,14 @@ Keep this body delimiter.
     #[test]
     fn test_run_when_frontmatter_uses_crlf_preserves_multiline_values_and_body() {
         let dir = tempfile::tempdir().expect("test directory");
+
         let src_dir = create_subagent_src_dir(
             dir.path(),
             "---\r\nname: code_reader\r\ndescription: |-\r\n  Read code.\r\n  Report findings.\r\n---\r\n\r\nRead café paths: C:\\code\\\"quoted\".\r\n",
         );
+
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir,
             agents: vec![Agent::Codex, Agent::Claude],
@@ -862,12 +934,15 @@ Keep this body delimiter.
     fn test_run_when_multiple_subagent_files_exist_generates_each_subagent() {
         let dir = tempfile::tempdir().expect("test directory");
         let src_dir = create_subagent_src_dir(dir.path(), GENERIC_SUBAGENT);
+
         fs::write(
             src_dir.join("subagents/second.md"),
             "---\nname: implementer\ndescription: Implement changes\n---\nImplement.\n",
         )
         .expect("second subagent");
+
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir,
             agents: vec![Agent::Opencode],
@@ -888,10 +963,12 @@ Keep this body delimiter.
         write_valid_subagents(&src_dir);
         fs::write(src_dir.join("subagents/input.md"), contents).expect("failing subagent file");
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir,
             agents: vec![Agent::Claude, Agent::Codex],
         };
+
         let mut warnings = Vec::new();
 
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("continue past file error");
@@ -909,19 +986,23 @@ Keep this body delimiter.
         fs::create_dir(src_dir.join("subagents")).expect("subagents dir");
         fs::write(src_dir.join("subagents/reviewer.md"), GENERIC_SUBAGENT).expect("subagent definition");
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir,
             agents: vec![Agent::Codex, Agent::Claude, Agent::Cursor],
         };
+
         if already_synced {
             run(&options, &home, &mut Vec::new(), &mut Vec::new()).expect("initial sync");
         }
+
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
 
         run(&options, &home, &mut stdout, &mut stderr).expect("sync harness");
 
         let stdout = String::from_utf8(stdout).expect("success output");
+
         insta::assert_snapshot!(
             format!("successful_sync_already_synced_{already_synced}"),
             normalize_output(&stdout, dir.path())
@@ -936,10 +1017,12 @@ Keep this body delimiter.
         let home = dir.path().join("home");
         fs::create_dir(&home).expect("home dir");
         fs::write(home.join(".claude"), "blocks vendor dir").expect("blocked vendor dir");
+
         let options = Opts {
             src_dir,
             agents: vec![Agent::Codex, Agent::Claude],
         };
+
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
 
@@ -954,15 +1037,19 @@ Keep this body delimiter.
     #[test]
     fn test_run_when_codex_has_nested_settings_preserves_all_settings() {
         let dir = tempfile::tempdir().expect("test dir");
+
         let src_dir = create_subagent_src_dir(
             dir.path(),
             "---\nname: reader\ndescription: Read code\nvendors:\n  codex:\n    sandbox_mode: read-only\n    approval_policy: never\n    model_provider: custom\n    skills:\n      config:\n        - path: /skills/review/SKILL.md\n          enabled: false\n    mcp_servers:\n      logs:\n        url: https://example.com/mcp\n        enabled: true\n---\nRead code.\n",
         );
+
         let home = dir.path().join("home");
+
         let options = Opts {
             src_dir,
             agents: vec![Agent::Codex, Agent::Claude],
         };
+
         let mut warnings = Vec::new();
 
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("sync nested Codex settings");
@@ -973,6 +1060,24 @@ Keep this body delimiter.
         let claude = fs::read_to_string(home.join(".claude/agents/reader.md")).expect("Claude subagent");
         insta::assert_snapshot!("claude_without_codex_subagent_settings", claude);
         assert_eq!(warnings, Vec::<u8>::new());
+    }
+
+    #[test]
+    fn test_normalize_output_when_root_has_two_spellings_replaces_both() {
+        let dir = tempfile::tempdir().expect("test directory");
+        let canonical_root = dir.path().canonicalize().expect("canonical test root");
+        let root_name = canonical_root.file_name().expect("test directory name");
+        let supplied_root = canonical_root.join("..").join(root_name);
+
+        let output = format!(
+            "{}/home -> {}/source",
+            supplied_root.display(),
+            canonical_root.display()
+        );
+
+        let actual = normalize_output(&output, &supplied_root);
+
+        assert_eq!(actual, "[ROOT]/home -> [ROOT]/source");
     }
 
     fn write_valid_subagents(src_dir: &Path) {
@@ -1006,36 +1111,22 @@ Keep this body delimiter.
         let src_dir = root.join("source");
         fs::create_dir_all(src_dir.join("subagents")).expect("source subagents");
         fs::write(src_dir.join("subagents/input.md"), contents).expect("source subagent");
+
         src_dir
-    }
-
-    #[test]
-    fn test_normalize_output_when_root_has_two_spellings_replaces_both() {
-        let dir = tempfile::tempdir().expect("test directory");
-        let canonical_root = dir.path().canonicalize().expect("canonical test root");
-        let root_name = canonical_root.file_name().expect("test directory name");
-        let supplied_root = canonical_root.join("..").join(root_name);
-        let output = format!(
-            "{}/home -> {}/source",
-            supplied_root.display(),
-            canonical_root.display()
-        );
-
-        let actual = normalize_output(&output, &supplied_root);
-
-        assert_eq!(actual, "[ROOT]/home -> [ROOT]/source");
     }
 
     fn normalize_output(output: &str, root: &Path) -> String {
         let canonical = root.canonicalize().expect("canonical test root");
         let canonical = canonical.to_string_lossy();
         let supplied = root.to_string_lossy();
+
         // One spelling can contain the other, so replace the longer one first.
         let (longer, shorter) = if canonical.len() >= supplied.len() {
             (canonical, supplied)
         } else {
             (supplied, canonical)
         };
+
         output
             .replace(longer.as_ref(), "[ROOT]")
             .replace(shorter.as_ref(), "[ROOT]")
@@ -1048,6 +1139,7 @@ Keep this body delimiter.
         fs::write(src_dir.join("AGENTS.md"), "shared instructions").expect("source AGENTS.md");
         fs::write(src_dir.join("skills/review/SKILL.md"), "review changes").expect("source skill definition");
         fs::write(src_dir.join("skills/README.md"), "skill index").expect("source skill index");
+
         src_dir
     }
 

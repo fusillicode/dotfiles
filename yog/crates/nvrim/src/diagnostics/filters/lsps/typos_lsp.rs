@@ -122,79 +122,99 @@ mod tests {
     #[test]
     fn test_skip_diagnostic_when_buf_path_pattern_not_matched_returns_false() {
         let test_blacklist = set!["test"];
+
         let filter = TyposLspFilter {
             source: "typos",
             blacklist: &test_blacklist,
             path_substring: Some("src/"),
         };
+
         let buf = create_buffer_with_path("tests/main.rs");
+
         let diag = dict! {
             source: "typos",
             message: "some test message",
         };
+
         assert_that!(filter.skip_diagnostic(&buf, &diag), ok(eq(false)));
     }
 
     #[test]
     fn test_skip_diagnostic_when_source_mismatch_returns_false() {
         let test_blacklist = set!["test"];
+
         let filter = TyposLspFilter {
             source: "typos",
             blacklist: &test_blacklist,
             path_substring: None,
         };
+
         let buf = create_buffer_with_path("src/lib.rs");
+
         let diag = dict! {
             source: "other",
             message: "some test message",
         };
+
         assert_that!(filter.skip_diagnostic(&buf, &diag), ok(eq(false)));
     }
 
     #[test]
     fn test_skip_diagnostic_when_message_does_not_contain_blacklisted_substring_returns_false() {
         let test_blacklist = set!["test"];
+
         let filter = TyposLspFilter {
             source: "typos",
             blacklist: &test_blacklist,
             path_substring: None,
         };
+
         let buf = create_buffer_with_path("src/lib.rs");
+
         let diag = dict! {
             source: "typos",
             message: "some other message",
         };
+
         assert_that!(filter.skip_diagnostic(&buf, &diag), ok(eq(false)));
     }
 
     #[test]
     fn test_skip_diagnostic_when_message_contains_blacklisted_substring_returns_true() {
         let test_blacklist = set!["test"];
+
         let filter = TyposLspFilter {
             source: "typos",
             blacklist: &test_blacklist,
             path_substring: None,
         };
+
         let buf = create_buffer_with_path("src/lib.rs");
+
         let diag = dict! {
             source: "typos",
             message: "some test message",
         };
+
         assert_that!(filter.skip_diagnostic(&buf, &diag), ok(eq(true)));
     }
 
     #[test]
     fn test_skip_diagnostic_when_missing_message_key_returns_error() {
         let test_blacklist = set!["test"];
+
         let filter = TyposLspFilter {
             source: "typos",
             blacklist: &test_blacklist,
             path_substring: None,
         };
+
         let buf = create_buffer_with_path("src/lib.rs");
+
         let diag = dict! {
             source: "typos",
         };
+
         assert_that!(
             (filter.skip_diagnostic(&buf, &diag)).map(|_| ()),
             err(result_of!(

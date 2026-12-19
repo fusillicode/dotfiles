@@ -124,9 +124,11 @@ pub fn impl_target_name(item_impl: &ItemImpl) -> Option<String> {
     let syn::Type::Path(type_path) = item_impl.self_ty.as_ref() else {
         return None;
     };
+
     if type_path.qself.is_some() || type_path.path.leading_colon.is_some() || type_path.path.segments.len() != 1 {
         return None;
     }
+
     type_path.path.segments.first().map(|segment| segment.ident.to_string())
 }
 
@@ -148,12 +150,14 @@ pub fn item_visibility(item: &Item) -> Option<VisibilityClass> {
             return None;
         }
     };
+
     Some(VisibilityClass::from(visibility))
 }
 
 pub fn item_label(item: &Item, kind: ItemKind) -> String {
     if let Item::Impl(item) = item {
         let target = impl_target_name(item).unwrap_or_else(|| "type".to_owned());
+
         return item.trait_.as_ref().map_or_else(
             || format!("impl {target}"),
             |(path, _)| {
@@ -163,10 +167,12 @@ pub fn item_label(item: &Item, kind: ItemKind) -> String {
                     .map(|segment| segment.ident.to_string())
                     .collect::<Vec<_>>()
                     .join("::");
+
                 format!("impl {name} for {target}")
             },
         );
     }
+
     let name = match item {
         Item::Const(item) => Some(item.ident.to_string()),
         Item::Enum(item) => Some(item.ident.to_string()),
@@ -182,6 +188,7 @@ pub fn item_label(item: &Item, kind: ItemKind) -> String {
         Item::Macro(item) => item.ident.as_ref().map(ToString::to_string),
         Item::Use(_) | Item::ForeignMod(_) | Item::Impl(_) | Item::Verbatim(_) | _ => None,
     };
+
     name.map_or_else(|| kind.label().to_owned(), |name| format!("{} {name}", kind.label()))
 }
 
@@ -216,6 +223,7 @@ pub(super) fn is_test_module_declaration(module: &ItemMod) -> bool {
             let syn::Meta::List(meta) = &attribute.meta else {
                 return false;
             };
+
             meta.path.is_ident("cfg")
                 && syn::parse2::<Path>(meta.tokens.clone()).is_ok_and(|path| path.is_ident("test"))
         })
@@ -231,10 +239,12 @@ fn is_global_asm(item: &ItemMacro) -> bool {
 
 fn is_explicit_macro(tokens: &TokenStream) -> bool {
     let mut tokens = tokens.clone().into_iter().peekable();
+
     loop {
         let Some(token) = tokens.next() else {
             return false;
         };
+
         match token {
             TokenTree::Punct(punct) if punct.as_char() == '#' => {
                 if !matches!(tokens.next(), Some(TokenTree::Group(group)) if group.delimiter() == proc_macro2::Delimiter::Bracket)
@@ -253,10 +263,12 @@ fn is_explicit_macro(tokens: &TokenStream) -> bool {
                 let Some(TokenTree::Ident(_)) = tokens.next() else {
                     return false;
                 };
+
                 if matches!(tokens.peek(), Some(TokenTree::Group(group)) if group.delimiter() == proc_macro2::Delimiter::Parenthesis)
                 {
                     tokens.next();
                 }
+
                 return matches!(tokens.next(), Some(TokenTree::Group(group)) if group.delimiter() == proc_macro2::Delimiter::Brace);
             }
             TokenTree::Group(_) | TokenTree::Ident(_) | TokenTree::Punct(_) | TokenTree::Literal(_) => return false,

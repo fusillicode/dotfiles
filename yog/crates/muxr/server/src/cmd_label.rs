@@ -14,6 +14,7 @@ impl TerminalTitle {
     /// Classify an OSC terminal title as either cwd metadata or cmd-label text.
     pub fn classify(title: Option<&str>, cwd: &str) -> Self {
         let home = env::var("HOME").ok();
+
         Self::classify_with_home(title, cwd, home.as_deref())
     }
 
@@ -24,7 +25,9 @@ impl TerminalTitle {
                 cwd: None,
             };
         };
+
         let title_cwd = cwd_from_title(title, cwd, home);
+
         if ShellTitle::from_title(title) == ShellTitle::Shell
             || title_cwd.is_some()
             || IgnoredTitle::from_title(title) == IgnoredTitle::Ignored
@@ -55,7 +58,9 @@ impl ShellTitle {
         let Some(first_word) = title.split_whitespace().next() else {
             return Self::Shell;
         };
+
         let cmd = first_word.rsplit('/').next().unwrap_or(first_word);
+
         match cmd {
             "bash" | "fish" | "sh" | "zsh" => Self::Shell,
             _ => Self::Other,
@@ -65,18 +70,23 @@ impl ShellTitle {
 
 fn cwd_from_title(title: &str, cwd: &str, home: Option<&str>) -> Option<String> {
     let cwd = cwd.trim();
+
     if title == cwd {
         return Some(title.to_owned());
     }
+
     if title == "~" {
         return Some(title.to_owned());
     }
+
     if let Some(cwd) = cwd_from_matching_basename(title, cwd) {
         return Some(cwd);
     }
+
     if home_abbreviated_dir_title(title, home).is_some() || absolute_dir_title(title).is_some() {
         return Some(title.to_owned());
     }
+
     None
 }
 
@@ -85,17 +95,20 @@ fn cwd_from_matching_basename(title: &str, cwd: &str) -> Option<String> {
         .file_name()
         .and_then(|basename| basename.to_str())
         .filter(|basename| title == *basename)?;
+
     Some(cwd.to_owned())
 }
 
 fn home_abbreviated_dir_title(title: &str, home: Option<&str>) -> Option<()> {
     let rest = title.strip_prefix("~/").filter(|rest| !rest.is_empty())?;
     let home = home.map(str::trim).filter(|home| !home.is_empty())?;
+
     Path::new(home).join(rest).is_dir().then_some(())
 }
 
 fn absolute_dir_title(title: &str) -> Option<()> {
     let path = Path::new(title);
+
     (path.is_absolute() && path.is_dir()).then_some(())
 }
 
@@ -118,16 +131,21 @@ impl IgnoredTitle {
 fn cmd_title_label(title: &str) -> String {
     let title = title.trim();
     let cmd_end = title.find(char::is_whitespace).unwrap_or(title.len());
+
     let Some(cmd) = title.get(..cmd_end) else {
         return title.to_owned();
     };
+
     if !(cmd.starts_with('/') || cmd.starts_with("~/")) {
         return title.to_owned();
     }
+
     let Some(cmd) = Path::new(cmd).file_name().and_then(|name| name.to_str()) else {
         return title.to_owned();
     };
+
     let args = title.get(cmd_end..).unwrap_or_default().trim();
+
     if args.is_empty() {
         cmd.to_owned()
     } else {
@@ -190,6 +208,7 @@ mod tests {
                 cwd: Some("~".to_owned()),
             })
         );
+
         Ok(())
     }
 
@@ -209,6 +228,7 @@ mod tests {
                 cwd: Some("~/My Project".to_owned()),
             })
         );
+
         Ok(())
     }
 
@@ -229,6 +249,7 @@ mod tests {
                 cwd: None,
             })
         );
+
         Ok(())
     }
 }

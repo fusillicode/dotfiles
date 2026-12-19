@@ -24,11 +24,13 @@ impl SessionTracing {
         let (session_tracing, dispatch) = Self::new(paths, session, &log_timestamp, process::id())?;
         dispatcher::set_global_default(dispatch).context("failed to install muxr server tracing")?;
         install_panic_hook();
+
         tracing::info!(
             session = %session,
             log_path = %session_tracing.log_path.display(),
             "muxr server tracing initialized"
         );
+
         Ok(session_tracing)
     }
 
@@ -39,13 +41,16 @@ impl SessionTracing {
         pid: u32,
     ) -> rootcause::Result<(Self, Dispatch)> {
         let log_path = paths.server_log_path(session, log_timestamp, pid)?;
+
         let file_appender = rolling::never(
             paths.logs_root()?,
             log_path
                 .file_name()
                 .ok_or_else(|| rootcause::report!("muxr server log path has no file name"))?,
         );
+
         let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
+
         let subscriber = tracing_subscriber::fmt()
             .compact()
             .with_ansi(false)
@@ -104,8 +109,10 @@ pub fn collect_test_log(
 
 fn install_panic_hook() {
     static PANIC_HOOK: Once = Once::new();
+
     PANIC_HOOK.call_once(|| {
         let previous_hook = panic::take_hook();
+
         // Panic hooks are process-global. Install once so muxr records tracing-panic fields and then delegates to the
         // previously installed hook's behavior.
         panic::set_hook(Box::new(move |panic_info| {
@@ -226,8 +233,10 @@ pub mod scrollback {
                 summary = "muxr scrollback cleanup failed",
                 "muxr scrollback cleanup failed"
             );
+
             return;
         };
+
         tracing::warn!(
             pane_id = %pane_id,
             kind = "scrollback_cleanup_failed",
@@ -314,10 +323,12 @@ mod tests {
             session_tracing.log_path,
             eq(paths.server_log_path(&session, &timestamp, 12345)?)
         );
+
         // Drop the dispatch before the appender guard so the non-blocking worker is not shut down while the
         // subscriber still owns the writer.
         drop(dispatch);
         drop(session_tracing);
+
         Ok(())
     }
 
@@ -334,6 +345,7 @@ mod tests {
         tracing::dispatcher::with_default(&dispatch, || {
             tracing::info!(session = %session, kind = "test_event", "muxr tracing test event");
         });
+
         drop(dispatch);
         drop(session_tracing);
 
@@ -343,6 +355,7 @@ mod tests {
         assert_that!(log, contains_substring("kind=\"test_event\""));
         assert_that!(log.trim_start(), not(starts_with("{")));
         assert_that!(log, not(contains_substring("\u{1b}")));
+
         Ok(())
     }
 
@@ -355,6 +368,7 @@ mod tests {
         prepare_session_dirs(&paths)?;
         let (session_tracing, dispatch) = SessionTracing::new(&paths, &session, &timestamp, 12345)?;
         let log_path = session_tracing.log_path.clone();
+
         tracing::dispatcher::with_default(&dispatch, || {
             let span = tracing::info_span!("muxr_session", session = %session);
             let _guard = span.enter();
@@ -365,22 +379,26 @@ mod tests {
             scrollback::restore_failed(&rootcause::report!("test restore failure"));
             ack::delete_failed(ClientEventSendFailure::Timeout);
             ack::detach_failed(ClientEventSendFailure::SendFailed);
+
             server::file_cleanup_failed(
                 "remove_socket",
                 Path::new("/tmp/muxr.sock"),
                 &std::io::Error::other("socket busy"),
             );
+
             scrollback::cleanup_failed(
                 "remove_dump_after_error",
                 None,
                 Path::new("/tmp/muxr/scrollback/dump.txt"),
                 &std::io::Error::other("dump busy"),
             );
+
             pty::shutdown_failed("kill_child", std::io::Error::other("kill busy"));
             pty::exit_wakeup_not_queued("channel_full");
             pty::reader_stopped_after_error("write_terminal_replies", rootcause::report!("reply failed"));
             pty::writer_stopped_after_error("write_batch", rootcause::report!("write failed"));
         });
+
         drop(dispatch);
         drop(session_tracing);
 
@@ -431,6 +449,7 @@ mod tests {
             contains_substring("summary=\"muxr pty writer stopped after recoverable processing error\"")
         );
         assert_that!(log, contains_substring("write failed"));
+
         Ok(())
     }
 }

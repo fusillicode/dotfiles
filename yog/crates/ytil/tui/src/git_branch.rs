@@ -20,6 +20,7 @@ use ytil_git::repo;
 /// - If [`crate::minimal_select`] fails.
 pub fn select() -> rootcause::Result<Option<Branch>> {
     let repo = repo::discover(Path::new(".")).context("error discovering repo for branch selection")?;
+
     let branches = prioritize_branches(
         ytil_git::branch::get_all_no_redundant(&repo)?,
         ytil_git::branch::get_previous(&repo).as_deref(),
@@ -48,6 +49,7 @@ impl Display for RenderableBranch {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let styled_date_time = format!("({})", self.committer_date_time());
         let styled_email = format!("<{}>", self.committer_email());
+
         write!(
             f,
             "{} {} {}",
@@ -80,6 +82,7 @@ fn prioritize_branches(branches: Vec<Branch>, previous_branch: Option<&str>, use
     prioritized.extend(previous);
     prioritized.extend(mine);
     prioritized.extend(rest);
+
     prioritized
 }
 

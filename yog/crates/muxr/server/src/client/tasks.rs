@@ -24,10 +24,12 @@ pub fn spawn_client_handshake_task(
     handles: &mut Vec<JoinHandle<rootcause::Result<()>>>,
 ) {
     let handshake_sender = handshake_sender.clone();
+
     handles.push(tokio::spawn(async move {
         let _task_finished = TaskFinishedNotify(task_finished_notify);
         let mut connection = connection;
         let message = read_client_handshake(&mut connection).await?;
+
         if handshake_sender
             .send(SessionClientHandshake { connection, message })
             .await
@@ -35,6 +37,7 @@ pub fn spawn_client_handshake_task(
         {
             return Ok(());
         }
+
         Ok(())
     }));
 }
@@ -48,14 +51,17 @@ pub fn spawn_client_session_task(
     handles: &mut Vec<JoinHandle<rootcause::Result<()>>>,
 ) {
     let config = config.clone();
+
     handles.push(tokio::spawn(async move {
         let _task_finished = TaskFinishedNotify(task_finished_notify);
+
         runtime.run_client_session(&config, connection, attach_request).await
     }));
 }
 
 pub async fn join_client_tasks(handles: Vec<JoinHandle<rootcause::Result<()>>>) -> rootcause::Result<()> {
     let mut first_error = None;
+
     for handle in handles {
         if let Err(error) = join_client_task(handle).await
             && first_error.is_none()
@@ -63,12 +69,14 @@ pub async fn join_client_tasks(handles: Vec<JoinHandle<rootcause::Result<()>>>) 
             first_error = Some(error);
         }
     }
+
     first_error.map_or(Ok(()), Err)
 }
 
 pub async fn join_finished_client_tasks(handles: &mut Vec<JoinHandle<rootcause::Result<()>>>) -> rootcause::Result<()> {
     let mut pending_handles = Vec::new();
     let mut first_error = None;
+
     for handle in handles.drain(..) {
         if handle.is_finished() {
             if let Err(error) = join_client_task(handle).await
@@ -80,7 +88,9 @@ pub async fn join_finished_client_tasks(handles: &mut Vec<JoinHandle<rootcause::
             pending_handles.push(handle);
         }
     }
+
     *handles = pending_handles;
+
     first_error.map_or(Ok(()), Err)
 }
 

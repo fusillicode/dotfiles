@@ -74,9 +74,11 @@ pub fn start(session: &SessionName, server_executable: &Path, external_layout: O
             let muxr_config = MuxrConfig::new()?;
             let terminal_size = crate::terminal::current_terminal_size()?;
             let pane_size = crate::terminal::pane_size_for_terminal(muxr_config.tab_bar.width, &terminal_size)?;
+
             let attached_session =
                 crate::session::attach::open_session(session, pane_size.clone(), server_executable, external_layout)
                     .await?;
+
             run_interactive(&muxr_config, attached_session, pane_size).await
         })
 }
@@ -93,10 +95,12 @@ pub fn send_droppable_request(input_sender: &Sender<ClientRequest>, request: Cli
         Ok(()) => DroppableSendOutcome::Sent,
         Err(tokio::sync::mpsc::error::TrySendError::Full(request)) => {
             drop(request);
+
             DroppableSendOutcome::Dropped
         }
         Err(tokio::sync::mpsc::error::TrySendError::Closed(request)) => {
             drop(request);
+
             DroppableSendOutcome::Closed
         }
     }
@@ -108,11 +112,13 @@ pub fn send_edge_scroll_request(
     request: SelectionEdgeScrollRequest,
 ) -> ClientInputSend {
     let (pending, request) = request.into_parts();
+
     match send_droppable_request(input_sender, request) {
         DroppableSendOutcome::Sent => {
             // One queued edge-scroll request must be paired with one moved viewport and its render before another
             // request is queued; otherwise coalesced renders can skip selected content rows.
             renderer.mark_selection_edge_scroll_sent(pending);
+
             ClientInputSend::Accepted
         }
         DroppableSendOutcome::Dropped => ClientInputSend::Accepted,
@@ -177,8 +183,10 @@ impl RenderCoordinator {
             .in_flight
             .take()
             .ok_or_else(|| report!("muxr client stdout completed an unknown render"))?;
+
         renderer.acknowledge_presentation(&completed);
         self.committed = Some(completed);
+
         self.submit(renderer, output)
     }
 
@@ -186,12 +194,16 @@ impl RenderCoordinator {
         if self.in_flight.is_some() {
             return Ok(());
         }
+
         let snapshot = renderer.presentation_snapshot();
+
         let Some(transaction) = renderer.presentation_transaction(self.committed.as_ref())? else {
             return Ok(());
         };
+
         output.send_render(transaction)?;
         self.in_flight = Some(snapshot);
+
         Ok(())
     }
 }
@@ -218,11 +230,14 @@ async fn run_interactive(
         input_cmd_sender,
         input_request_sender.clone(),
     );
+
     let resize_handle = spawn_resize_forwarder(control_sender.clone(), muxr_config.tab_bar.width, initial_size);
 
     let writer = attached_session.writer;
+
     let writer_handle =
         tokio::spawn(async move { forward_client_requests(writer, control_receiver, input_receiver).await });
+
     let (stdout_sender, _stdout_worker, mut stdout_failure_receiver, mut stdout_completion_receiver) =
         StdoutWorker::spawn();
 
@@ -233,6 +248,7 @@ async fn run_interactive(
     let edge_scroll_tick_start = tokio::time::Instant::now()
         .checked_add(SELECTION_EDGE_SCROLL_INTERVAL)
         .ok_or_else(|| report!("muxr selection edge scroll interval overflowed"))?;
+
     let mut edge_scroll_tick = time::interval_at(edge_scroll_tick_start, SELECTION_EDGE_SCROLL_INTERVAL);
     edge_scroll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
@@ -300,6 +316,7 @@ async fn run_interactive(
     drop(writer_handle.await);
     drop(stdin_handle);
     drop(resize_handle);
+
     Ok(())
 }
 
@@ -323,16 +340,19 @@ async fn handle_server_event(
         ServerEvent::Layout(next_layout) => {
             renderer.apply_layout(next_layout);
             render_coordinator.submit(renderer, stdout_sender)?;
+
             Ok(InteractiveFlow::Continue)
         }
         ServerEvent::SidebarLayout(next_layout) => {
             renderer.apply_sidebar_layout_logical(next_layout);
             render_coordinator.submit(renderer, stdout_sender)?;
+
             Ok(InteractiveFlow::Continue)
         }
         ServerEvent::PaneRegions(next_regions) => {
             renderer.apply_pane_regions_logical(next_regions);
             render_coordinator.submit(renderer, stdout_sender)?;
+
             Ok(InteractiveFlow::Continue)
         }
         ServerEvent::Render(update) => {
@@ -344,6 +364,7 @@ async fn handle_server_event(
             movement,
         } => {
             renderer.apply_scroll_pane_line_result(position, direction, movement);
+
             Ok(InteractiveFlow::Continue)
         }
         ServerEvent::Attached(_) | ServerEvent::Pong => Ok(InteractiveFlow::Continue),
@@ -360,6 +381,7 @@ async fn handle_render_event(
     match renderer.apply_render_logical(update)? {
         ClientRenderOutcome::Drawn => {
             render_coordinator.submit(renderer, stdout_sender)?;
+
             Ok(InteractiveFlow::Continue)
         }
         ClientRenderOutcome::NeedsResync => Ok(if control_sender.send(ClientRequest::RenderResync).await.is_ok() {
@@ -379,14 +401,17 @@ async fn handle_client_input_action(
     match action {
         ClientInputAction::CopySelection => {
             renderer.copy_selection()?;
+
             Ok(ClientInputSend::Accepted)
         }
         ClientInputAction::CopySelectionInline => {
             renderer.copy_selection_inline()?;
+
             Ok(ClientInputSend::Accepted)
         }
         ClientInputAction::ClearSelection => {
             renderer.clear_selection();
+
             Ok(ClientInputSend::Accepted)
         }
         ClientInputAction::Mouse(event) => {
@@ -402,6 +427,7 @@ fn send_selection_edge_scroll_request(
     let Some(request) = renderer.selection_edge_scroll_request() else {
         return ClientInputSend::Accepted;
     };
+
     send_edge_scroll_request(input_sender, renderer, request)
 }
 
@@ -469,6 +495,7 @@ fn spawn_stdin_forwarder(
                         {
                             break;
                         }
+
                         continue;
                     }
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => StdinRead::Eof,
@@ -501,6 +528,7 @@ fn spawn_stdin_forwarder(
                     {
                         break;
                     }
+
                     // EOF detach follows any queued stdin bytes so piped cmds like `exit\n` reach the shell first.
                     drop(request_sender.blocking_send(ClientRequest::Detach));
                     break;
@@ -526,6 +554,7 @@ fn spawn_stdin_reader(sender: std::sync::mpsc::Sender<StdinRead>) -> JoinHandle<
                         drop(sender.send(StdinRead::Eof));
                         break;
                     };
+
                     if sender.send(StdinRead::Bytes(bytes.to_vec())).is_err() {
                         break;
                     }
@@ -542,6 +571,7 @@ fn send_decoded_input(
     decoded: Vec<DecodedInput>,
 ) -> ClientInputSend {
     let keybindings = MuxrConfig::new().unwrap().keybindings;
+
     crate::runtime::send_decoded_input_with_ordering(
         &keybindings,
         cmd_sender,
@@ -628,6 +658,7 @@ fn send_decoded_event(
             );
         }
     }
+
     ClientInputSend::Accepted
 }
 
@@ -651,16 +682,21 @@ fn send_key_input(
         {
             return ClientInputSend::Closed;
         }
+
         let action = match action {
             LocalKeybindingAction::CopySelection => ClientInputAction::CopySelection,
             LocalKeybindingAction::CopySelectionInline => ClientInputAction::CopySelectionInline,
         };
+
         return send_input_action(cmd_sender, action, local_action_completion);
     }
+
     if let Some(byte) = plain_input_byte(keybindings, &key) {
         pending_input.push(byte);
+
         return ClientInputSend::Accepted;
     }
+
     if send_pending_input(
         cmd_sender,
         request_sender,
@@ -671,14 +707,17 @@ fn send_key_input(
     {
         return ClientInputSend::Closed;
     }
+
     if clear_selection_before_input(cmd_sender, local_action_completion, selection_reset_sent)
         == ClientInputSend::Closed
     {
         return ClientInputSend::Closed;
     }
+
     if request_sender.blocking_send(ClientRequest::Key(key)).is_err() {
         return ClientInputSend::Closed;
     }
+
     ClientInputSend::Accepted
 }
 
@@ -700,8 +739,10 @@ fn send_mouse_input(
     {
         return ClientInputSend::Closed;
     }
+
     *selection_reset_sent = false;
     let action = ClientInputAction::Mouse(event);
+
     if crate::pane::mouse::MouseEventDrop::from(event) == crate::pane::mouse::MouseEventDrop::Droppable {
         send_droppable_input_action(cmd_sender, action, local_action_completion)
     } else {
@@ -727,14 +768,17 @@ fn send_paste_input(
     {
         return ClientInputSend::Closed;
     }
+
     if clear_selection_before_input(cmd_sender, local_action_completion, selection_reset_sent)
         == ClientInputSend::Closed
     {
         return ClientInputSend::Closed;
     }
+
     if request_sender.blocking_send(ClientRequest::Paste(bytes)).is_err() {
         return ClientInputSend::Closed;
     }
+
     ClientInputSend::Accepted
 }
 
@@ -754,6 +798,7 @@ fn send_pending_input(
     {
         return ClientInputSend::Closed;
     }
+
     // Transfer the existing allocation to the request and reset the pending buffer without copying its bytes.
     if request_sender
         .blocking_send(ClientRequest::Input(mem::take(pending_input)))
@@ -761,6 +806,7 @@ fn send_pending_input(
     {
         return ClientInputSend::Closed;
     }
+
     ClientInputSend::Accepted
 }
 
@@ -774,13 +820,17 @@ fn plain_input_byte(keybindings: &KeybindingsConfig, key: &ClientKey) -> Option<
     if key.modifiers != ClientKeyModifiers::NONE {
         return None;
     }
+
     let ClientKeyCode::Char(character) = key.code else {
         return None;
     };
+
     if !character.is_ascii() || character.is_ascii_control() {
         return None;
     }
+
     let byte = u8::try_from(u32::from(character)).ok()?;
+
     (key.raw_bytes.as_slice() == slice::from_ref(&byte)).then_some(byte)
 }
 
@@ -794,9 +844,11 @@ fn clear_selection_before_input(
     }
 
     let result = send_input_action(cmd_sender, ClientInputAction::ClearSelection, local_action_completion);
+
     if result == ClientInputSend::Accepted {
         *selection_reset_sent = true;
     }
+
     result
 }
 
@@ -813,10 +865,12 @@ fn send_droppable_input_action(
         },
         Err(tokio::sync::mpsc::error::TrySendError::Full(action)) => {
             drop(action);
+
             ClientInputSend::Accepted
         }
         Err(tokio::sync::mpsc::error::TrySendError::Closed(action)) => {
             drop(action);
+
             ClientInputSend::Closed
         }
     }
@@ -830,6 +884,7 @@ fn send_input_action(
     if cmd_sender.blocking_send(ClientInputCmd::Action(action)).is_err() {
         return ClientInputSend::Closed;
     }
+
     match local_action_completion {
         LocalActionCompletion::Wait => crate::runtime::send_input_action_barrier(cmd_sender),
         #[cfg(test)]
@@ -839,15 +894,18 @@ fn send_input_action(
 
 fn send_input_action_barrier(cmd_sender: &Sender<ClientInputCmd>) -> ClientInputSend {
     let (completed_sender, completed_receiver) = std::sync::mpsc::sync_channel(0);
+
     if cmd_sender
         .blocking_send(ClientInputCmd::Barrier(completed_sender))
         .is_err()
     {
         return ClientInputSend::Closed;
     }
+
     if completed_receiver.recv().is_err() {
         return ClientInputSend::Closed;
     }
+
     ClientInputSend::Accepted
 }
 
@@ -865,13 +923,16 @@ fn spawn_resize_forwarder(
             }
 
             thread::sleep(RESIZE_POLL_INTERVAL);
+
             let Ok(next_terminal_size) = crate::terminal::current_terminal_size() else {
                 break;
             };
+
             // Resize requests use the pane viewport, because left-side host-terminal columns are reserved for tab UI.
             let Ok(next_size) = crate::terminal::pane_size_for_terminal(tab_bar_width, &next_terminal_size) else {
                 break;
             };
+
             if next_size == last_size {
                 continue;
             }
@@ -879,6 +940,7 @@ fn spawn_resize_forwarder(
             if sender.blocking_send(ClientRequest::Resize(next_size.clone())).is_err() {
                 break;
             }
+
             last_size = next_size;
         }
     })
@@ -934,6 +996,7 @@ mod tests {
     impl RenderSink for RecordingRenderSink {
         fn send_render(&self, transaction: Vec<u8>) -> rootcause::Result<()> {
             self.transactions.borrow_mut().push(transaction);
+
             Ok(())
         }
     }
@@ -946,6 +1009,7 @@ mod tests {
             pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         let mut coordinator = RenderCoordinator::new();
         let output = RecordingRenderSink::default();
 
@@ -968,6 +1032,7 @@ mod tests {
 
         coordinator.complete(&mut renderer, &output)?;
         assert_that!(output.len(), eq(2));
+
         Ok(())
     }
 
@@ -978,11 +1043,14 @@ mod tests {
             let (_, paths) = session_paths(tempdir.path(), "work")?;
             fs::create_dir_all(&paths.root)?;
             let listener = ServerListener::bind(&paths.socket)?;
+
             let server_handle = tokio::spawn(async move {
                 let mut connection = listener.accept().await?;
+
                 let Some(request) = connection.recv_request().await? else {
                     return Err(report!("expected forwarded client request"));
                 };
+
                 Ok::<ClientRequest, rootcause::Report>(request)
             });
 
@@ -999,6 +1067,7 @@ mod tests {
                 control_receiver,
                 input_receiver,
             ));
+
             let first_request = server_handle
                 .await
                 .map_err(|error| report!("muxr forward test socket task panicked").attach(format!("{error}")))??;
@@ -1006,9 +1075,11 @@ mod tests {
             assert_that!(first_request, eq(ClientRequest::Pong));
             drop(control_sender);
             drop(input_sender);
+
             writer_handle
                 .await
                 .map_err(|error| report!("muxr forward test writer task panicked").attach(format!("{error}")))??;
+
             Ok(())
         })
     }
@@ -1021,15 +1092,19 @@ mod tests {
             let (_, paths) = session_paths(tempdir.path(), "work")?;
             fs::create_dir_all(&paths.root)?;
             let listener = ServerListener::bind(&paths.socket)?;
+
             let server_handle = tokio::spawn(async move {
                 let mut connection = listener.accept().await?;
                 let mut requests = Vec::new();
+
                 for _ in 0..3 {
                     let Some(request) = connection.recv_request().await? else {
                         return Err(report!("expected forwarded stdin request"));
                     };
+
                     requests.push(request);
                 }
+
                 Ok::<Vec<ClientRequest>, rootcause::Report>(requests)
             });
 
@@ -1037,11 +1112,13 @@ mod tests {
             let (_reader, writer) = connection.split();
             let (control_sender, control_receiver) = tokio::sync::mpsc::channel(1);
             let (input_sender, input_receiver) = tokio::sync::mpsc::channel(3);
+
             let key = ClientKey {
                 code: ClientKeyCode::Char('E'),
                 modifiers: ClientKeyModifiers::SHIFT_ALT,
                 raw_bytes: b"\x1bE".to_vec(),
             };
+
             assert_that!(input_sender.try_send(ClientRequest::Input(b"a".to_vec())), ok(eq(())));
             assert_that!(input_sender.try_send(ClientRequest::Key(key.clone())), ok(eq(())));
             assert_that!(input_sender.try_send(ClientRequest::Input(b"b".to_vec())), ok(eq(())));
@@ -1053,6 +1130,7 @@ mod tests {
                 control_receiver,
                 input_receiver,
             ));
+
             let requests = server_handle.await.map_err(|error| {
                 report!("muxr forward order test socket task panicked").attach(format!("{error}"))
             })??;
@@ -1065,9 +1143,11 @@ mod tests {
                     ClientRequest::Input(b"b".to_vec()),
                 ])
             );
+
             writer_handle.await.map_err(|error| {
                 report!("muxr forward order test writer task panicked").attach(format!("{error}"))
             })??;
+
             Ok(())
         })
     }
@@ -1080,15 +1160,19 @@ mod tests {
             let (_, paths) = session_paths(tempdir.path(), "work")?;
             fs::create_dir_all(&paths.root)?;
             let listener = ServerListener::bind(&paths.socket)?;
+
             let server_handle = tokio::spawn(async move {
                 let mut connection = listener.accept().await?;
                 let mut requests = Vec::new();
+
                 for _ in 0..2 {
                     let Some(request) = connection.recv_request().await? else {
                         return Err(report!("expected forwarded stdin detach request"));
                     };
+
                     requests.push(request);
                 }
+
                 Ok::<Vec<ClientRequest>, rootcause::Report>(requests)
             });
 
@@ -1096,6 +1180,7 @@ mod tests {
             let (_reader, writer) = connection.split();
             let (control_sender, control_receiver) = tokio::sync::mpsc::channel(1);
             let (input_sender, input_receiver) = tokio::sync::mpsc::channel(2);
+
             assert_that!(
                 input_sender.try_send(ClientRequest::Input(b"exit\n".to_vec())),
                 ok(eq(()))
@@ -1109,6 +1194,7 @@ mod tests {
                 control_receiver,
                 input_receiver,
             ));
+
             let requests = server_handle
                 .await
                 .map_err(|error| report!("muxr forward EOF test socket task panicked").attach(format!("{error}")))??;
@@ -1117,9 +1203,11 @@ mod tests {
                 requests,
                 eq(vec![ClientRequest::Input(b"exit\n".to_vec()), ClientRequest::Detach])
             );
+
             writer_handle
                 .await
                 .map_err(|error| report!("muxr forward EOF test writer task panicked").attach(format!("{error}")))??;
+
             Ok(())
         })
     }
@@ -1128,6 +1216,7 @@ mod tests {
     fn test_send_decoded_input_when_key_arrives_clears_selection_once_and_preserves_request_order() {
         let (cmd_sender, mut cmd_receiver) = tokio::sync::mpsc::channel(1);
         let (request_sender, mut request_receiver) = tokio::sync::mpsc::channel(3);
+
         let key = ClientKey {
             code: ClientKeyCode::Char('E'),
             modifiers: ClientKeyModifiers::SHIFT_ALT,
@@ -1170,6 +1259,7 @@ mod tests {
     fn test_send_decoded_input_when_contiguous_plain_keys_arrive_batches_input() {
         let (cmd_sender, _cmd_receiver) = tokio::sync::mpsc::channel(1);
         let (request_sender, mut request_receiver) = tokio::sync::mpsc::channel(1);
+
         let key = |character| ClientKey {
             code: ClientKeyCode::Char(character),
             modifiers: ClientKeyModifiers::NONE,
@@ -1199,6 +1289,7 @@ mod tests {
     fn test_send_decoded_input_when_server_bound_plain_key_arrives_preserves_key_request() {
         let (cmd_sender, _cmd_receiver) = tokio::sync::mpsc::channel(1);
         let (request_sender, mut request_receiver) = tokio::sync::mpsc::channel(1);
+
         let key = ClientKey {
             code: ClientKeyCode::Char('h'),
             modifiers: ClientKeyModifiers::NONE,
@@ -1217,6 +1308,7 @@ mod tests {
     fn test_send_decoded_input_when_copy_precedes_key_keeps_copy_before_selection_reset() {
         let (cmd_sender, mut cmd_receiver) = tokio::sync::mpsc::channel(2);
         let (request_sender, mut request_receiver) = tokio::sync::mpsc::channel(1);
+
         let key = ClientKey {
             code: ClientKeyCode::Char('E'),
             modifiers: ClientKeyModifiers::SHIFT_ALT,
@@ -1260,6 +1352,7 @@ mod tests {
     fn test_send_decoded_input_when_scrollback_editor_shortcut_arrives_sends_key_request() {
         let (cmd_sender, _cmd_receiver) = tokio::sync::mpsc::channel(1);
         let (request_sender, mut request_receiver) = tokio::sync::mpsc::channel(1);
+
         let key = ClientKey {
             code: ClientKeyCode::Char('S'),
             modifiers: ClientKeyModifiers::SHIFT_ALT,
@@ -1298,6 +1391,7 @@ mod tests {
     fn test_send_decoded_input_when_mouse_arrives_emits_local_mouse_action() {
         let (cmd_sender, mut cmd_receiver) = tokio::sync::mpsc::channel(1);
         let (request_sender, _request_receiver) = tokio::sync::mpsc::channel(1);
+
         let event = ClientMouseEvent {
             button: 0,
             phase: ClientMouseEventPhase::Press,
@@ -1323,16 +1417,20 @@ mod tests {
     {
         let (cmd_sender, mut cmd_receiver) = tokio::sync::mpsc::channel(1);
         let (request_sender, _request_receiver) = tokio::sync::mpsc::channel(1);
+
         assert_that!(
             cmd_sender.try_send(ClientInputCmd::Action(ClientInputAction::CopySelection)),
             ok(eq(()))
         );
+
         let event = ClientMouseEvent {
             button: 32,
             phase: ClientMouseEventPhase::Press,
             position: muxr_core::ClientMousePosition { row: 4, col: 9 },
         };
+
         let (result_sender, result_receiver) = std::sync::mpsc::channel();
+
         let handle = thread::spawn(move || {
             let _ = result_sender.send(send_decoded_input(
                 &cmd_sender,
@@ -1340,13 +1438,16 @@ mod tests {
                 vec![DecodedInput::Mouse(event)],
             ));
         });
+
         let result = match result_receiver.recv_timeout(Duration::from_secs(1)) {
             Ok(result) => result,
             Err(error) => {
                 drop(cmd_receiver);
+
                 handle
                     .join()
                     .map_err(|error| report!("muxr mouse input test thread panicked").attach(format!("{error:?}")))?;
+
                 return Err(report!("muxr mouse motion blocked on full input-action queue").attach(format!("{error}")));
             }
         };
@@ -1360,9 +1461,11 @@ mod tests {
             eq(true)
         );
         assert_that!(cmd_receiver.try_recv(), err(anything()));
+
         handle
             .join()
             .map_err(|error| report!("muxr mouse input test thread panicked").attach(format!("{error:?}")))?;
+
         Ok(())
     }
 
@@ -1370,16 +1473,20 @@ mod tests {
     fn test_send_decoded_input_when_mouse_wheel_action_queue_is_full_waits_for_queue_space() -> rootcause::Result<()> {
         let (cmd_sender, mut cmd_receiver) = tokio::sync::mpsc::channel(1);
         let (request_sender, _request_receiver) = tokio::sync::mpsc::channel(1);
+
         assert_that!(
             cmd_sender.try_send(ClientInputCmd::Action(ClientInputAction::CopySelection)),
             ok(eq(()))
         );
+
         let event = ClientMouseEvent {
             button: 64,
             phase: ClientMouseEventPhase::Press,
             position: muxr_core::ClientMousePosition { row: 4, col: 9 },
         };
+
         let (result_sender, result_receiver) = std::sync::mpsc::channel();
+
         let handle = thread::spawn(move || {
             let _ = result_sender.send(send_decoded_input(
                 &cmd_sender,
@@ -1407,9 +1514,11 @@ mod tests {
             ),
             eq(true)
         );
+
         handle
             .join()
             .map_err(|error| report!("muxr mouse input test thread panicked").attach(format!("{error:?}")))?;
+
         Ok(())
     }
 
@@ -1417,6 +1526,7 @@ mod tests {
     fn test_send_decoded_input_when_copy_selection_key_arrives_emits_local_action() {
         let (cmd_sender, mut cmd_receiver) = tokio::sync::mpsc::channel(1);
         let (request_sender, _request_receiver) = tokio::sync::mpsc::channel(1);
+
         let key = ClientKey {
             code: ClientKeyCode::Char('C'),
             modifiers: ClientKeyModifiers::SHIFT_ALT,
@@ -1441,6 +1551,7 @@ mod tests {
     fn test_send_decoded_input_when_inline_copy_selection_key_arrives_emits_local_action() {
         let (cmd_sender, mut cmd_receiver) = tokio::sync::mpsc::channel(1);
         let (request_sender, _request_receiver) = tokio::sync::mpsc::channel(1);
+
         let key = ClientKey {
             code: ClientKeyCode::Char('X'),
             modifiers: ClientKeyModifiers::SHIFT_ALT,
@@ -1464,20 +1575,25 @@ mod tests {
     #[test]
     fn test_send_selection_edge_scroll_request_when_scroll_is_pending_waits_for_render_ack() -> rootcause::Result<()> {
         let (input_sender, mut input_receiver) = tokio::sync::mpsc::channel(2);
+
         let mut renderer = ClientRenderer::with_synchronized_output(
             layout_snapshot()?,
             pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(render_baseline()?))?;
         renderer.apply_selection_input_logical(SelectionInput::Start(ClientMousePosition { row: 0, col: 0 }))?;
+
         let initial = renderer
             .set_selection_edge_drag(ClientMousePosition { row: 2, col: 1 }, None)
             .ok_or_else(|| report!("expected initial muxr edge scroll request"))?;
+
         let expected = ClientRequest::ScrollPaneLineAt {
             direction: PaneScrollDirection::Down,
             position: ClientMousePosition { row: 0, col: 1 },
         };
+
         assert_that!(
             copy_selection_test_helpers::edge_scroll_request(&initial),
             eq(&expected)
@@ -1500,12 +1616,14 @@ mod tests {
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(render_baseline()?))?;
         let flushed = renderer.presentation_snapshot();
         renderer.acknowledge_presentation(&flushed);
+
         assert_that!(
             send_selection_edge_scroll_request(&input_sender, &mut renderer),
             eq(ClientInputSend::Accepted)
         );
 
         assert_that!(input_receiver.try_recv(), eq(Ok(expected)));
+
         Ok(())
     }
 
@@ -1513,13 +1631,16 @@ mod tests {
     fn test_send_edge_scroll_request_when_queue_is_full_does_not_mark_scroll_pending() -> rootcause::Result<()> {
         let (input_sender, mut input_receiver) = tokio::sync::mpsc::channel(1);
         assert_that!(input_sender.try_send(ClientRequest::Pong), ok(eq(())));
+
         let mut renderer = ClientRenderer::with_synchronized_output(
             layout_snapshot()?,
             pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(render_baseline()?))?;
         renderer.apply_selection_input_logical(SelectionInput::Start(ClientMousePosition { row: 0, col: 0 }))?;
+
         let request = renderer
             .set_selection_edge_drag(ClientMousePosition { row: 2, col: 1 }, None)
             .ok_or_else(|| report!("expected muxr edge scroll request"))?;
@@ -1541,6 +1662,7 @@ mod tests {
                 position: ClientMousePosition { row: 0, col: 1 },
             }))
         );
+
         Ok(())
     }
 
@@ -1563,6 +1685,7 @@ mod tests {
     fn layout_snapshot() -> rootcause::Result<LayoutSnapshot> {
         let active_tab = TabId::new(1)?;
         let active_pane = PaneId::new(1)?;
+
         let pane = PaneSnapshot {
             tracked_process_state: muxr_core::TrackedProcessState::None,
             cwd: "/tmp".to_owned(),
@@ -1571,7 +1694,9 @@ mod tests {
             id: active_pane,
             title: "shell".to_owned(),
         };
+
         let tab = TabSnapshot::new(active_tab, "default", active_pane, vec![pane])?;
+
         LayoutSnapshot::new(active_tab, vec![tab])
     }
 

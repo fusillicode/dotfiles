@@ -45,9 +45,11 @@ impl Cmd {
         let args = ytil_sys::cli::get();
         let help = Help::from_args(&args);
         let command = Self::parse(&args);
+
         if command.is_err() {
             writeln!(stderr, "{}", help.text())?;
         }
+
         command
     }
 
@@ -120,6 +122,7 @@ mod tests {
         #[case] expected_layout: Option<&str>,
     ) -> rootcause::Result<()> {
         let parsed = Cmd::parse(&args(raw))?;
+
         let Cmd::Start {
             session,
             external_layout,
@@ -132,10 +135,13 @@ mod tests {
                     external_layout: anything()
                 })
             );
+
             return Ok(());
         };
+
         assert_that!(session.as_ref(), eq(expected_session));
         assert_that!(external_layout.as_deref().and_then(Path::to_str), eq(expected_layout));
+
         Ok(())
     }
 
@@ -147,12 +153,14 @@ mod tests {
         #[case] expected: Help,
     ) -> rootcause::Result<()> {
         assert_that!(Cmd::parse(&args(raw))?, eq(Cmd::Help(expected)));
+
         Ok(())
     }
 
     #[test]
     fn test_parse_when_no_args_returns_session_picker() -> rootcause::Result<()> {
         assert_that!(Cmd::parse(&args(&[]))?, eq(Cmd::Sessions));
+
         Ok(())
     }
 

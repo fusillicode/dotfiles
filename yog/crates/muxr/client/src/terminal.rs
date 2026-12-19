@@ -74,20 +74,26 @@ impl TerminalGuard {
     pub fn enable_if_terminal() -> rootcause::Result<Self> {
         let raw_mode = if io::stdin().is_terminal() {
             terminal::enable_raw_mode().context("failed to enable muxr client raw mode")?;
+
             TerminalGuardMode::Enabled
         } else {
             TerminalGuardMode::Disabled
         };
+
         let render_screen = if io::stdout().is_terminal() {
             let mut stdout = io::stdout();
+
             if let Err(error) = enter_terminal(&mut stdout) {
                 // Enter can fail after partial mode writes, so restore before returning without a guard.
                 drop(restore_terminal(&mut stdout));
+
                 if raw_mode == TerminalGuardMode::Enabled {
                     drop(terminal::disable_raw_mode());
                 }
+
                 return Err(error).context("failed to enter muxr client terminal screen")?;
             }
+
             TerminalGuardMode::Enabled
         } else {
             TerminalGuardMode::Disabled
@@ -106,6 +112,7 @@ impl Drop for TerminalGuard {
             let mut stdout = io::stdout();
             drop(restore_terminal(&mut stdout));
         }
+
         if self.raw_mode == TerminalGuardMode::Enabled {
             drop(terminal::disable_raw_mode());
         }
@@ -121,6 +128,7 @@ pub fn current_terminal_size() -> rootcause::Result<TerminalSize> {
             if let Some(size) = terminal_size_from_env()? {
                 return Ok(size);
             }
+
             Err(error).context("failed to read muxr terminal size")?
         }
     }
@@ -128,6 +136,7 @@ pub fn current_terminal_size() -> rootcause::Result<TerminalSize> {
 
 pub fn pane_size_for_terminal(tab_bar_width: u16, size: &TerminalSize) -> rootcause::Result<TerminalSize> {
     let cols = size.cols().saturating_sub(tab_bar_width).max(1);
+
     TerminalSize::new(cols, size.rows())
 }
 
@@ -135,6 +144,7 @@ pub fn queue_synchronized_update_start(stdout: &mut impl Write, mode: Synchroniz
     stdout
         .write_all(mode.start_sequence())
         .context("failed to write muxr synchronized render start")?;
+
     Ok(())
 }
 
@@ -142,6 +152,7 @@ pub fn queue_synchronized_update_end(stdout: &mut impl Write, mode: Synchronized
     stdout
         .write_all(mode.end_sequence())
         .context("failed to write muxr synchronized render end")?;
+
     Ok(())
 }
 
@@ -173,6 +184,7 @@ pub fn queue_mouse_any_motion_capture(
             queue_bytes(stdout, MOUSE_SGR_ENABLE)?;
         }
     }
+
     Ok(())
 }
 
@@ -186,6 +198,7 @@ fn terminal_size_from_env() -> rootcause::Result<Option<TerminalSize>> {
     let (Some(cols), Some(rows)) = (env::var("COLUMNS").ok(), env::var("LINES").ok()) else {
         return Ok(None);
     };
+
     TerminalSize::new(
         cols.parse::<u16>()
             .context("failed to parse COLUMNS terminal size fallback")?,
@@ -206,6 +219,7 @@ fn enter_terminal(stdout: &mut impl Write) -> rootcause::Result<()> {
     queue_cmd(stdout, Clear(ClearType::All))?;
     queue_cmd(stdout, Hide)?;
     stdout.flush().context("failed to flush muxr terminal enter")?;
+
     Ok(())
 }
 
@@ -222,11 +236,13 @@ fn restore_terminal(stdout: &mut impl Write) -> rootcause::Result<()> {
     queue_bytes(stdout, CURSOR_SHAPE_DEFAULT)?;
     queue_cmd(stdout, Show)?;
     stdout.flush().context("failed to flush muxr terminal restore")?;
+
     Ok(())
 }
 
 fn reset_style(stdout: &mut impl Write) -> rootcause::Result<()> {
     queue_cmd(stdout, ResetColor)?;
+
     queue_cmd(stdout, SetAttribute(Attribute::Reset))
 }
 
@@ -245,6 +261,7 @@ fn queue_bytes(stdout: &mut impl Write, bytes: &[u8]) -> rootcause::Result<()> {
     stdout
         .write_all(bytes)
         .context("failed to write muxr terminal mode sequence")?;
+
     Ok(())
 }
 
@@ -268,6 +285,7 @@ mod tests {
             pane_size_for_terminal(tab_bar_width, &TerminalSize::new(80, 1)?)?,
             eq(TerminalSize::new(80_u16.saturating_sub(tab_bar_width), 1)?)
         );
+
         Ok(())
     }
 
@@ -288,6 +306,7 @@ mod tests {
         assert_that!(rendered, contains_substring("\x1b[?1006h"));
         assert_that!(rendered, contains_substring("\x1b[2J"));
         assert_that!(rendered, contains_substring("\x1b[?25l"));
+
         Ok(())
     }
 
@@ -298,6 +317,7 @@ mod tests {
         queue_mouse_any_motion_capture(&mut output, MouseAnyMotionCapture::Enabled)?;
 
         assert_that!(String::from_utf8(output)?, eq("\x1b[?1003h"));
+
         Ok(())
     }
 
@@ -311,6 +331,7 @@ mod tests {
             String::from_utf8(output)?,
             eq("\x1b[?1003l\x1b[?1000h\x1b[?1002h\x1b[?1006h")
         );
+
         Ok(())
     }
 
@@ -340,6 +361,7 @@ mod tests {
 
         let rendered = String::from_utf8(output).context("muxr terminal test output was not utf8")?;
         assert_that!(rendered, eq(format!("{start}{end}")));
+
         Ok(())
     }
 
@@ -361,6 +383,7 @@ mod tests {
         assert_that!(rendered, contains_substring("\x1b[?25h"));
         assert_that!(rendered, contains_substring("\x1b[0m"));
         assert_that!(rendered, starts_with("\x1b]8;;\x1b\\"));
+
         Ok(())
     }
 }

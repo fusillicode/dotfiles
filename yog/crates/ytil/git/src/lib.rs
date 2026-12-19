@@ -28,6 +28,7 @@ pub fn get_status() -> rootcause::Result<Vec<GitStatusEntry>> {
     let repo = crate::repo::discover(Path::new("."))
         .context("error getting repo")
         .attach("operation=status")?;
+
     let repo_root = Arc::new(crate::repo::get_root(&repo));
 
     let mut opts = StatusOptions::default();
@@ -35,6 +36,7 @@ pub fn get_status() -> rootcause::Result<Vec<GitStatusEntry>> {
     opts.include_ignored(false);
 
     let mut out = vec![];
+
     for status_entry in &repo
         .statuses(Some(&mut opts))
         .context("error getting statuses")
@@ -46,6 +48,7 @@ pub fn get_status() -> rootcause::Result<Vec<GitStatusEntry>> {
                 .attach_with(|| format!("repo_root={}", repo_root.display()))?,
         );
     }
+
     Ok(out)
 }
 
@@ -60,13 +63,17 @@ where
 {
     let mut cmd = Command::new("git");
     cmd.arg("restore");
+
     if let Some(branch) = branch {
         cmd.arg(format!("--source={branch}"));
     }
+
     for p in paths {
         cmd.arg(p.as_ref());
     }
+
     cmd.exec()?;
+
     Ok(())
 }
 
@@ -84,14 +91,18 @@ where
     let mut cmd = Command::new("git");
     cmd.args(["restore", "--staged"]);
     let mut has_paths = false;
+
     for p in paths {
         cmd.arg(p.as_ref());
         has_paths = true;
     }
+
     if !has_paths {
         return Ok(());
     }
+
     cmd.exec().context("error restoring staged Git entries")?;
+
     Ok(())
 }
 
@@ -105,10 +116,13 @@ where
     I: IntoIterator<Item = T>,
 {
     let mut index = repo.index().context("error loading index")?;
+
     index
         .add_all(paths, git2::IndexAddOption::DEFAULT, None)
         .context("error adding paths to index")?;
+
     index.write().context("error writing index")?;
+
     Ok(())
 }
 
@@ -119,6 +133,7 @@ where
 pub fn get_current_commit_hash(repo: &Repository) -> rootcause::Result<String> {
     let head = repo.head().context("error getting repo head")?;
     let commit = head.peel_to_commit().context("error peeling head to commit")?;
+
     Ok(commit.id().to_string())
 }
 
@@ -161,6 +176,7 @@ impl TryFrom<(Arc<PathBuf>, &StatusEntry<'_>)> for GitStatusEntry {
 
     fn try_from((repo_root, value): (Arc<PathBuf>, &StatusEntry<'_>)) -> Result<Self, Self::Error> {
         let status = value.status();
+
         let path = value
             .path()
             .context("error reading status path")
@@ -333,10 +349,12 @@ mod tests {
         let mut index = repo.index().unwrap();
         let oid = index.write_tree().unwrap();
         let tree = repo.find_tree(oid).unwrap();
+
         let sig = time.map_or_else(
             || Signature::now("test", "test@example.com").unwrap(),
             |time| Signature::new("test", "test@example.com", &time).unwrap(),
         );
+
         repo.commit(Some("HEAD"), &sig, &sig, "initial", &tree, &[]).unwrap();
 
         drop(tree);

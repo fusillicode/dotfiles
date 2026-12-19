@@ -111,14 +111,6 @@ impl RuleChange for Change {
     }
 }
 
-enum BlockReason {
-    ExportedAlias,
-    AttributedImport,
-    CrossModuleReferences,
-    UnresolvedReferences,
-    ExternalModules,
-}
-
 impl From<BlockReason> for FixBlockReason {
     fn from(reason: BlockReason) -> Self {
         match reason {
@@ -264,6 +256,14 @@ pub(super) fn proposals(
     }
 
     changes
+}
+
+enum BlockReason {
+    ExportedAlias,
+    AttributedImport,
+    CrossModuleReferences,
+    UnresolvedReferences,
+    ExternalModules,
 }
 
 fn imports_scope_through_globs(idx: &ModuleIdx<'_>, importer: &ModuleScope<'_>, source: &[String]) -> bool {

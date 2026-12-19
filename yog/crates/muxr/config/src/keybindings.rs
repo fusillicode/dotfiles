@@ -400,12 +400,14 @@ impl KeybindingsConfig {
     /// Resolve a normalized client key in the client-local keymap.
     pub fn resolve_local(&self, key: &ClientKey) -> Option<LocalKeybindingAction> {
         let chord = KeyChord::from_client_key(key)?;
+
         self.local.resolve(chord).map(LocalKeybindingAction::from)
     }
 
     /// Resolve a normalized client key in one compiled server keymap.
     pub fn resolve(&self, mode: KeybindingMode, key: &ClientKey) -> Option<KeybindingAction> {
         let chord = KeyChord::from_client_key(key)?;
+
         match mode {
             KeybindingMode::Normal => self.normal.resolve(chord).map(KeybindingAction::from),
             KeybindingMode::Resize => self.resize.resolve(chord).map(KeybindingAction::from),
@@ -425,6 +427,7 @@ impl AsciiChar {
         if !character.is_ascii() {
             return None;
         }
+
         Self::try_new(character as u8).ok()
     }
 
@@ -535,6 +538,7 @@ enum KeyCodeSpec {
 impl KeyCodeSpec {
     const fn from_character(character: char) -> Self {
         assert!(character.is_ascii() && !character.is_ascii_control());
+
         Self::Char(character as u8)
     }
 
@@ -577,6 +581,7 @@ impl KeyChord {
         let code = match key.code {
             ClientKeyCode::Char(character) => {
                 let character = AsciiChar::from_client_character(character)?;
+
                 SupportedKeyCode::Char(character)
             }
             ClientKeyCode::Down => SupportedKeyCode::Down,
@@ -588,7 +593,9 @@ impl KeyChord {
                 return None;
             }
         };
+
         let modifiers = KeyModifiers::from_client_modifiers(key.modifiers);
+
         Some(Self {
             code: code.canonical(modifiers)?,
             modifiers,
@@ -627,6 +634,7 @@ impl KeyChordSpec {
             | (KeyCodeSpec::Up, KeyCodeSpec::Up) => true,
             _ => false,
         };
+
         let same_modifiers = matches!(
             (self.modifiers, other.modifiers),
             (KeyModifiers::None, KeyModifiers::None)
@@ -638,6 +646,7 @@ impl KeyChordSpec {
                 | (KeyModifiers::CtrlShift, KeyModifiers::CtrlShift)
                 | (KeyModifiers::CtrlAltShift, KeyModifiers::CtrlAltShift)
         );
+
         match (same_code, same_modifiers) {
             (true, true) => KeyChordComparison::Same,
             _ => KeyChordComparison::Different,
@@ -710,8 +719,10 @@ enum KeyChordValidation {
 
 const fn assert_unique_keybindings<Action>(bindings: &[(KeyChordSpec, Action)]) {
     let mut remaining = bindings;
+
     while let Some((first, rest)) = remaining.split_first() {
         let validation = first.0.validation();
+
         assert!(
             !matches!(validation, KeyChordValidation::NonCanonical),
             "non-canonical muxr keybinding"
@@ -720,14 +731,18 @@ const fn assert_unique_keybindings<Action>(bindings: &[(KeyChordSpec, Action)]) 
             matches!(validation, KeyChordValidation::Supported),
             "unsupported muxr keybinding"
         );
+
         let mut comparison = rest;
+
         while let Some((next, rest)) = comparison.split_first() {
             assert!(
                 matches!(first.0.canonical_comparison(next.0), KeyChordComparison::Different),
                 "duplicate muxr keybinding"
             );
+
             comparison = rest;
         }
+
         remaining = rest;
     }
 }
@@ -737,15 +752,19 @@ const fn assert_disjoint_keybindings<LeftAction, RightAction>(
     right: &[(KeyChordSpec, RightAction)],
 ) {
     let mut left = left;
+
     while let Some((first, rest)) = left.split_first() {
         let mut right = right;
+
         while let Some((other, rest)) = right.split_first() {
             assert!(
                 matches!(first.0.canonical_comparison(other.0), KeyChordComparison::Different),
                 "cross-namespace muxr keybinding collision"
             );
+
             right = rest;
         }
+
         left = rest;
     }
 }
@@ -804,6 +823,7 @@ impl<Action> Keymap<Action> {
             .into_iter()
             .map(|(chord, action)| Ok((chord.compile()?, action)))
             .collect::<rootcause::Result<BBTreeMap<_, _>>>()?;
+
         Ok(Self { bindings })
     }
 }
@@ -862,6 +882,7 @@ mod tests {
         #[case] action: LocalKeybindingAction,
     ) {
         let keybindings = KeybindingsConfig::new().unwrap();
+
         let key = ClientKey {
             code,
             modifiers,
@@ -897,6 +918,7 @@ mod tests {
         #[case] action: KeybindingAction,
     ) {
         let keybindings = KeybindingsConfig::new().unwrap();
+
         let key = ClientKey {
             code,
             modifiers,
@@ -909,6 +931,7 @@ mod tests {
     #[test]
     fn test_keybindings_resolve_when_unsupported_code_arrives_returns_none() {
         let keybindings = KeybindingsConfig::new().unwrap();
+
         let key = ClientKey {
             code: ClientKeyCode::Enter,
             modifiers: ClientKeyModifiers::NONE,
@@ -921,6 +944,7 @@ mod tests {
     #[test]
     fn test_keybindings_resolve_when_shifted_punctuation_arrives_returns_tab_action() {
         let keybindings = KeybindingsConfig::new().unwrap();
+
         let key = ClientKey {
             code: ClientKeyCode::Char('!'),
             modifiers: ClientKeyModifiers::SHIFT_ALT,
@@ -939,6 +963,7 @@ mod tests {
             code: KeyCodeSpec::from_character('c'),
             modifiers: KeyModifiers::SHIFT_ALT,
         };
+
         let upper = KeyChordSpec {
             code: KeyCodeSpec::from_character('C'),
             modifiers: KeyModifiers::SHIFT_ALT,

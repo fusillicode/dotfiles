@@ -46,6 +46,7 @@ ytil_noxi::impl_nvim_deserializable!(SplitKind);
 
 pub fn compute_width(perc: i32) -> Option<i32> {
     let total_width: i32 = crate::vim_opts::get("columns", &crate::vim_opts::global_scope())?;
+
     Some((total_width.saturating_mul(perc)) / 100)
 }
 
@@ -61,12 +62,14 @@ fn focus_vsplit((split_kind, width_perc): (SplitKind, i32)) -> Option<()> {
     // If current buffer IS terminal OR file buffer (based on the supplied `term` value).
     if (is_term && term_bufs.contains(&current_buf)) || (!is_term && !term_bufs.contains(&current_buf)) {
         common::exec_vim_script("only", None)?;
+
         return Some(());
     }
 
     // Prioritize fzf-lua floating windows over underlying splits.
     if !is_term && let Some(float_win) = window::find_focusable_float(&["fzf"]) {
         window::set_current(&float_win)?;
+
         return Some(());
     }
 
@@ -78,6 +81,7 @@ fn focus_vsplit((split_kind, width_perc): (SplitKind, i32)) -> Option<()> {
                 .is_some_and(|buf| (is_term && term_bufs.contains(&buf)) || (!is_term && !term_bufs.contains(&buf)))
     }) {
         window::set_current(&win)?;
+
         return Some(());
     }
 
@@ -93,6 +97,7 @@ fn focus_vsplit((split_kind, width_perc): (SplitKind, i32)) -> Option<()> {
             &format!("{leftabove}vsplit | vertical resize {width} | buffer {}", mru_buf.id),
             None,
         );
+
         return Some(());
     }
 

@@ -24,6 +24,7 @@ pub fn run(args: &[OsString], output: &mut impl Write, diagnostics: &mut impl Wr
         Ok(batch) => batch,
         Err(error) => {
             writeln!(diagnostics, "{error:?}")?;
+
             // Match argparse's exit status for invalid arguments and log setup errors.
             return Ok(2);
         }
@@ -39,6 +40,7 @@ pub fn run(args: &[OsString], output: &mut impl Write, diagnostics: &mut impl Wr
         let path = batch.log_dir.join(format!("{number}.log"));
         let log = File::create(&path).context("cannot create check log")?;
         let outcome = check.run(&log)?;
+
         if batch_exit_code == 0 {
             batch_exit_code = outcome.batch_exit_code();
         }
@@ -48,6 +50,7 @@ pub fn run(args: &[OsString], output: &mut impl Write, diagnostics: &mut impl Wr
             log: &path,
             outcome,
         };
+
         serde_json::to_writer(&mut *output, &receipt).context("cannot write check receipt")?;
         writeln!(output)?;
         output.flush()?;
@@ -66,9 +69,11 @@ impl Batch {
         let [directory, json] = raw else {
             return Err(report!("agg checku requires a log directory and a JSON argument"));
         };
+
         let json = json.to_str().ok_or_else(|| report!("check arguments must be UTF-8"))?;
         // The plan is Unicode-only. Python also accepted surrogate-escaped Unix bytes.
         let commands = serde_json::from_str::<Vec<Vec<String>>>(json).context("invalid check arguments")?;
+
         if commands.is_empty() {
             return Err(report!("agg checku requires at least one command"));
         }
@@ -77,15 +82,18 @@ impl Batch {
             .into_iter()
             .map(Check::try_from)
             .collect::<Result<Vec<_>, _>>()?;
+
         let parent = Path::new(directory)
             .canonicalize()
             .context("cannot resolve check log directory")?;
+
         if parent.to_str().is_none() {
             return Err(report!("check log directory must be UTF-8"));
         }
 
         let mut builder = tempfile::Builder::new();
         builder.prefix("checks-");
+
         // Match mkdtemp's owner-only mode at creation.
         #[cfg(unix)]
         builder.permissions(std::fs::Permissions::from_mode(0o700));
@@ -94,6 +102,7 @@ impl Batch {
             .tempdir_in(parent)
             .context("cannot create check log directory")?
             .keep();
+
         Ok(Self { log_dir, checks })
     }
 }
@@ -109,12 +118,15 @@ impl Check {
             Ok(job) => job,
             Err(error) => return Ok(Outcome::launch_failure(&error, log)?),
         };
+
         let status = job.join().context("cannot wait for check")?;
+
         let exit_code = status
             .code()
             .map(u32::cast_signed)
             .or_else(|| status.signal().map(i32::saturating_neg))
             .ok_or_else(|| report!("check exit code unavailable").attach(format!("{status:?}")))?;
+
         Ok(Outcome::Exited { exit_code })
     }
 
@@ -153,11 +165,14 @@ impl Check {
             } else {
                 directory.as_path()
             };
+
             let candidate = directory.join(&self.program);
+
             let error = match self.start_at(&candidate, log) {
                 Ok(job) => return Ok(job),
                 Err(error) => error,
             };
+
             if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) {
                 lookup_error = error;
             } else if launch_error.is_none() {
@@ -174,11 +189,14 @@ impl TryFrom<Vec<String>> for Check {
 
     fn try_from(argv: Vec<String>) -> Result<Self, Self::Error> {
         let mut argv = argv.into_iter();
+
         let program = argv
             .next()
             .filter(|program| !program.is_empty())
             .ok_or_else(|| report!("each check requires a nonempty executable"))?;
+
         let argv = argv.collect::<Vec<_>>();
+
         if program.contains('\0') || argv.iter().any(|arg| arg.contains('\0')) {
             return Err(report!("check arguments cannot contain NUL bytes"));
         }
@@ -205,6 +223,7 @@ enum Outcome {
 impl Outcome {
     fn launch_failure(error: &io::Error, mut log: &File) -> io::Result<Self> {
         writeln!(log, "{error}")?;
+
         Ok(Self::FailedToStart {
             exit_code: (),
             start_error: error.to_string(),

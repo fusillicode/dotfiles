@@ -21,11 +21,13 @@ fn main() -> rootcause::Result<()> {
 
     if args.has_help() {
         writeln!(io::stdout(), "{}", include_str!("../help.txt"))?;
+
         return Ok(());
     }
 
     let Some(path) = args.first() else {
         writeln!(io::stderr(), "{}", include_str!("../help.txt"))?;
+
         return Err(report!("missing path arg")).attach_with(|| format!("args={args:#?}"));
     };
 

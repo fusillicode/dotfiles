@@ -132,26 +132,32 @@ impl<'a> Cargo<'a> {
 
     pub fn with_toolchain(mut self, toolchain: RequestedRustToolchain) -> Self {
         self.requested_toolchain = Some(toolchain);
+
         self
     }
 
     pub const fn with_cargo_subcommand(mut self, subcommand: &'static str) -> Self {
         self.health_check = HealthCheck::CargoSubcommand(subcommand);
+
         self
     }
 
     pub const fn with_health_check_args(mut self, args: &'static [&'static str]) -> Self {
         self.health_check = HealthCheck::Binary(args);
+
         self
     }
 
     fn install_command(&self) -> rootcause::Result<Command> {
         let mut command = ytil_cmd::silent_cmd("cargo");
+
         if let Some(requested_toolchain) = &self.requested_toolchain {
             let toolchain = rustup::find_latest_installed_rust_toolchain(requested_toolchain)?;
             command.arg(format!("+{toolchain}"));
         }
+
         command.args(["install", "--force"]).args(self.install_args);
+
         Ok(command)
     }
 
@@ -160,11 +166,13 @@ impl<'a> Cargo<'a> {
             HealthCheck::Binary(args) => {
                 let mut command = Command::new(self.bin_dir.join(self.bin_name()));
                 command.args(args);
+
                 command
             }
             HealthCheck::CargoSubcommand(subcommand) => {
                 let mut command = Command::new("cargo");
                 command.args([subcommand, "--version"]);
+
                 command
             }
         }
@@ -192,6 +200,7 @@ impl Installer for Cargo<'_> {
             .join(self.bin_name())
             .canonicalize()
             .context("could not resolve Cargo-installed binary")?;
+
         file::ln_sf(&cargo_binary, &self.bin_dir.join(self.bin_name()))?;
         file::chmod_x(cargo_binary)?;
 
@@ -200,6 +209,7 @@ impl Installer for Cargo<'_> {
 
     fn health_check(&self) -> Option<rootcause::Result<String>> {
         let command = self.health_check_command();
+
         Some(health_check::run_cmd(command))
     }
 }
@@ -224,6 +234,7 @@ fn cargo_install_root() -> rootcause::Result<PathBuf> {
     }
 
     let cargo_home = cargo_home()?;
+
     if let Some(install_root) = cargo_config_install_root(&cargo_home)? {
         return Ok(install_root);
     }
@@ -242,15 +253,19 @@ fn cargo_home() -> rootcause::Result<PathBuf> {
 /// Read `[install].root` from Cargo's standard home configuration file.
 fn cargo_config_install_root(cargo_home: &Path) -> rootcause::Result<Option<PathBuf>> {
     let config_path = cargo_home.join("config.toml");
+
     if !config_path.is_file() {
         return Ok(None);
     }
+
     let config = fs::read_to_string(&config_path)
         .context("could not read Cargo configuration")
         .attach_with(|| format!("config={}", config_path.display()))?;
+
     let config: Value = toml::from_str(&config)
         .context("could not parse Cargo configuration")
         .attach_with(|| format!("config={}", config_path.display()))?;
+
     let Some(install_root) = config
         .get("install")
         .and_then(Value::as_table)
@@ -258,6 +273,7 @@ fn cargo_config_install_root(cargo_home: &Path) -> rootcause::Result<Option<Path
     else {
         return Ok(None);
     };
+
     let Some(install_root) = install_root.as_str() else {
         bail!("install.root in {} must be a path string", config_path.display());
     };
@@ -267,6 +283,7 @@ fn cargo_config_install_root(cargo_home: &Path) -> rootcause::Result<Option<Path
 
 fn resolve_config_path(config_path: &Path, install_root: &str) -> rootcause::Result<PathBuf> {
     let install_root = PathBuf::from(install_root);
+
     if install_root.is_absolute() {
         return Ok(install_root);
     }
@@ -274,6 +291,7 @@ fn resolve_config_path(config_path: &Path, install_root: &str) -> rootcause::Res
     let Some(config_dir) = config_path.parent() else {
         bail!("Cargo configuration path has no parent: {}", config_path.display());
     };
+
     Ok(config_dir.join(install_root))
 }
 
@@ -326,6 +344,7 @@ mod tests {
     fn test_cargo_health_check_command_when_cargo_subcommand_is_selected_uses_cargo_dispatch() {
         let source_bin_dir = Path::new("/source/bin");
         let bin_dir = Path::new("/target/bin");
+
         let installer = Cargo::new(source_bin_dir, bin_dir, "cargo-llvm-cov", &["cargo-llvm-cov"])
             .with_cargo_subcommand("llvm-cov");
 

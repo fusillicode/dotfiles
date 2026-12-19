@@ -53,18 +53,22 @@ pub trait BufferExt: Debug {
         let last_line_idx = lines.len().saturating_sub(1);
 
         let mut out = String::new();
+
         for (line_idx, line) in lines.enumerate() {
             // Use to_string_lossy() which returns Cow<str> - borrows if valid UTF-8, allocates only if invalid
             let line = line.to_string_lossy();
             let line_start_idx = boundary.get_line_start_idx(line_idx, start_col);
             let line_end_idx = boundary.get_line_end_idx(&line, line_idx, last_line_idx, end_col);
+
             let sub_line = line
                 .get(line_start_idx..line_end_idx)
                 .ok_or_else(|| report!("cannot extract substring from line"))
                 .attach_with(|| {
                     format!("line={line:?} idx={line_idx} start_idx={line_start_idx} end_idx={line_end_idx}")
                 })?;
+
             out.push_str(sub_line);
+
             if line_idx != last_line_idx {
                 out.push('\n');
             }
@@ -120,6 +124,7 @@ impl TextBoundary {
         if line_idx != 0 {
             return 0;
         }
+
         match self {
             Self::FromLineStart | Self::FromLineStartToEnd => 0,
             Self::Exact | Self::ToLineEnd => start_col,
@@ -129,9 +134,11 @@ impl TextBoundary {
     /// Computes the ending column index for text selection.
     pub fn get_line_end_idx(&self, line: &str, line_idx: usize, last_line_idx: usize, end_col: usize) -> usize {
         let line_len = line.len();
+
         if line_idx != last_line_idx {
             return line_len;
         }
+
         match self {
             Self::ToLineEnd | Self::FromLineStartToEnd => line_len,
             Self::Exact | Self::FromLineStart => end_col.min(line_len),
@@ -178,6 +185,7 @@ impl BufferExt for Buffer {
     fn get_buf_type(&self) -> Option<String> {
         // Buffer clone is cheap (just an i32 handle copy)
         let opts = OptionOptsBuilder::default().buf(self.clone()).build();
+
         api::get_option_value::<String>("buftype", &opts)
             .inspect_err(|err| {
                 crate::notify::error(format!(
@@ -189,6 +197,7 @@ impl BufferExt for Buffer {
 
     fn get_channel(&self) -> Option<u32> {
         let opts = OptionOptsBuilder::default().buf(self.clone()).build();
+
         api::get_option_value::<u32>("channel", &opts)
             .inspect_err(|err| {
                 crate::notify::error(format!(
@@ -210,10 +219,12 @@ impl BufferExt for Buffer {
                 .rsplit_once("//")
                 .ok_or_else(|| report!("error getting pid and cmd from buffer name"))
                 .attach_with(|| format!("buffer={self:?} buffer_name={buf_name:?}"))?;
+
             let (pid, _) = pid_cmd
                 .rsplit_once(':')
                 .ok_or_else(|| report!("error getting pid from buffer name"))
                 .attach_with(|| format!("buffer={self:?} buffer_name={buf_name:?}"))?;
+
             return Ok(pid.to_owned());
         }
 
@@ -238,6 +249,7 @@ impl CursorPosition {
     /// Obtains the current cursor position from the active [`Window`].
     pub fn get_current() -> Option<Self> {
         let cur_win = Window::current();
+
         cur_win
             .get_cursor()
             .map(|(row, col)| Self { row, col })
@@ -273,6 +285,7 @@ pub fn get_alternate_or_new() -> Option<Buffer> {
     if alt_buf_id < 0 {
         return create();
     }
+
     Some(Buffer::from(alt_buf_id))
 }
 
@@ -283,6 +296,7 @@ pub fn set_current(buf: &Buffer) -> Option<()> {
             crate::notify::error(format!("error setting current buffer | buffer={buf:?} error={err:?}"));
         })
         .ok()?;
+
     Some(())
 }
 
@@ -293,6 +307,7 @@ pub fn set_current(buf: &Buffer) -> Option<()> {
 pub fn open<T: AsRef<Path>>(path: T, line: Option<usize>, col: Option<usize>) -> rootcause::Result<()> {
     crate::common::exec_vim_cmd("edit", Some(&[path.as_ref().display().to_string()]))?;
     Window::current().set_cursor(line.unwrap_or_default(), col.unwrap_or_default())?;
+
     Ok(())
 }
 
@@ -402,6 +417,7 @@ pub mod mock {
         ) -> Result<Box<dyn SuperIterator<nvim_oxi::String>>, nvim_oxi::api::Error> {
             let start = *line_range.start();
             let end = line_range.end().saturating_add(1);
+
             let lines: Vec<nvim_oxi::String> = self
                 .lines
                 .get(start..end.min(self.lines.len()))
@@ -409,6 +425,7 @@ pub mod mock {
                 .iter()
                 .map(|s| nvim_oxi::String::from(s.as_str()))
                 .collect();
+
             Ok(Box::new(lines.into_iter()) as Box<dyn SuperIterator<nvim_oxi::String>>)
         }
 
@@ -503,6 +520,7 @@ mod tests {
             0,
             2,
         );
+
         let buffer = TestBuffer { mock };
 
         let result = buffer.get_text_between((0, 1), (2, 3), TextBoundary::Exact);
@@ -517,6 +535,7 @@ mod tests {
             0,
             2,
         );
+
         let buffer = TestBuffer { mock };
 
         let result = buffer.get_text_between((0, 1), (2, 3), TextBoundary::FromLineStartToEnd);
@@ -531,6 +550,7 @@ mod tests {
             0,
             2,
         );
+
         let buffer = TestBuffer { mock };
 
         let result = buffer.get_text_between((0, 1), (2, 3), TextBoundary::ToLineEnd);
@@ -636,12 +656,15 @@ mod tests {
     )]
     fn mock_buffer(lines: Vec<String>, start_line: usize, end_line: usize) -> MockBufferExt {
         let mut mock = MockBufferExt::new();
+
         mock.expect_get_lines()
             .with(eq(start_line..=end_line), eq(true))
             .returning(move |_, _| {
                 let lines: Vec<nvim_oxi::String> = lines.iter().map(|s| nvim_oxi::String::from(s.as_str())).collect();
+
                 Ok(Box::new(lines.into_iter()) as Box<dyn SuperIterator<nvim_oxi::String>>)
             });
+
         mock
     }
 }

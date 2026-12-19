@@ -40,6 +40,7 @@ pub trait CmdExt {
 /// - UTF-8 conversion fails.
 pub fn extract_success_output(output: &Output) -> rootcause::Result<String> {
     output.status.exit_ok().context("command exited with non-zero status")?;
+
     Ok(std::str::from_utf8(&output.stdout)
         .context("error decoding command stdout")?
         .trim()
@@ -147,9 +148,11 @@ impl From<&mut Command> for Cmd {
 /// In release, both streams are redirected to [`Stdio::null()`] to keep logs quiet.
 pub fn silent_cmd(program: &str) -> Command {
     let mut cmd = Command::new(program);
+
     if !cfg!(debug_assertions) {
         cmd.stdout(Stdio::null()).stderr(Stdio::null());
     }
+
     cmd
 }
 
@@ -159,6 +162,7 @@ impl CmdExt for Command {
             cmd: Cmd::from(&*self),
             source,
         })?;
+
         if !output.status.success() {
             return Err(CmdError::CmdFailure {
                 cmd: Cmd::from(&*self),
@@ -167,6 +171,7 @@ impl CmdExt for Command {
                 status: output.status,
             });
         }
+
         Ok(output)
     }
 }

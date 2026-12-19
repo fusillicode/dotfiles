@@ -47,6 +47,7 @@ pub fn is_active() -> bool {
 pub fn list_sessions() -> rootcause::Result<Vec<Session>> {
     let mut cmd = Command::new(BIN);
     cmd.args(["list-sessions"]);
+
     let output = cmd
         .output()
         .map_err(|source| CmdError::Io {
@@ -54,6 +55,7 @@ pub fn list_sessions() -> rootcause::Result<Vec<Session>> {
             source,
         })
         .attach("operation=list-sessions")?;
+
     let stdout = String::from_utf8_lossy(&output.stdout);
 
     Ok(stdout.lines().filter(|l| !l.is_empty()).map(Session::new).collect())
@@ -76,6 +78,7 @@ impl Session {
     fn new(line: &str) -> Self {
         let mut plain = String::with_capacity(line.len());
         let mut in_escape = false;
+
         for c in line.chars() {
             match (in_escape, c) {
                 (true, c) if c.is_ascii_alphabetic() => in_escape = false,
@@ -99,6 +102,7 @@ impl Session {
 pub fn forward(args: &[String]) -> rootcause::Result<()> {
     let mut cmd = Command::new(BIN);
     cmd.args(args);
+
     Ok(run_interactive(&mut cmd)?)
 }
 
@@ -109,6 +113,7 @@ pub fn forward(args: &[String]) -> rootcause::Result<()> {
 pub fn help() -> rootcause::Result<()> {
     let mut cmd = Command::new(BIN);
     cmd.arg("--help");
+
     Ok(run_interactive(&mut cmd)?)
 }
 
@@ -121,6 +126,7 @@ pub fn kill_session(name: &str) -> rootcause::Result<()> {
         .args(["kill-session", name])
         .exec()
         .attach(format!("session={name}"))?;
+
     Ok(())
 }
 
@@ -141,6 +147,7 @@ pub fn attach_session(name: &str) -> rootcause::Result<()> {
         cmd.args(["attach", name]);
         run_interactive(&mut cmd).attach(format!("session={name}"))?;
     }
+
     Ok(())
 }
 
@@ -154,9 +161,11 @@ pub fn attach_session(name: &str) -> rootcause::Result<()> {
 pub fn new_session_with_layout(session: &str, layout: &str) -> rootcause::Result<()> {
     let mut cmd = Command::new(BIN);
     cmd.args(["--new-session-with-layout", layout, "--session", session]);
+
     run_interactive(&mut cmd)
         .attach(format!("session={session}"))
         .attach(format!("layout={layout}"))?;
+
     Ok(())
 }
 
@@ -171,6 +180,7 @@ pub fn delete_session(name: &str) -> rootcause::Result<()> {
         .args(["delete-session", "--force", name])
         .exec()
         .attach(format!("session={name}"))?;
+
     Ok(())
 }
 
@@ -180,6 +190,7 @@ pub fn delete_session(name: &str) -> rootcause::Result<()> {
 /// - Invoking `zellij action list-panes` fails.
 pub fn pane_count() -> rootcause::Result<usize> {
     let output = Command::new(BIN).args(["action", "list-panes"]).exec()?;
+
     Ok(output.stdout.split(|&b| b == b'\n').filter(|l| !l.is_empty()).count())
 }
 
@@ -191,6 +202,7 @@ pub fn action(session: Option<&str>, args: &[&str]) -> rootcause::Result<()> {
     ytil_cmd::silent_cmd(BIN)
         .args(zellij_action_args(session, args))
         .exec()?;
+
     Ok(())
 }
 
@@ -205,6 +217,7 @@ pub fn focus_tab_terminal_pane(session: Option<&str>, tab_id: usize, pane_id: u3
     let pane_result = action(session, &["focus-pane-id", &pane_id]);
     tab_result?;
     pane_result?;
+
     Ok(())
 }
 
@@ -217,11 +230,13 @@ pub fn focus_tab_terminal_pane(session: Option<&str>, tab_id: usize, pane_id: u3
 pub fn focused_pane_command() -> rootcause::Result<Option<String>> {
     let output = Command::new(BIN).args(["action", "list-clients"]).exec()?;
     let stdout = String::from_utf8_lossy(&output.stdout);
+
     let cmd = stdout
         .lines()
         .nth(1)
         .and_then(|line| line.split_whitespace().nth(2))
         .map(String::from);
+
     Ok(cmd)
 }
 
@@ -239,6 +254,7 @@ pub fn move_focus(direction: Direction) -> rootcause::Result<()> {
 /// - The underlying `zellij action` call fails.
 pub fn write_byte(byte: u8) -> rootcause::Result<()> {
     let s = byte.to_string();
+
     action(None, &["write", &s])
 }
 
@@ -258,10 +274,12 @@ pub fn edit(path: &str, direction: Direction, line_number: Option<i64>) -> rootc
     let lnum_str;
     let dir = direction.as_str();
     let mut args = vec!["edit", "--direction", dir, path];
+
     if let Some(n) = line_number {
         lnum_str = n.to_string();
         args.extend(["--line-number", &lnum_str]);
     }
+
     action(None, &args)
 }
 
@@ -272,6 +290,7 @@ pub fn edit(path: &str, direction: Direction, line_number: Option<i64>) -> rootc
 pub fn new_pane(direction: Direction, command: &[&str]) -> rootcause::Result<()> {
     let mut args = vec!["new-pane", "--direction", direction.as_str(), "--"];
     args.extend(command);
+
     action(None, &args)
 }
 
@@ -283,6 +302,7 @@ pub fn resize_increase(direction: Direction, times: u32) -> rootcause::Result<()
     for _ in 0..times {
         action(None, &["resize", "increase", direction.as_str()])?;
     }
+
     Ok(())
 }
 
@@ -299,6 +319,7 @@ fn run_interactive(cmd: &mut Command) -> Result<(), Box<CmdError>> {
             source,
         })
     })?;
+
     if !status.success() {
         return Err(Box::new(CmdError::CmdFailure {
             cmd: ytil_cmd::Cmd::from(&*cmd),
@@ -307,17 +328,21 @@ fn run_interactive(cmd: &mut Command) -> Result<(), Box<CmdError>> {
             status,
         }));
     }
+
     Ok(())
 }
 
 fn zellij_action_args(session: Option<&str>, action_args: &[&str]) -> Vec<String> {
     let mut args = Vec::new();
+
     if let Some(session) = session {
         args.push("--session".to_string());
         args.push(session.to_string());
     }
+
     args.push("action".to_string());
     args.extend(action_args.iter().map(|arg| (*arg).to_string()));
+
     args
 }
 

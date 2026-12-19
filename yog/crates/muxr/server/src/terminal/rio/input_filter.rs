@@ -31,15 +31,19 @@ pub(in crate::terminal) struct RioInputFilter {
 impl RioInputFilter {
     pub(in crate::terminal) fn process<'a>(&'a mut self, bytes: &'a [u8]) -> FilteredInput<'a> {
         let normalized = self.c1_normalizer.normalize(bytes);
+
         if normalized.is_none() && self.state == InputFilterState::Ground && !bytes.contains(&ESCAPE) {
             return FilteredInput::Original(bytes);
         }
+
         let bytes = normalized.as_deref().unwrap_or(bytes);
 
         self.output.clear();
+
         for byte in bytes {
             self.process_byte(*byte);
         }
+
         FilteredInput::Filtered(&self.output)
     }
 
@@ -112,24 +116,31 @@ impl RioInputFilter {
 
     fn process_csi(&mut self, byte: u8) {
         self.pending.push(byte);
+
         if byte == ESCAPE {
             let _escape = self.pending.pop();
             self.flush_pending();
             self.pending.push(ESCAPE);
             self.state = InputFilterState::Escape;
+
             return;
         }
+
         if is_string_cancel(byte) {
             self.flush_pending();
             self.state = InputFilterState::Ground;
+
             return;
         }
+
         if (0x40..=0x7e).contains(&byte) {
             if !self.strip_unsupported_private_modes() {
                 self.flush_pending();
             }
+
             self.pending.clear();
             self.state = InputFilterState::Ground;
+
             return;
         }
 
@@ -153,9 +164,11 @@ impl RioInputFilter {
         let Some(sequence) = self.pending.strip_prefix(b"\x1b[?") else {
             return false;
         };
+
         let Some((final_byte, parameters)) = sequence.split_last() else {
             return false;
         };
+
         if !matches!(*final_byte, b'h' | b'l')
             || !parameters
                 .iter()
@@ -165,6 +178,7 @@ impl RioInputFilter {
         }
 
         let parameters = parameters.split(|byte| *byte == b';').collect::<SmallVec<[&[u8]; 8]>>();
+
         if !parameters
             .iter()
             .any(|parameter| is_unsupported_private_mode_parameter(parameter))
@@ -176,17 +190,23 @@ impl RioInputFilter {
             .into_iter()
             .filter(|parameter| !is_unsupported_private_mode_parameter(parameter))
             .peekable();
+
         if kept.peek().is_none() {
             return true;
         }
+
         self.output.extend_from_slice(b"\x1b[?");
+
         for (index, parameter) in kept.enumerate() {
             if index > 0 {
                 self.output.push(b';');
             }
+
             self.output.extend_from_slice(parameter);
         }
+
         self.output.push(*final_byte);
+
         true
     }
 
@@ -195,27 +215,33 @@ impl RioInputFilter {
             self.pending.push(byte);
             self.flush_pending();
             self.state = InputFilterState::Ground;
+
             return;
         }
+
         if is_dcs_header_ignored(byte) {
             return;
         }
 
         self.pending.push(byte);
+
         if byte == ESCAPE {
             self.begin_passthrough(
                 byte,
                 StringTerminator::StringTerminator,
                 StringPassthroughLimit::Unlimited,
             );
+
             return;
         }
 
         if (0x40..=0x7e).contains(&byte) {
             if self.is_sync_update_dcs_header() {
                 self.state = InputFilterState::DcsSyncMarker;
+
                 return;
             }
+
             if self.is_sixel_header() {
                 self.pending.clear();
                 self.state = InputFilterState::DiscardString(StringTerminator::StringTerminator);
@@ -225,13 +251,16 @@ impl RioInputFilter {
                 } else {
                     StringPassthroughLimit::Unlimited
                 };
+
                 self.begin_passthrough(byte, StringTerminator::StringTerminator, limit);
             }
+
             return;
         }
 
         if self.pending.len() >= DCS_HEADER_LIMIT {
             self.flush_pending();
+
             self.state = InputFilterState::PassthroughString {
                 limit: StringPassthroughLimit::Unlimited,
                 terminator: StringTerminator::StringTerminator,
@@ -243,14 +272,17 @@ impl RioInputFilter {
         if byte == ESCAPE {
             self.pending.push(byte);
             self.state = InputFilterState::DcsSyncMarkerEscape;
+
             return;
         }
 
         self.flush_pending();
+
         self.state = InputFilterState::PassthroughString {
             limit: StringPassthroughLimit::Unlimited,
             terminator: StringTerminator::StringTerminator,
         };
+
         self.process_passthrough_string(
             byte,
             StringTerminator::StringTerminator,
@@ -262,11 +294,13 @@ impl RioInputFilter {
         if byte == b'\\' {
             self.pending.clear();
             self.state = InputFilterState::Ground;
+
             return;
         }
 
         let _escape = self.pending.pop();
         self.flush_pending();
+
         self.process_passthrough_string_escape(
             byte,
             StringTerminator::StringTerminator,
@@ -276,6 +310,7 @@ impl RioInputFilter {
 
     fn process_osc_prefix(&mut self, byte: u8) {
         self.pending.push(byte);
+
         if matches!(byte, b';' | ESCAPE)
             || is_string_cancel(byte)
             || is_bell_terminator(byte, StringTerminator::BellOrStringTerminator)
@@ -285,10 +320,12 @@ impl RioInputFilter {
             } else {
                 self.begin_discard(byte, StringTerminator::BellOrStringTerminator);
             }
+
             return;
         }
 
         let command_len = self.pending.len().saturating_sub(2);
+
         if byte.is_ascii_digit() && command_len <= OSC_COMMAND_LIMIT {
             return;
         }
@@ -300,9 +337,11 @@ impl RioInputFilter {
         let Some(command_end) = self.pending.len().checked_sub(1) else {
             return OscCommandHandling::Discard;
         };
+
         let Some(command) = self.pending.get(2..command_end) else {
             return OscCommandHandling::Discard;
         };
+
         match command {
             b"0" | b"2" | b"8" | b"50" => OscCommandHandling::Passthrough,
             _ => OscCommandHandling::Discard,
@@ -331,27 +370,35 @@ impl RioInputFilter {
         if is_string_cancel(byte) {
             self.pending.clear();
             self.state = InputFilterState::Ground;
+
             return;
         }
+
         if is_bell_terminator(byte, StringTerminator::BellOrStringTerminator) {
             self.pending.push(byte);
             self.flush_pending();
             self.state = InputFilterState::Ground;
+
             return;
         }
+
         if byte == ESCAPE {
             self.pending.push(byte);
             self.state = InputFilterState::BufferedOscEscape { remaining };
+
             return;
         }
+
         if remaining == 0 {
             self.pending.extend_from_slice(b"\x1b\\");
             self.flush_pending();
             self.state = InputFilterState::DiscardString(StringTerminator::BellOrStringTerminator);
+
             return;
         }
 
         self.pending.push(byte);
+
         self.state = InputFilterState::BufferedOsc {
             remaining: remaining.saturating_sub(1),
         };
@@ -362,6 +409,7 @@ impl RioInputFilter {
             self.pending.push(byte);
             self.flush_pending();
             self.state = InputFilterState::Ground;
+
             return;
         }
 
@@ -374,6 +422,7 @@ impl RioInputFilter {
 
     fn begin_discard(&mut self, last_byte: u8, terminator: StringTerminator) {
         self.pending.clear();
+
         if is_string_cancel(last_byte) || is_bell_terminator(last_byte, terminator) {
             self.state = InputFilterState::Ground;
         } else if last_byte == ESCAPE {
@@ -398,6 +447,7 @@ impl RioInputFilter {
         if byte == b'\\' {
             self.pending.clear();
             self.state = InputFilterState::Ground;
+
             return;
         }
 
@@ -410,12 +460,14 @@ impl RioInputFilter {
             self.pending.clear();
             self.pending.push(byte);
             self.state = InputFilterState::PassthroughStringEscape { limit, terminator };
+
             return;
         }
 
         if is_string_cancel(byte) || is_bell_terminator(byte, terminator) {
             self.output.push(byte);
             self.state = InputFilterState::Ground;
+
             return;
         }
 
@@ -426,6 +478,7 @@ impl RioInputFilter {
             }
             StringPassthroughLimit::Remaining(remaining) => {
                 self.output.push(byte);
+
                 self.state = InputFilterState::PassthroughString {
                     limit: StringPassthroughLimit::Remaining(remaining.saturating_sub(1)),
                     terminator,
@@ -448,6 +501,7 @@ impl RioInputFilter {
             self.pending.push(byte);
             self.flush_pending();
             self.state = InputFilterState::Ground;
+
             return;
         }
 
@@ -464,10 +518,12 @@ impl RioInputFilter {
             self.flush_pending();
             self.pending.push(ESCAPE);
             self.state = InputFilterState::PassthroughStringEscape { limit, terminator };
+
             return;
         }
 
         self.flush_pending();
+
         self.state = if is_string_cancel(last_byte) || is_bell_terminator(last_byte, terminator) {
             InputFilterState::Ground
         } else {
@@ -484,9 +540,11 @@ impl RioInputFilter {
         let Some(header) = self.pending.get(2..) else {
             return false;
         };
+
         let Some((final_byte, parameters)) = header.split_last() else {
             return false;
         };
+
         *final_byte == b'q' && parameters.iter().all(|byte| matches!(byte, 0x30..=0x3f))
     }
 
@@ -494,12 +552,15 @@ impl RioInputFilter {
         let Some(header) = self.pending.get(2..) else {
             return false;
         };
+
         let Some((final_byte, header)) = header.split_last() else {
             return false;
         };
+
         let Some((intermediate, parameters)) = header.split_last() else {
             return false;
         };
+
         *final_byte == b'q' && *intermediate == b'+' && parameters.iter().all(|byte| matches!(byte, 0x30..=0x3f))
     }
 
@@ -577,24 +638,30 @@ struct C1Normalizer {
 impl C1Normalizer {
     fn normalize(&mut self, bytes: &[u8]) -> Option<Vec<u8>> {
         let mut normalized: Option<Vec<u8>> = None;
+
         for (index, byte) in bytes.iter().enumerate() {
             let Some(mapped) = self.observe_byte(*byte) else {
                 if let Some(normalized) = normalized.as_mut() {
                     normalized.push(*byte);
                 }
+
                 continue;
             };
 
             let normalized = normalized.get_or_insert_with(|| {
                 let mut normalized = Vec::with_capacity(bytes.len().saturating_add(2));
+
                 if let Some(prefix) = bytes.get(..index) {
                     normalized.extend_from_slice(prefix);
                 }
+
                 normalized
             });
+
             normalized.push(ESCAPE);
             normalized.push(mapped);
         }
+
         normalized
     }
 
@@ -609,6 +676,7 @@ impl C1Normalizer {
                     } else {
                         Utf8State::Ground
                     };
+
                     return None;
                 }
                 Utf8State::FirstContinuation {
@@ -619,6 +687,7 @@ impl C1Normalizer {
                     self.utf8_state = Utf8State::Continuation {
                         remaining: remaining_after,
                     };
+
                     return None;
                 }
                 Utf8State::Continuation { .. } | Utf8State::FirstContinuation { .. } => {
@@ -659,6 +728,7 @@ impl C1Normalizer {
                         },
                         _ => Utf8State::Ground,
                     };
+
                     return (0x80..=0x9f).contains(&byte).then_some(byte.saturating_sub(0x40));
                 }
             }
@@ -682,9 +752,11 @@ fn is_unsupported_private_mode_parameter(parameter: &[u8]) -> bool {
     let Some(primary) = parameter.split(|byte| *byte == b':').next() else {
         return false;
     };
+
     if primary.is_empty() {
         return false;
     }
+
     let Some(mode) = primary.iter().try_fold(0_u16, |value, byte| {
         value.checked_mul(10)?.checked_add(u16::from(byte.saturating_sub(b'0')))
     }) else {

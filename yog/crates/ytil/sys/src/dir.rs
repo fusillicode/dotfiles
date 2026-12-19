@@ -12,6 +12,7 @@ use rootcause::prelude::ResultExt;
 #[cfg(not(target_arch = "wasm32"))]
 pub fn build_home_path<P: AsRef<Path>>(parts: &[P]) -> rootcause::Result<PathBuf> {
     let home_path = home::home_dir().context("missing home dir").attach("env=HOME")?;
+
     Ok(build_path(home_path, parts))
 }
 
@@ -20,6 +21,7 @@ pub fn build_path<P: AsRef<Path>>(mut root: PathBuf, parts: &[P]) -> PathBuf {
     for part in parts {
         root.push(part);
     }
+
     root
 }
 
@@ -31,6 +33,7 @@ pub fn build_path<P: AsRef<Path>>(mut root: PathBuf, parts: &[P]) -> PathBuf {
 /// - Directory traversal fails (unexpected layout).
 pub fn get_workspace_root() -> rootcause::Result<PathBuf> {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+
     Ok(manifest_dir
         .parent()
         .and_then(|p| p.parent())

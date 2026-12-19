@@ -52,6 +52,7 @@ pub fn get_line_stats(repo_root: &Path) -> rootcause::Result<Vec<FileDiffStats>>
     let repo = Repository::open(repo_root)
         .context("error opening repository")
         .attach_with(|| format!("repo_root={}", repo_root.display()))?;
+
     let head_tree = repo
         .head()
         .context("error reading repository HEAD")
@@ -59,12 +60,14 @@ pub fn get_line_stats(repo_root: &Path) -> rootcause::Result<Vec<FileDiffStats>>
         .peel_to_tree()
         .context("error reading repository HEAD tree")
         .attach_with(|| format!("repo_root={}", repo_root.display()))?;
+
     let diff = repo
         .diff_tree_to_workdir_with_index(Some(&head_tree), Some(&mut DiffOptions::new()))
         .context("error creating repository worktree diff")
         .attach_with(|| format!("repo_root={}", repo_root.display()))?;
 
     let mut out = Vec::with_capacity(diff.deltas().len());
+
     for (idx, delta) in diff.deltas().enumerate() {
         let Some(file_patch) = Patch::from_diff(&diff, idx)
             .context("error creating file diff patch")
@@ -77,6 +80,7 @@ pub fn get_line_stats(repo_root: &Path) -> rootcause::Result<Vec<FileDiffStats>>
         let Some(changed_path) = delta.new_file().path().or_else(|| delta.old_file().path()) else {
             continue;
         };
+
         let (_, added, removed) = file_patch
             .line_stats()
             .context("error reading file diff line statistics")
@@ -123,6 +127,7 @@ pub fn get_hunks(raw_diff_output: &str) -> rootcause::Result<Vec<(&str, usize)>>
             .attach_with(|| format!("path_idx={path_idx} path_line={path_line:?} raw_diff_line_idx={raw_diff_line_idx} raw_diff_line={raw_diff_line:?}"))?;
 
         let lnum_lines_start_idx = raw_diff_line_idx.saturating_add(1);
+
         let maybe_lnum_lines = lines
             .get(lnum_lines_start_idx..)
             .ok_or_else(|| report!("error extracting lnum_lines from raw_diff_output"))
@@ -134,6 +139,7 @@ pub fn get_hunks(raw_diff_output: &str) -> rootcause::Result<Vec<(&str, usize)>>
             if maybe_lnum_line.starts_with(PATH_LINE_PREFIX) {
                 break;
             }
+
             if !maybe_lnum_line.starts_with("@@ ") {
                 continue;
             }
@@ -165,6 +171,7 @@ fn extract_new_lnum_value(lnum_line: &str) -> rootcause::Result<usize> {
         .next()
         .and_then(|s| {
             let trimmed = s.trim_start_matches('+');
+
             if trimmed.is_empty() { None } else { Some(trimmed) }
         })
         .ok_or_else(|| report!("error malformed new_lnum in lnum_line"))
@@ -284,6 +291,7 @@ mod tests {
         let tree = repo.find_tree(tree_id).unwrap();
         let signature = git2::Signature::now("test", "test@example.com").unwrap();
         let parent = repo.head().unwrap().peel_to_commit().unwrap();
+
         repo.commit(Some("HEAD"), &signature, &signature, "add file", &tree, &[&parent])
             .unwrap();
     }

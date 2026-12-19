@@ -39,6 +39,7 @@ pub(super) fn resolve_roots(
     };
 
     let placement = ModulePlacement::CrateRoot;
+
     let roots = roots
         .iter()
         .filter_map(|path| path.parent().map(|parent| (path, parent)))
@@ -79,6 +80,7 @@ pub(super) struct ModuleDescription {
 impl ModuleDescription {
     fn inline(&self, placement: ModulePlacement) -> Self {
         let mut inline_modules = self.inline_modules.clone();
+
         if let ModulePlacement::Declared { name, .. } = &placement {
             inline_modules.push(name.clone());
         }
@@ -130,6 +132,7 @@ fn resolve_file(
         ParsedSource::File { path, file } => (path, file),
         ParsedSource::Invalid(path) => return Ok(ModuleResolution::UnresolvedFiles(vec![path.clone()])),
     };
+
     if ancestors.contains(path) {
         return Ok(ModuleResolution::UnresolvedFiles(ancestors.to_owned()));
     }
@@ -139,6 +142,7 @@ fn resolve_file(
         file: path.clone(),
         inline_modules: Vec::new(),
     };
+
     let ancestors: Vec<_> = ancestors.iter().cloned().chain(iter::once(path.clone())).collect();
     let children = resolve_declarations(&description, &file.items, directory, sources, &ancestors)?;
 
@@ -172,6 +176,7 @@ fn resolve_module(
     ancestors: &[PathBuf],
 ) -> io::Result<Vec<ModuleResolution>> {
     let attributes_supported = AttributePaths::collect(module).supported;
+
     let placement = ModulePlacement::Declared {
         name: module.ident.to_string(),
         addressable: parent.placement.is_addressable() && !local && attributes_supported,
@@ -226,6 +231,7 @@ fn resolve_candidates(
         .collect::<io::Result<Vec<_>>>()?;
 
     let found: Vec<_> = loaded.into_iter().flatten().collect();
+
     let valid_count = found
         .iter()
         .filter(|(_, source)| matches!(source.as_ref(), ParsedSource::File { .. }))
@@ -321,6 +327,7 @@ where
 {
     fn load(&mut self, path: &Path) -> io::Result<Option<Rc<ParsedSource>>> {
         let canonical = self.aliases.get(path).map_or(path, PathBuf::as_path);
+
         if let Some(source) = self.parsed.get(canonical) {
             return Ok(Some(Rc::clone(source)));
         }
@@ -332,10 +339,12 @@ where
         };
 
         let canonical = source.path.clone();
+
         let parsed = self
             .parsed
             .entry(canonical.clone())
             .or_insert_with(|| Rc::new(parse_source(source)));
+
         self.aliases.insert(path.to_owned(), canonical);
 
         Ok(Some(Rc::clone(parsed)))

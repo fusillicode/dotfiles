@@ -20,15 +20,18 @@ pub struct Marksman<'a> {
 impl SystemDependent for Marksman<'_> {
     fn target_arch_and_os(&self) -> (&str, &str) {
         let SysInfo { os, arch } = self.sys_info;
+
         let arch_suffix = match (os, arch) {
             (Os::MacOs, Arch::Arm | Arch::X86) => "",
             (Os::Linux, Arch::Arm) => "-arm64",
             (Os::Linux, Arch::X86) => "-x64",
         };
+
         let os = match os {
             Os::MacOs => "macos",
             Os::Linux => "linux",
         };
+
         (arch_suffix, os)
     }
 }

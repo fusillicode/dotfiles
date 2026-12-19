@@ -30,6 +30,7 @@ pub fn lsof(process_filter: &ProcessFilter) -> rootcause::Result<Vec<ProcessDesc
         ProcessFilter::Pid(pid) => ["-p", pid],
         ProcessFilter::Name(name) => ["-c", name],
     };
+
     let mut args = vec!["-F", "n"];
     args.extend(process_filter);
     args.extend(["-a", "-d", "cwd"]);
@@ -45,11 +46,13 @@ pub fn lsof(process_filter: &ProcessFilter) -> rootcause::Result<Vec<ProcessDesc
         .stdout;
 
     let output = str::from_utf8(&stdout)?;
+
     parse_lsof_output(output)
 }
 
 fn parse_lsof_output(output: &str) -> rootcause::Result<Vec<ProcessDescription>> {
     let mut out = vec![];
+
     // The hardcoded 3 is tight to the lsof args.
     // Changes to lsof args will have impact on the chunks size.
     for mut line in &output.lines().chunks(3) {
@@ -57,7 +60,9 @@ fn parse_lsof_output(output: &str) -> rootcause::Result<Vec<ProcessDescription>>
             .next()
             .ok_or_else(|| report!("error missing pid in lsof line"))?
             .trim_start_matches('p');
+
         line.next().ok_or_else(|| report!("error missing f in lsof line"))?;
+
         let cwd = line
             .next()
             .ok_or_else(|| report!("error missing cwd in lsof line"))?
@@ -70,5 +75,6 @@ fn parse_lsof_output(output: &str) -> rootcause::Result<Vec<ProcessDescription>>
                 .attach_with(|| format!("cwd={cwd:?}"))?,
         });
     }
+
     Ok(out)
 }

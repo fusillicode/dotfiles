@@ -60,9 +60,11 @@ impl Cmd {
         let args = ytil_sys::cli::get();
         let help = Help::from_args(&args);
         let command = Self::try_from(args);
+
         if command.is_err() {
             writeln!(stderr, "{}", help.text())?;
         }
+
         command
     }
 }
@@ -77,6 +79,7 @@ impl TryFrom<Vec<String>> for Cmd {
 
         if args.first().is_some_and(|arg| arg == "ci") {
             let command = ci::cmd_from_args(&args)?.ok_or_else(|| report!("missing evoke ci command"))?;
+
             return Ok(Self::Ci(command));
         }
 

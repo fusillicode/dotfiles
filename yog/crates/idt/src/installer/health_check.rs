@@ -14,10 +14,12 @@ use crate::installer::Installer;
 /// Runs a command used to verify an installed binary.
 pub fn run_cmd(mut cmd: Command) -> rootcause::Result<String> {
     let output = cmd.exec()?;
+
     let output = std::str::from_utf8(&output.stdout).map_err(|err| CmdError::Utf8 {
         cmd: Cmd::from(&cmd),
         source: err,
     })?;
+
     Ok(output.to_owned())
 }
 
@@ -49,9 +51,11 @@ impl HealthCheckOutcome {
 /// Runs an available health check and records its result and duration.
 pub(super) fn run(installer: &(impl Installer + ?Sized)) -> HealthCheckOutcome {
     let start = Instant::now();
+
     let Some(result) = installer.health_check() else {
         return HealthCheckOutcome::Unavailable;
     };
+
     let duration = start.elapsed();
 
     match result {
@@ -77,26 +81,32 @@ mod tests {
         let expected_result = result
             .as_ref()
             .map(|result| result.as_ref().cloned().map_err(ToString::to_string));
+
         let result = std::sync::Mutex::new(result);
+
         let installer = TestInstaller {
             install: || panic!("checking health must not install the tool"),
             health_check: || result.lock().unwrap().take(),
         };
+
         let start = Instant::now();
 
         let outcome = run(&installer);
 
         assert_eq!(outcome.status(), expected_status);
         assert_eq!(outcome.duration().is_some(), expected_result.is_some());
+
         if let Some(duration) = outcome.duration() {
             assert!(duration <= start.elapsed());
         }
+
         let actual_result = match outcome {
             HealthCheckOutcome::Passed { output, .. } => Some(Ok(output)),
             HealthCheckOutcome::Failed { error, .. } => Some(Err(error.to_string())),
             HealthCheckOutcome::Unavailable => None,
             HealthCheckOutcome::NotRun => panic!("running a health check must resolve its availability"),
         };
+
         assert_eq!(actual_result, expected_result);
     }
 }

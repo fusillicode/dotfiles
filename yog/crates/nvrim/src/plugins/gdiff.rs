@@ -47,11 +47,14 @@ fn get_hunks(only_current_buffer: Option<bool>) {
     };
 
     let mut all_items = vec![];
+
     for (path, lnum) in &hunks {
         let Ok(lnum) = i64::try_from(*lnum) else {
             notify::error(format!("error converting hunk lnum to i64 | lnum={lnum}"));
+
             return;
         };
+
         all_items.push((path.clone(), lnum));
     }
 
@@ -68,6 +71,7 @@ fn get_hunks(only_current_buffer: Option<bool>) {
             let Some((path, lnum)) = hunks.get(choice_idx) else {
                 return;
             };
+
             drop(buffer::open(path, Some(*lnum), None).inspect_err(|err| {
                 notify::error(format!(
                     "error opening buffer | path={path:?} lnum={lnum} error={err:#?}"

@@ -23,6 +23,7 @@ pub fn load_sessions() -> rootcause::Result<Vec<Session>> {
     sessions.extend(claude::load_sessions()?);
     sessions.extend(codex::load_sessions()?);
     sessions.extend(cursor::load_sessions()?);
+
     Ok(sessions)
 }
 
@@ -35,6 +36,7 @@ pub fn load_sessions_by_key(keys: &[SessionKey]) -> rootcause::Result<Vec<Sessio
     sessions.extend(claude::load_sessions_by_key(keys)?);
     sessions.extend(codex::load_sessions_by_key(keys)?);
     sessions.extend(cursor::load_sessions_by_key(keys)?);
+
     Ok(sessions)
 }
 
@@ -64,6 +66,7 @@ fn file_updated_at(path: &Path) -> rootcause::Result<Option<Timestamp>> {
         .modified()
         .context("failed to read session modified time")
         .attach_with(|| format!("path={}", path.display()))?;
+
     Ok(Some(Timestamp::try_from(modified)?))
 }
 

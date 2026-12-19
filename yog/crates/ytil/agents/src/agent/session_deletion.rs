@@ -104,18 +104,22 @@ impl DeletionTarget {
 /// key does not prevent attempts for the remaining keys.
 pub fn delete_sessions(home_dir: &Path, keys: &[SessionKey]) -> DeletionReport {
     let mut report = DeletionReport::default();
+
     for key in keys {
         apply_deletion(&mut report, home_dir, key, None);
     }
+
     report
 }
 
 /// Delete listed sessions using each session's already resolved store path.
 pub fn delete_session_targets(home_dir: &Path, targets: &[DeletionTarget]) -> DeletionReport {
     let mut report = DeletionReport::default();
+
     for target in targets {
         apply_deletion(&mut report, home_dir, target.key(), Some(target.path()));
     }
+
     report
 }
 
@@ -128,7 +132,9 @@ fn apply_deletion(report: &mut DeletionReport, home_dir: &Path, key: &SessionKey
                 related_session_count,
                 skipped_paths,
             } = plan;
+
             report.skipped_paths.extend(skipped_paths);
+
             match delete_paths_in_order(&paths, delete_session_path) {
                 Ok(()) => report.outcomes.push(DeletionOutcome::Deleted {
                     key,
@@ -173,6 +179,7 @@ fn delete_paths_in_order(
     for path in paths {
         delete_path(path)?;
     }
+
     Ok(())
 }
 
@@ -186,6 +193,7 @@ fn delete_session_path(path: &Path) -> rootcause::Result<()> {
             .context("failed to delete session file")
             .attach_with(|| format!("path={}", path.display()))?;
     }
+
     Ok(())
 }
 
@@ -209,6 +217,7 @@ mod tests {
                 Err(report!("child deletion failed"))
             } else {
                 deleted.push(path.to_path_buf());
+
                 Ok(())
             }
         });
@@ -225,11 +234,14 @@ mod tests {
         let codex_path = home_dir.join(".codex/sessions/codex.jsonl");
         let cursor_path = home_dir.join(".cursor/chats/hash/cursor/meta.json");
         write_file(&claude_path, "session");
+
         write_file(
             &codex_path,
             "{\"timestamp\":\"2026-03-20T06:30:20.312Z\",\"type\":\"session_meta\",\"payload\":{\"id\":\"codex\",\"timestamp\":\"2026-03-20T06:30:20.312Z\",\"cwd\":\"/tmp/workspace\"}}\n",
         );
+
         write_file(&cursor_path, r#"{"cwd":"/tmp"}"#);
+
         let keys = vec![
             SessionKey::new(Agent::Claude, "claude").expect("test value should be valid"),
             SessionKey::new(Agent::Codex, "codex").expect("test value should be valid"),
@@ -282,6 +294,7 @@ mod tests {
         let other_dir = home_dir.join(".cursor/chats/hash-b").join(session_id);
         write_file(&selected_dir.join("meta.json"), r#"{"cwd":"/tmp/selected"}"#);
         write_file(&other_dir.join("meta.json"), r#"{"cwd":"/tmp/other"}"#);
+
         let target = DeletionTarget::new(
             SessionKey::new(Agent::Cursor, session_id).expect("test value should be valid"),
             selected_dir.clone(),

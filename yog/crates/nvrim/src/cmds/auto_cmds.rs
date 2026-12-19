@@ -55,17 +55,20 @@ vim.cmd('resize 7')
 /// Creates an autocommand whose command executes the provided Lua snippet.
 pub fn create_lua_autocmd(events: &[&str], augroup_name: &str, patterns: Option<&[&str]>, callback_body: &str) {
     let augroup_opts = CreateAugroupOpts::builder().clear(true).build();
+
     let group = match api::create_augroup(augroup_name, &augroup_opts) {
         Ok(group) => group,
         Err(err) => {
             notify::error(format!(
                 "error creating augroup | augroup={augroup_name:?} error={err:#?}"
             ));
+
             return;
         }
     };
 
     let mut autocmd_opts = CreateAutocmdOpts::builder();
+
     let _ = autocmd_opts
         .group(group)
         .command(format!("lua << EOF\n{callback_body}\nEOF"));
@@ -75,6 +78,7 @@ pub fn create_lua_autocmd(events: &[&str], augroup_name: &str, patterns: Option<
     }
 
     let autocmd_opts = autocmd_opts.build();
+
     if let Err(err) = api::create_autocmd(events.iter().copied(), &autocmd_opts) {
         notify::error(format!(
             "error creating auto command | augroup={augroup_name:?} events={events:#?} error={err:#?}"

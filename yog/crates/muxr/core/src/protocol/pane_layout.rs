@@ -187,6 +187,7 @@ impl LayoutSnapshot {
     pub fn new(active_tab: TabId, tabs: Vec<TabSnapshot>) -> rootcause::Result<Self> {
         let snapshot = Self { active_tab, tabs };
         snapshot.validate()?;
+
         Ok(snapshot)
     }
 
@@ -204,6 +205,7 @@ impl LayoutSnapshot {
         if self.tabs.is_empty() {
             return Err(report!("invalid muxr layout snapshot").attach("reason=tabs must not be empty"));
         }
+
         if !self.tabs.iter().any(|tab| tab.id == self.active_tab) {
             return Err(report!("invalid muxr layout snapshot")
                 .attach("reason=active tab is missing")
@@ -212,8 +214,10 @@ impl LayoutSnapshot {
 
         let mut seen_tab_ids = BBTreeSet::new();
         let mut seen_pane_ids = BBTreeSet::new();
+
         for tab in &self.tabs {
             tab.validate()?;
+
             if !seen_tab_ids.insert(tab.id) {
                 return Err(report!("invalid muxr layout snapshot")
                     .attach("reason=duplicate tab id")
@@ -242,6 +246,7 @@ where
     fn deserialize(&self, deserializer: &mut D) -> Result<LayoutSnapshot, D::Error> {
         let active_tab = rkyv::Deserialize::<TabId, D>::deserialize(&self.active_tab, deserializer)?;
         let tabs = rkyv::Deserialize::<Vec<TabSnapshot>, D>::deserialize(&self.tabs, deserializer)?;
+
         LayoutSnapshot::new(active_tab, tabs).map_err(crate::protocol::rkyv_deserialize_error::<D::Error>)
     }
 }
@@ -273,7 +278,9 @@ impl TabSnapshot {
             panes,
             title: title.into(),
         };
+
         snapshot.validate()?;
+
         Ok(snapshot)
     }
 
@@ -303,6 +310,7 @@ impl TabSnapshot {
                 .attach("reason=panes must not be empty")
                 .attach(format!("tab_id={}", self.id)));
         }
+
         if !self.panes.iter().any(|pane| pane.id == self.active_pane) {
             return Err(report!("invalid muxr tab snapshot")
                 .attach("reason=active pane is missing")
@@ -311,6 +319,7 @@ impl TabSnapshot {
         }
 
         let mut seen_pane_ids = BBTreeSet::new();
+
         for pane in &self.panes {
             if !seen_pane_ids.insert(pane.id) {
                 return Err(report!("invalid muxr tab snapshot")
@@ -334,6 +343,7 @@ where
         let id = rkyv::Deserialize::<TabId, D>::deserialize(&self.id, deserializer)?;
         let panes = rkyv::Deserialize::<Vec<PaneSnapshot>, D>::deserialize(&self.panes, deserializer)?;
         let title = rkyv::Deserialize::<String, D>::deserialize(&self.title, deserializer)?;
+
         TabSnapshot::new(id, title, active_pane, panes).map_err(crate::protocol::rkyv_deserialize_error::<D::Error>)
     }
 }
@@ -364,11 +374,13 @@ where
     fn deserialize(&self, deserializer: &mut D) -> Result<PaneSnapshot, D::Error> {
         let tracked_process_state =
             rkyv::Deserialize::<TrackedProcessState, D>::deserialize(&self.tracked_process_state, deserializer)?;
+
         let cwd = rkyv::Deserialize::<String, D>::deserialize(&self.cwd, deserializer)?;
         let cmd_label = rkyv::Deserialize::<Option<String>, D>::deserialize(&self.cmd_label, deserializer)?;
         let focus_seq = rkyv::Deserialize::<u64, D>::deserialize(&self.focus_seq, deserializer)?;
         let id = rkyv::Deserialize::<PaneId, D>::deserialize(&self.id, deserializer)?;
         let title = rkyv::Deserialize::<String, D>::deserialize(&self.title, deserializer)?;
+
         Ok(PaneSnapshot {
             tracked_process_state,
             cwd,
@@ -428,8 +440,10 @@ impl PaneRegionSnapshot {
     ) -> rootcause::Result<Self> {
         let cols = TerminalDimension::try_new(cols)
             .map_err(|_| report!("invalid muxr pane region").attach("reason=cols must be nonzero"))?;
+
         let rows = TerminalDimension::try_new(rows)
             .map_err(|_| report!("invalid muxr pane region").attach("reason=rows must be nonzero"))?;
+
         let region = Self {
             id,
             col,
@@ -440,7 +454,9 @@ impl PaneRegionSnapshot {
             visible_top_row,
             wrapped_rows: vec![RowWrap::EndsBeforeSoftWrap; usize::from(rows.into_inner())],
         };
+
         region.validate()?;
+
         Ok(region)
     }
 
@@ -451,6 +467,7 @@ impl PaneRegionSnapshot {
     pub fn with_wrapped_rows(mut self, wrapped_rows: Vec<RowWrap>) -> rootcause::Result<Self> {
         self.wrapped_rows = wrapped_rows;
         self.validate()?;
+
         Ok(self)
     }
 
@@ -497,9 +514,11 @@ impl PaneRegionSnapshot {
         let Some(local_row) = content_row.checked_sub(self.visible_top_row) else {
             return RowWrap::EndsBeforeSoftWrap;
         };
+
         let Ok(local_row) = usize::try_from(local_row) else {
             return RowWrap::EndsBeforeSoftWrap;
         };
+
         self.wrapped_rows
             .get(local_row)
             .copied()
@@ -511,6 +530,7 @@ impl PaneRegionSnapshot {
         let Some(end_row) = self.row.checked_add(self.rows()) else {
             return PaneRegionContainment::Outside;
         };
+
         let Some(end_col) = self.col.checked_add(self.cols()) else {
             return PaneRegionContainment::Outside;
         };
@@ -526,15 +546,18 @@ impl PaneRegionSnapshot {
         if self.col.checked_add(self.cols()).is_none() {
             return Err(report!("invalid muxr pane region").attach("reason=column range overflowed"));
         }
+
         if self.row.checked_add(self.rows()).is_none() {
             return Err(report!("invalid muxr pane region").attach("reason=row range overflowed"));
         }
+
         if self.wrapped_rows.len() != usize::from(self.rows()) {
             return Err(report!("invalid muxr pane region")
                 .attach("reason=wrapped row count must match region height")
                 .attach(format!("expected={}", self.rows()))
                 .attach(format!("actual={}", self.wrapped_rows.len())));
         }
+
         Ok(())
     }
 }
@@ -553,6 +576,7 @@ where
         let mouse_mode = rkyv::Deserialize::<PaneMouseMode, D>::deserialize(&self.mouse_mode, deserializer)?;
         let visible_top_row = rkyv::Deserialize::<u64, D>::deserialize(&self.visible_top_row, deserializer)?;
         let wrapped_rows = rkyv::Deserialize::<Vec<RowWrap>, D>::deserialize(&self.wrapped_rows, deserializer)?;
+
         PaneRegionSnapshot::new(id, col, row, cols, rows, mouse_mode, visible_top_row)
             .and_then(|region| region.with_wrapped_rows(wrapped_rows))
             .map_err(crate::protocol::rkyv_deserialize_error::<D::Error>)
@@ -574,6 +598,7 @@ impl PaneRegionsSnapshot {
     pub fn new(regions: Vec<PaneRegionSnapshot>) -> rootcause::Result<Self> {
         let snapshot = Self { regions };
         snapshot.validate()?;
+
         Ok(snapshot)
     }
 
@@ -595,8 +620,10 @@ impl PaneRegionsSnapshot {
         }
 
         let mut seen_pane_ids = BBTreeSet::new();
+
         for region in &self.regions {
             region.validate()?;
+
             if !seen_pane_ids.insert(region.id) {
                 return Err(report!("invalid muxr pane regions snapshot")
                     .attach("reason=duplicate pane id")
@@ -621,6 +648,7 @@ where
 {
     fn deserialize(&self, deserializer: &mut D) -> Result<PaneRegionsSnapshot, D::Error> {
         let regions = rkyv::Deserialize::<Vec<PaneRegionSnapshot>, D>::deserialize(&self.regions, deserializer)?;
+
         PaneRegionsSnapshot::new(regions).map_err(crate::protocol::rkyv_deserialize_error::<D::Error>)
     }
 }
@@ -659,6 +687,7 @@ mod tests {
     #[test]
     fn test_layout_ids_archive_when_zero_returns_error() -> rootcause::Result<()> {
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&0_u32)?;
+
         assert_that!(
             rkyv::access::<rkyv::Archived<TabId>, rkyv::rancor::Error>(&bytes),
             err(anything())
@@ -669,6 +698,7 @@ mod tests {
         );
         assert_that!(rkyv::from_bytes::<TabId, rkyv::rancor::Error>(&bytes), err(anything()));
         assert_that!(rkyv::from_bytes::<PaneId, rkyv::rancor::Error>(&bytes), err(anything()));
+
         Ok(())
     }
 
@@ -678,11 +708,14 @@ mod tests {
 
         assert_that!(layout.active_tab().get(), eq(1));
         assert_that!(layout.tabs().len(), eq(1));
+
         let Some(tab) = layout.tabs().first() else {
             return Err(report!("expected one tab"));
         };
+
         assert_that!(tab.active_pane().get(), eq(1));
         assert_that!(tab.panes().len(), eq(1));
+
         Ok(())
     }
 
@@ -704,6 +737,7 @@ mod tests {
     fn test_layout_id_display_when_formatted_returns_human_label() -> rootcause::Result<()> {
         assert_that!(TabId::new(1)?.to_string(), eq("tab-1"));
         assert_that!(PaneId::new(1)?.to_string(), eq("pane-1"));
+
         Ok(())
     }
 
@@ -762,6 +796,7 @@ mod tests {
     fn layout_snapshot() -> rootcause::Result<LayoutSnapshot> {
         let active_tab = TabId::new(1)?;
         let active_pane = PaneId::new(1)?;
+
         let pane = PaneSnapshot {
             tracked_process_state: TrackedProcessState::None,
             cwd: "/tmp".to_owned(),
@@ -770,7 +805,9 @@ mod tests {
             id: active_pane,
             title: "shell".to_owned(),
         };
+
         let tab = TabSnapshot::new(active_tab, "default", active_pane, vec![pane])?;
+
         LayoutSnapshot::new(active_tab, vec![tab])
     }
 

@@ -42,13 +42,16 @@ pub fn rm_dead_symlinks_with_output(dir: &str, stdout: &mut impl Write) -> rootc
         let metadata = fs::symlink_metadata(&path)
             .context("error reading symlink metadata")
             .attach_with(|| format!("path={}", path.display()))?;
+
         if metadata.file_type().is_symlink() && fs::metadata(&path).is_err() {
             fs::remove_file(&path)
                 .context("error removing dead symlink")
                 .attach_with(|| format!("path={}", path.display()))?;
+
             writeln!(stdout, "{} {}", "Deleted dead symlink".cyan().bold(), path.display())?;
         }
     }
+
     Ok(())
 }
 
@@ -62,6 +65,7 @@ pub fn rm_f<P: AsRef<Path>>(path: P) -> std::io::Result<()> {
         if std::io::ErrorKind::NotFound == err.kind() {
             return Ok(());
         }
+
         Err(err)
     })
 }
@@ -82,12 +86,16 @@ pub fn rm_matching_files<P: AsRef<Path>>(
     ) {
         if dry_run {
             removed.push(path);
+
             return;
         }
+
         if let Err(err) = fs::remove_file(&path) {
             errors.push((Some(path), err));
+
             return;
         }
+
         removed.push(path);
     }
 
@@ -101,6 +109,7 @@ pub fn rm_matching_files<P: AsRef<Path>>(
             Ok(target) => rm_file(target, dry_run, removed, errors),
             Err(err) => errors.push((Some(path.clone()), err)),
         }
+
         rm_file(path, dry_run, removed, errors);
     }
 
@@ -115,6 +124,7 @@ pub fn rm_matching_files<P: AsRef<Path>>(
         {
             return;
         }
+
         match fs::read_dir(&path) {
             Ok(entries) => {
                 for entry in entries {
@@ -141,13 +151,16 @@ pub fn rm_matching_files<P: AsRef<Path>>(
         if removed.contains(&current_path) {
             continue;
         }
+
         match fs::symlink_metadata(&current_path) {
             Ok(metadata) => {
                 let file_type = metadata.file_type();
+
                 if file_type.is_dir() {
                     handle_dir(current_path, &mut stack, excluded_dirs, &mut errors);
                     continue;
                 }
+
                 if current_path.file_name() == Some(file_name_os) {
                     if file_type.is_file() {
                         rm_file(current_path.clone(), dry_run, &mut removed, &mut errors);

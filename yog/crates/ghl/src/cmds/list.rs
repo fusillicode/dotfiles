@@ -29,9 +29,11 @@ pub fn run(mut pargs: Arguments, stdout: &mut impl Write, stderr: &mut impl Writ
         Ok(search_filter) => search_filter,
         Err(error) => {
             writeln!(stderr, "{}", crate::cmds::Help::List.text())?;
+
             return Err(error.into());
         }
     };
+
     let merge_state = pargs
         .opt_value_from_fn("--merge-state", PullRequestMergeState::from_str)
         .attach_with(|| {
@@ -40,10 +42,12 @@ pub fn run(mut pargs: Arguments, stdout: &mut impl Write, stderr: &mut impl Writ
                 PullRequestMergeState::iter().collect::<Vec<_>>()
             )
         });
+
     let merge_state = match merge_state {
         Ok(merge_state) => merge_state,
         Err(error) => {
             writeln!(stderr, "{}", crate::cmds::Help::List.text())?;
+
             return Err(error.into());
         }
     };
@@ -57,6 +61,7 @@ pub fn run(mut pargs: Arguments, stdout: &mut impl Write, stderr: &mut impl Writ
             .map(|ms| format!("\nmerge_state={ms:?}"))
             .unwrap_or_default()
     );
+
     writeln!(
         stdout,
         "\n{}\n{}\n",
@@ -68,10 +73,12 @@ pub fn run(mut pargs: Arguments, stdout: &mut impl Write, stderr: &mut impl Writ
         if let Some(merge_state) = merge_state {
             return pr.merge_state == merge_state;
         }
+
         true
     })?;
 
     let renderable_prs: Vec<_> = pull_requests.into_iter().map(RenderablePullRequest).collect();
+
     if renderable_prs.is_empty() {
         writeln!(
             stdout,
@@ -79,17 +86,20 @@ pub fn run(mut pargs: Arguments, stdout: &mut impl Write, stderr: &mut impl Writ
             "No matching PRs found".yellow().bold(),
             params.white().bold()
         )?;
+
         return Ok(());
     }
 
     let Some(selected_prs) = ytil_tui::minimal_multi_select(renderable_prs, ToString::to_string, ToString::to_string)?
     else {
         writeln!(stdout, "No PRs selected")?;
+
         return Ok(());
     };
 
     let Some(selected_op) = ytil_tui::minimal_select::<SelectableOp>(SelectableOp::iter().collect())? else {
         writeln!(stdout, "No operation selected")?;
+
         return Ok(());
     };
 
@@ -125,6 +135,7 @@ impl Display for RenderablePullRequest {
             self.author.login.blue().bold(),
             self.updated_at.strftime("%d-%m-%Y %H:%M UTC")
         )?;
+
         match self.merge_state {
             PullRequestMergeState::Behind => write!(f, "{} ", "Behind".yellow().bold())?,
             PullRequestMergeState::Blocked => write!(f, "{} ", "Blocked".red())?,
@@ -136,6 +147,7 @@ impl Display for RenderablePullRequest {
             PullRequestMergeState::Unmergeable => write!(f, "{} ", "Unmergeable".red().bold())?,
             PullRequestMergeState::Unstable => write!(f, "{} ", "Unstable".magenta().bold())?,
         }
+
         write!(f, "{}", self.title)
     }
 }
@@ -160,10 +172,13 @@ impl SelectableOp {
             Self::DependabotRebase => (Op::DependabotRebase, ytil_gh::pr::dependabot_rebase(pr.number)),
             Self::EnableAutoMerge => (Op::EnableAutoMerge, ytil_gh::pr::enable_auto_merge(pr.number)),
         };
+
         let succeeded = op.report(pr, result, stdout, stderr)?;
+
         if succeeded && matches!(self, Self::ApproveAndMerge) {
             Op::Merge.report(pr, ytil_gh::pr::merge(pr.number), stdout, stderr)?;
         }
+
         Ok(())
     }
 }
@@ -212,10 +227,12 @@ impl Op {
         match result {
             Ok(()) => {
                 self.report_ok(pr, stdout)?;
+
                 Ok(true)
             }
             Err(error) => {
                 self.report_error(pr, &error, stderr)?;
+
                 Ok(false)
             }
         }
@@ -229,6 +246,7 @@ impl Op {
             Self::DependabotRebase => "Dependabot rebased",
             Self::EnableAutoMerge => "Auto-merge enabled",
         };
+
         writeln!(stdout, "{} {}", format!("{msg} PR").green().bold(), format_pr(pr))
     }
 
@@ -240,6 +258,7 @@ impl Op {
             Self::DependabotRebase => "triggering dependabot rebase",
             Self::EnableAutoMerge => "enabling auto-merge",
         };
+
         writeln!(
             stderr,
             "{} {} error=\n{}",

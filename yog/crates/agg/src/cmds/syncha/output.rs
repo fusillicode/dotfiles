@@ -32,6 +32,7 @@ pub(super) fn write(
             }
             SyncOutcome::Conflict { destination, operation } => {
                 stdout.flush()?;
+
                 writeln!(
                     stderr,
                     "{} {} already exists; {operation} skipped",

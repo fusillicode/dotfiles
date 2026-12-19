@@ -144,6 +144,7 @@ where
 {
     fn deserialize(&self, deserializer: &mut D) -> Result<SessionName, D::Error> {
         let raw = rkyv::Deserialize::<String, D>::deserialize(self, deserializer)?;
+
         raw.parse().map_err(|error: rootcause::Report| {
             <D::Error as rkyv::rancor::Source>::new(io::Error::new(io::ErrorKind::InvalidData, error.to_string()))
         })
@@ -166,6 +167,7 @@ impl SessionPaths {
     /// - `HOME` is unavailable in the current environment.
     pub fn sessions_root_from_home() -> rootcause::Result<PathBuf> {
         let home = env::var_os("HOME").ok_or_else(|| report!("missing HOME env for muxr state root"))?;
+
         Ok(Self::sessions_root_from_home_path(PathBuf::from(home)))
     }
 
@@ -182,6 +184,7 @@ impl SessionPaths {
     /// - The derived Unix socket path is too long for the platform socket address.
     pub fn from_home(session: &SessionName) -> rootcause::Result<Self> {
         let home = env::var_os("HOME").ok_or_else(|| report!("missing HOME env for muxr state root"))?;
+
         Self::from_home_path(PathBuf::from(home), session)
     }
 
@@ -194,6 +197,7 @@ impl SessionPaths {
         let state_root = sessions_root
             .parent()
             .ok_or_else(|| report!("muxr sessions root has no parent"))?;
+
         Self::from_state_root_path(state_root, session)
     }
 
@@ -232,6 +236,7 @@ impl SessionPaths {
 
     fn from_state_root_path(state_root: &Path, session: &SessionName) -> rootcause::Result<Self> {
         let root = state_root.join("sessions").join(session.as_ref());
+
         let socket = state_root
             .join(
                 SOCKET_HOME_PARTS
@@ -241,6 +246,7 @@ impl SessionPaths {
             .join(socket_file_name(session));
 
         validate_socket_path(&socket)?;
+
         Ok(Self {
             socket,
             pid: root.join("server.pid"),
@@ -273,12 +279,14 @@ impl SocketPath<'_> {
     fn validate(path: &Path) -> rootcause::Result<()> {
         // Filesystem socket paths include a trailing NUL; 103 bytes is the safe macOS payload.
         let bytes = path.as_os_str().as_encoded_bytes().len();
+
         if bytes > SOCKET_PATH_MAX_BYTES {
             return Err(report!("muxr socket path is too long")
                 .attach(format!("limit={SOCKET_PATH_MAX_BYTES}"))
                 .attach(format!("actual={bytes}"))
                 .attach(format!("path={}", path.display())));
         }
+
         Ok(())
     }
 }
@@ -297,10 +305,12 @@ fn socket_file_name(session: &SessionName) -> String {
 
 fn socket_hash(session: &SessionName) -> u64 {
     let mut hash = SOCKET_HASH_OFFSET;
+
     for byte in session.as_ref().bytes() {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(SOCKET_HASH_PRIME);
     }
+
     hash
 }
 
@@ -326,6 +336,7 @@ mod tests {
     #[case::alphanumeric("abc123")]
     fn test_session_name_from_str_when_name_is_valid_returns_session_name(#[case] raw: &str) -> rootcause::Result<()> {
         assert_that!(raw.parse::<SessionName>()?.as_ref(), eq(raw));
+
         Ok(())
     }
 
@@ -343,6 +354,7 @@ mod tests {
     #[case::punctuation("name!")]
     fn test_session_name_from_str_when_name_is_invalid_returns_error(#[case] raw: &str) {
         let error = raw.parse::<SessionName>().unwrap_err();
+
         assert_that!(
             error.format_current_context().to_string(),
             eq("invalid muxr session name")
@@ -359,6 +371,7 @@ mod tests {
             rkyv::deserialize::<SessionName, rkyv::rancor::Error>(archived),
             err(anything())
         );
+
         Ok(())
     }
 
@@ -374,6 +387,7 @@ mod tests {
         #[case] raw: &str,
     ) -> rootcause::Result<()> {
         assert_that!(raw.parse::<ServerLogTimestamp>()?.as_ref(), eq(raw));
+
         Ok(())
     }
 
@@ -385,6 +399,7 @@ mod tests {
     #[case::letters("20260611abcdef")]
     fn test_server_log_timestamp_from_str_when_timestamp_is_invalid_returns_error(#[case] raw: &str) {
         let error = raw.parse::<ServerLogTimestamp>().unwrap_err();
+
         assert_that!(
             error.format_current_context().to_string(),
             eq("invalid muxr server log timestamp")
@@ -415,6 +430,7 @@ mod tests {
             paths.socket.as_os_str().as_encoded_bytes().len(),
             le(SOCKET_PATH_MAX_BYTES)
         );
+
         Ok(())
     }
 
@@ -431,6 +447,7 @@ mod tests {
                 .join("muxr")
                 .join("logs"))
         );
+
         Ok(())
     }
 
@@ -449,6 +466,7 @@ mod tests {
                 .join("logs")
                 .join("work.review-1-20260611143012-12345.log"))
         );
+
         Ok(())
     }
 
@@ -460,6 +478,7 @@ mod tests {
             SessionPaths::server_log_file_pattern(&session, 12345),
             eq("work.review-1-*-12345.log")
         );
+
         Ok(())
     }
 
@@ -473,6 +492,7 @@ mod tests {
             paths.server_log_path(&session, &timestamp, 12345)?,
             not(eq(paths.server_log_path(&session, &timestamp, 12346)?))
         );
+
         Ok(())
     }
 
@@ -494,6 +514,7 @@ mod tests {
             paths.socket.as_os_str().as_encoded_bytes().len(),
             le(SOCKET_PATH_MAX_BYTES)
         );
+
         Ok(())
     }
 
@@ -505,6 +526,7 @@ mod tests {
         let error = SessionPaths::from_home_path(home, &session).expect_err("expected socket path length error");
 
         assert_that!(error.to_string(), contains_substring("muxr socket path is too long"));
+
         Ok(())
     }
 

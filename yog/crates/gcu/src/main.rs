@@ -21,10 +21,13 @@ use ytil_tui::git_branch;
 fn main() -> rootcause::Result<()> {
     let mut stdout = io::stdout();
     let args = cli::get();
+
     if args.has_help() {
         writeln!(stdout, "{}", include_str!("../help.txt"))?;
+
         return Ok(());
     }
+
     let args: Vec<_> = args.iter().map(String::as_str).collect();
 
     match args.split_first() {
@@ -78,6 +81,7 @@ fn autocomplete_git_branches_and_switch(stdout: &mut impl Write) -> rootcause::R
 fn handle_single_input_argument(arg: &str, stdout: &mut impl Write) -> rootcause::Result<()> {
     let branch_name = if let Ok(url) = Url::parse(arg) {
         ytil_gh::log_into_github()?;
+
         ytil_gh::get_branch_name_from_url(&url)?
     } else {
         arg.to_string()
@@ -106,16 +110,21 @@ fn create_branch_and_switch(branch_name: &str, stdout: &mut impl Write) -> rootc
     if !should_create_new_branch(branch_name, stdout)? {
         return Ok(());
     }
+
     if let Err(err) = branch::create_from_default_branch(branch_name, None) {
         if err.to_string().contains("already exists") {
             branch::switch(branch_name)?;
             report_branch_exists(branch_name, stdout)?;
+
             return Ok(());
         }
+
         return Err(err);
     }
+
     branch::switch(branch_name)?;
     report_branch_new(branch_name, stdout)?;
+
     Ok(())
 }
 
@@ -131,21 +140,28 @@ fn create_branch_and_switch(branch_name: &str, stdout: &mut impl Write) -> rootc
 /// - Reading user confirmation input fails.
 fn should_create_new_branch(branch_name: &str, stdout: &mut impl Write) -> rootcause::Result<bool> {
     let default_branch = branch::get_default()?;
+
     if default_branch == branch_name {
         return Ok(true);
     }
+
     let curr_branch = branch::get_current()?;
+
     if default_branch == curr_branch {
         return Ok(true);
     }
+
     ask_branching_from_not_default(branch_name, &curr_branch, stdout)?;
     stdout.flush()?;
     let mut input = String::new();
     io::stdin().read_line(&mut input)?;
+
     if !input.trim().is_empty() {
         report_branch_not_created(branch_name, stdout)?;
+
         return Ok(false);
     }
+
     Ok(true)
 }
 
@@ -163,6 +179,7 @@ fn should_create_new_branch(branch_name: &str, stdout: &mut impl Write) -> rootc
 fn build_branch_name(args: &[&str]) -> rootcause::Result<String> {
     fn is_permitted(c: char) -> bool {
         const PERMITTED_CHARS: [char; 3] = ['.', '/', '_'];
+
         c.is_alphanumeric() || PERMITTED_CHARS.contains(&c)
     }
 
@@ -179,7 +196,9 @@ fn build_branch_name(args: &[&str]) -> rootcause::Result<String> {
                     if need_separator && !branch_name.is_empty() {
                         branch_name.push('-');
                     }
+
                     need_separator = false;
+
                     for lc in c.to_lowercase() {
                         branch_name.push(lc);
                     }
@@ -188,6 +207,7 @@ fn build_branch_name(args: &[&str]) -> rootcause::Result<String> {
                     need_separator = true;
                 }
             }
+
             // Boundary between whitespace-separated tokens is also a separator.
             need_separator = true;
         }

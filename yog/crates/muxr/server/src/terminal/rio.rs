@@ -30,6 +30,7 @@ impl Events {
         if other.cursor_change == CursorChange::Changed {
             self.cursor_change = CursorChange::Changed;
         }
+
         self.replies.append(&mut other.replies);
         self.titles.append(&mut other.titles);
     }
@@ -57,6 +58,7 @@ impl Listener {
 impl EventListener for Listener {
     fn send_event(&self, event: RioEvent, _id: WindowId) {
         let mut events = self.events.lock();
+
         match event {
             RioEvent::PtyWrite(_, reply) => events.replies.push(reply.into_bytes()),
             RioEvent::ResetTitle => events.titles.push(None),
@@ -131,6 +133,7 @@ pub(super) struct RioTerminal {
 impl RioTerminal {
     pub(super) fn new(columns: usize, rows: usize, scrollback_rows: usize) -> Self {
         let listener = Listener::default();
+
         let mut terminal = Crosswords::new(
             CrosswordsSize::new(columns, rows),
             CursorShape::Block,
@@ -139,6 +142,7 @@ impl RioTerminal {
             0,
             scrollback_rows,
         );
+
         // Muxr emits ANSI text to Alacritty, whose terminal grid measures each codepoint with
         // `unicode-width` and stores wide characters as two cells. Rio's mode-2027 grapheme
         // clustering would instead collapse sequences such as `👩‍🌾` into one two-cell
@@ -147,6 +151,7 @@ impl RioTerminal {
         // codepoint-cell contract so pane borders, cursor positions, and redraws stay aligned.
         terminal.set_grapheme_clustering(false);
         terminal.reset_damage();
+
         Self {
             legacy_alternate_grid: None,
             listener,
@@ -158,9 +163,11 @@ impl RioTerminal {
     pub(super) fn advance(&mut self, bytes: &[u8]) -> Events {
         let alternate_screen_before = self.terminal.mode().contains(Mode::ALT_SCREEN);
         self.parser.advance(&mut self.terminal, bytes);
+
         if self.terminal.mode().contains(Mode::ALT_SCREEN) != alternate_screen_before {
             self.legacy_alternate_grid = None;
         }
+
         self.listener.take_events()
     }
 
@@ -172,24 +179,33 @@ impl RioTerminal {
         let mut events = Events::default();
         let mut remaining = bytes;
         let mut previous_end = 0_usize;
+
         for (end, control) in controls {
             let Some(chunk_len) = end.checked_sub(previous_end) else {
                 events.append(self.advance(remaining));
+
                 return events;
             };
+
             let Some(chunk) = remaining.get(..chunk_len) else {
                 events.append(self.advance(remaining));
+
                 return events;
             };
+
             events.append(self.advance(chunk));
             self.apply_alternate_screen_control(*control);
+
             let Some(rest) = remaining.get(chunk_len..) else {
                 return events;
             };
+
             remaining = rest;
             previous_end = *end;
         }
+
         events.append(self.advance(remaining));
+
         events
     }
 
@@ -203,11 +219,13 @@ impl RioTerminal {
         let result = operation(&self.terminal);
         self.terminal.swap_alt();
         self.terminal.grid = alternate_grid;
+
         result
     }
 
     pub(super) fn resize(&mut self, columns: usize, rows: usize) {
         self.terminal.resize(CrosswordsSize::new(columns, rows));
+
         if let Some(grid) = self.legacy_alternate_grid.as_mut() {
             grid.resize(false, rows, columns);
         }
@@ -226,6 +244,7 @@ impl RioTerminal {
             (AlternateScreenControl::EnterLegacy, false) => {
                 let alternate_grid = self.legacy_alternate_grid.take();
                 self.terminal.swap_alt();
+
                 if let Some(alternate_grid) = alternate_grid {
                     self.terminal.grid = alternate_grid;
                 }

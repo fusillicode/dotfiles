@@ -44,6 +44,7 @@ impl RenderBaseline {
     ) -> rootcause::Result<Self> {
         let seq = RenderSequence::try_new(seq)
             .map_err(|_| report!("invalid muxr render baseline").attach("reason=seq must be nonzero"))?;
+
         let baseline = Self {
             cursor,
             hyperlink_presence: Self::rows_hyperlink_presence(&rows),
@@ -51,7 +52,9 @@ impl RenderBaseline {
             seq,
             size,
         };
+
         baseline.validate()?;
+
         Ok(baseline)
     }
 
@@ -87,6 +90,7 @@ impl RenderBaseline {
 
     fn validate(&self) -> rootcause::Result<()> {
         self.cursor.validate(self.size.rows(), self.size.cols())?;
+
         Self::validate_full_rows(&self.size, &self.rows)
     }
 
@@ -100,6 +104,7 @@ impl RenderBaseline {
 
         for (expected_row, row) in (0..size.rows()).zip(rows.iter()) {
             row.validate(size.rows(), size.cols())?;
+
             if row.row != expected_row || row.col != 0 || row.width()? != size.cols() {
                 return Err(report!("invalid muxr render baseline")
                     .attach("reason=baseline rows must be full-width and ordered")
@@ -134,6 +139,7 @@ where
         let rows = rkyv::Deserialize::<Vec<RenderRowSpan>, D>::deserialize(&self.rows, deserializer)?;
         let seq = rkyv::Deserialize::<u64, D>::deserialize(&self.seq, deserializer)?;
         let size = rkyv::Deserialize::<TerminalSize, D>::deserialize(&self.size, deserializer)?;
+
         RenderBaseline::new(seq, size, cursor, rows).map_err(crate::protocol::rkyv_deserialize_error::<D::Error>)
     }
 }
@@ -165,14 +171,17 @@ impl RenderDiff {
         rows: Vec<RenderRowSpan>,
     ) -> rootcause::Result<Self> {
         let raw_base_seq = base_seq;
+
         let base_seq = RenderSequence::try_new(base_seq)
             .map_err(|_| report!("invalid muxr render diff").attach("reason=base_seq must be nonzero"))?;
+
         let seq = RenderSequence::try_new(seq).map_err(|_| {
             report!("invalid muxr render diff")
                 .attach("reason=seq must advance base_seq")
                 .attach(format!("base_seq={raw_base_seq}"))
                 .attach(format!("seq={seq}"))
         })?;
+
         let diff = Self {
             base_seq,
             cursor,
@@ -181,7 +190,9 @@ impl RenderDiff {
             seq,
             size,
         };
+
         diff.validate()?;
+
         Ok(diff)
     }
 
@@ -233,7 +244,9 @@ impl RenderDiff {
                 .attach(format!("base_seq={}", self.base_seq()))
                 .attach(format!("seq={}", self.seq())));
         }
+
         self.cursor.validate(self.size.rows(), self.size.cols())?;
+
         for row in &self.rows {
             row.validate(self.size.rows(), self.size.cols())?;
         }
@@ -253,6 +266,7 @@ where
         let rows = rkyv::Deserialize::<Vec<RenderRowSpan>, D>::deserialize(&self.rows, deserializer)?;
         let seq = rkyv::Deserialize::<u64, D>::deserialize(&self.seq, deserializer)?;
         let size = rkyv::Deserialize::<TerminalSize, D>::deserialize(&self.size, deserializer)?;
+
         RenderDiff::new(base_seq, seq, size, cursor, rows).map_err(crate::protocol::rkyv_deserialize_error::<D::Error>)
     }
 }
@@ -270,6 +284,7 @@ impl RenderCursor {
         if self.visibility != RenderCursorVisibility::Visible {
             return Ok(());
         }
+
         if self.row >= rows || self.col >= cols {
             return Err(report!("invalid muxr render cursor")
                 .attach(format!("row={}", self.row))
@@ -348,6 +363,7 @@ impl RenderRowSpan {
     pub fn new(row: u16, col: u16, cells: Vec<RenderCell>) -> rootcause::Result<Self> {
         let span = Self { cells, col, row };
         span.validate_cells()?;
+
         Ok(span)
     }
 
@@ -372,15 +388,18 @@ impl RenderRowSpan {
     /// - The cell count does not fit in `u16`.
     pub fn width(&self) -> rootcause::Result<u16> {
         let width = self.cells.len();
+
         Ok(u16::try_from(width).context("muxr render row span width overflowed")?)
     }
 
     fn validate(&self, rows: u16, cols: u16) -> rootcause::Result<()> {
         self.validate_cells()?;
         let width = self.width()?;
+
         let Some(end_col) = self.col.checked_add(width) else {
             return Err(report!("invalid muxr render row span").attach("reason=column range overflowed"));
         };
+
         if self.row >= rows || self.col >= cols || end_col > cols {
             return Err(report!("invalid muxr render row span")
                 .attach(format!("row={}", self.row))
@@ -389,6 +408,7 @@ impl RenderRowSpan {
                 .attach(format!("rows={rows}"))
                 .attach(format!("cols={cols}")));
         }
+
         Ok(())
     }
 
@@ -396,6 +416,7 @@ impl RenderRowSpan {
         if self.cells.is_empty() {
             return Err(report!("invalid muxr render row span").attach("reason=cells must not be empty"));
         }
+
         self.validate_wide_cells()
     }
 
@@ -452,6 +473,7 @@ where
         let cells = rkyv::Deserialize::<Vec<RenderCell>, D>::deserialize(&self.cells, deserializer)?;
         let col = rkyv::Deserialize::<u16, D>::deserialize(&self.col, deserializer)?;
         let row = rkyv::Deserialize::<u16, D>::deserialize(&self.row, deserializer)?;
+
         RenderRowSpan::new(row, col, cells).map_err(crate::protocol::rkyv_deserialize_error::<D::Error>)
     }
 }
@@ -463,6 +485,7 @@ where
 {
     fn deserialize(&self, deserializer: &mut D) -> Result<SharedRenderUri, D::Error> {
         let raw = rkyv::Deserialize::<String, D>::deserialize(self, deserializer)?;
+
         SharedRenderUri::try_new(raw).map_err(crate::protocol::rkyv_deserialize_error::<D::Error>)
     }
 }
@@ -482,6 +505,7 @@ impl RenderHyperlink {
     /// - The URI contains terminal control characters.
     pub fn new(uri: impl Into<String>) -> rootcause::Result<Self> {
         let uri = SharedRenderUri::try_new(uri)?;
+
         Ok(Self { uri: Arc::new(uri) })
     }
 
@@ -511,6 +535,7 @@ impl<'de> Deserialize<'de> for RenderHyperlink {
         D: serde::Deserializer<'de>,
     {
         let uri = String::deserialize(deserializer)?;
+
         Self::new(uri).map_err(serde::de::Error::custom)
     }
 }
@@ -522,6 +547,7 @@ where
 {
     fn deserialize(&self, deserializer: &mut D) -> Result<RenderHyperlink, D::Error> {
         let uri = rkyv::Deserialize::<SharedRenderUri, D>::deserialize(&self.uri, deserializer)?;
+
         Ok(RenderHyperlink { uri: Arc::new(uri) })
     }
 }
@@ -562,12 +588,14 @@ impl RenderCell {
     #[must_use]
     pub fn with_hyperlink(mut self, hyperlink: RenderHyperlink) -> Self {
         self.hyperlink = Some(hyperlink);
+
         self
     }
 
     #[must_use]
     pub const fn with_style(mut self, style: RenderStyle) -> Self {
         self.style = style;
+
         self
     }
 
@@ -601,6 +629,7 @@ impl RenderCell {
 
     fn with_optional_hyperlink(mut self, hyperlink: Option<RenderHyperlink>) -> Self {
         self.hyperlink = hyperlink;
+
         self
     }
 
@@ -624,6 +653,7 @@ where
         let style = rkyv::Deserialize::<RenderStyle, D>::deserialize(&self.style, deserializer)?;
         let text = rkyv::Deserialize::<CompactString, D>::deserialize(&self.text, deserializer)?;
         let width = rkyv::Deserialize::<RenderCellWidth, D>::deserialize(&self.width, deserializer)?;
+
         match width {
             RenderCellWidth::Narrow => {
                 Ok(RenderCell::new(text, style, RenderCellWidth::Narrow).with_optional_hyperlink(hyperlink))
@@ -637,6 +667,7 @@ where
                         "wide continuation cells must not carry text",
                     ));
                 }
+
                 Ok(RenderCell::wide_continuation(style).with_optional_hyperlink(hyperlink))
             }
         }
@@ -796,9 +827,11 @@ impl SharedRenderUri {
         if uri.is_empty() {
             return Err(report!("invalid muxr render hyperlink").attach("reason=uri must be nonempty"));
         }
+
         if uri.chars().any(char::is_control) {
             return Err(report!("invalid muxr render hyperlink").attach("reason=uri must not contain control chars"));
         }
+
         Ok(())
     }
 }
@@ -885,17 +918,20 @@ mod tests {
             eq(Some("https://example.com"))
         );
         assert_that!(cell, not(eq(self::render_cell("x"))));
+
         Ok(())
     }
 
     #[test]
     fn test_render_cell_with_style_when_cell_has_metadata_preserves_non_style_fields() -> rootcause::Result<()> {
         let original_style = RenderStyle::default();
+
         let updated_style = RenderStyle {
             attrs: RenderTextStyle::empty().set_dim(true),
             bg: RenderColor::Indexed(1),
             fg: RenderColor::Indexed(2),
         };
+
         let cell = RenderCell::wide("字", original_style).with_hyperlink_uri("https://example.com")?;
 
         let updated = cell.with_style(updated_style);
@@ -907,6 +943,7 @@ mod tests {
             updated.hyperlink().map(RenderHyperlink::uri),
             eq(Some("https://example.com"))
         );
+
         Ok(())
     }
 
@@ -918,6 +955,7 @@ mod tests {
         let serialized = serde_json::to_value(&cell)?;
 
         assert_that!(serialized["text"], eq(serde_json::json!(text)));
+
         Ok(())
     }
 
@@ -931,6 +969,7 @@ mod tests {
         let deserialized = rkyv::deserialize::<RenderCell, rkyv::rancor::Error>(archived)?;
 
         assert_that!(deserialized, eq(cell));
+
         Ok(())
     }
 
@@ -942,6 +981,7 @@ mod tests {
             text: CompactString::new("x"),
             width: RenderCellWidth::Narrow,
         };
+
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&cell)?;
         let archived = rkyv::access::<rkyv::Archived<RenderCell>, rkyv::rancor::Error>(&bytes)?;
 
@@ -949,6 +989,7 @@ mod tests {
             rkyv::deserialize::<RenderCell, rkyv::rancor::Error>(archived),
             err(anything())
         );
+
         Ok(())
     }
 
@@ -963,6 +1004,7 @@ mod tests {
         #[case] render_rows: Vec<RenderRowSpan>,
     ) -> rootcause::Result<()> {
         let size = TerminalSize::new(cols, rows)?;
+
         assert_that!(
             RenderBaseline::new(
                 seq,
@@ -977,6 +1019,7 @@ mod tests {
             ),
             err(anything())
         );
+
         Ok(())
     }
 
@@ -1003,6 +1046,7 @@ mod tests {
             ),
             err(anything())
         );
+
         Ok(())
     }
 
@@ -1028,6 +1072,7 @@ mod tests {
             ),
             err(anything())
         );
+
         Ok(())
     }
 
@@ -1074,6 +1119,7 @@ mod tests {
             ),
             err(anything())
         );
+
         Ok(())
     }
 
@@ -1099,6 +1145,7 @@ mod tests {
             ),
             err(anything())
         );
+
         Ok(())
     }
 
@@ -1127,6 +1174,7 @@ mod tests {
         )?;
 
         assert_that!(diff.rows().len(), eq(1));
+
         Ok(())
     }
 
@@ -1142,6 +1190,7 @@ mod tests {
         )?;
 
         assert_that!(row.width()?, eq(2));
+
         Ok(())
     }
 

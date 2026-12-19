@@ -102,11 +102,13 @@ mod tests {
     #[test]
     fn test_dict_macro_creates_a_dictionary_with_basic_key_value_pairs() {
         let actual = dict! { "foo": 1, bar: "baz", "num": 3_i64 };
+
         let expected = Dictionary::from_iter([
             ("bar", Object::from("baz")),
             ("foo", Object::from(1)),
             ("num", Object::from(3_i64)),
         ]);
+
         assert_eq!(actual, expected);
     }
 
@@ -122,6 +124,7 @@ mod tests {
     #[test]
     fn test_dictionary_ext_get_t_when_key_exists_returns_typed_value() {
         let dict = dict! { "foo": "42" };
+
         assert_that!(
             (dict.get_t::<nvim_oxi::String>("bar")).map(|_| ()),
             err(result_of!(
@@ -132,6 +135,7 @@ mod tests {
         assert_eq!(dict.get_t::<nvim_oxi::String>("foo").unwrap(), "42");
 
         let dict = dict! { "foo": 42 };
+
         assert_that!(
             (dict.get_t::<nvim_oxi::String>("foo")).map(|_| ()),
             err(result_of!(
@@ -147,6 +151,7 @@ mod tests {
         assert_eq!(dict.get_dict(&["bar"]).unwrap(), None);
 
         let dict = dict! { "foo": 42 };
+
         assert_that!(
             (dict.get_dict(&["foo"])).map(|_| ()),
             err(result_of!(

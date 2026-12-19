@@ -66,8 +66,10 @@ impl SelectionClickTracker {
     ) -> SelectionClickOutcome {
         let Some(target) = click_target(position, regions, frame_buffer) else {
             self.reset();
+
             return SelectionClickOutcome::Single;
         };
+
         self.record_target(target, now)
     }
 
@@ -76,6 +78,7 @@ impl SelectionClickTracker {
             .previous
             .as_ref()
             .is_some_and(|previous| previous.target.region_state(regions) == ClickTargetRegion::Present);
+
         if !keep_previous {
             self.reset();
         }
@@ -93,12 +96,15 @@ impl SelectionClickTracker {
                     .checked_duration_since(previous.at)
                     .is_some_and(|elapsed| elapsed <= DOUBLE_CLICK_THRESHOLD)
         });
+
         self.count = if continues_previous {
             self.count.saturating_add(1)
         } else {
             1
         };
+
         self.previous = Some(TrackedClick { at: now, target });
+
         if self.count == 2 {
             SelectionClickOutcome::Double
         } else {
@@ -119,6 +125,7 @@ impl SelectionEdgeScrollState {
             .drag
             .take()
             .and_then(|drag| matching_region(regions, drag.pane_id).map(|_| drag));
+
         self.update_pending(regions);
     }
 
@@ -147,6 +154,7 @@ impl SelectionEdgeScrollState {
     pub fn drag_position(&self, regions: &PaneRegionsSnapshot) -> Option<ClientMousePosition> {
         let drag = self.drag.as_ref()?;
         let region = matching_region(regions, drag.pane_id)?;
+
         Some(ClientMousePosition {
             row: selection_edge_row(&region, drag.direction),
             col: drag.col.clamp(region.col(), last_region_col_saturating(&region)),
@@ -157,6 +165,7 @@ impl SelectionEdgeScrollState {
         let drag = self.drag.clone()?;
         let region = matching_region(regions, drag.pane_id)?;
         let position = self.drag_position(regions)?;
+
         self.scroll_request_for(drag.direction, drag.pane_id, region.visible_top_row(), position)
     }
 
@@ -170,6 +179,7 @@ impl SelectionEdgeScrollState {
             .pending
             .pending()
             .is_some_and(|pending| pending.position == position && pending.direction == direction);
+
         if matches_pending && matches!(movement, PaneScrollLineMove::Unchanged) {
             // No-op scrolls, usually hard top/bottom scrollback bounds, do not produce a render ack. Clear only the
             // matching pending request so the held edge drag can retry without unrelated events breaking coalescing.
@@ -219,8 +229,10 @@ impl SelectionEdgeScrollState {
     ) -> Option<SelectionEdgeScrollRequest> {
         let Some(region) = drag_region else {
             self.pending = SelectionEdgeScrollPendingState::Idle;
+
             return None;
         };
+
         let (direction, row) = if let Some(direction) = forced_direction {
             (direction, selection_edge_row(region, direction))
         } else if let Some(direction) = selection_edge_direction(position, region, trigger) {
@@ -228,8 +240,10 @@ impl SelectionEdgeScrollState {
         } else {
             self.drag = None;
             self.pending = SelectionEdgeScrollPendingState::Idle;
+
             return None;
         };
+
         if self
             .pending
             .pending()
@@ -237,13 +251,16 @@ impl SelectionEdgeScrollState {
         {
             self.pending = SelectionEdgeScrollPendingState::Idle;
         }
+
         let col = position.col.clamp(region.col(), last_region_col_saturating(region));
         let pane_id = *region.id();
+
         self.drag = Some(SelectionEdgeDrag {
             col,
             direction,
             pane_id,
         });
+
         self.scroll_request_for(
             direction,
             pane_id,
@@ -262,6 +279,7 @@ impl SelectionEdgeScrollState {
         if !matches!(&self.pending, SelectionEdgeScrollPendingState::Idle) {
             return None;
         }
+
         Some(SelectionEdgeScrollRequest {
             pending: SelectionEdgeScrollPending {
                 direction,
@@ -277,14 +295,18 @@ impl SelectionEdgeScrollState {
         let Some(pending) = self.pending.pending().cloned() else {
             return;
         };
+
         let Some(region) = matching_region(regions, pending.pane_id) else {
             self.pending = SelectionEdgeScrollPendingState::Idle;
+
             return;
         };
+
         let viewport_moved = match pending.direction {
             PaneScrollDirection::Down => region.visible_top_row() > pending.previous_visible_top_row,
             PaneScrollDirection::Up => region.visible_top_row() < pending.previous_visible_top_row,
         };
+
         self.pending = if viewport_moved {
             SelectionEdgeScrollPendingState::WaitingForRender(pending)
         } else {
@@ -337,16 +359,19 @@ impl SelectionState {
         frame_buffer: &FrameBuffer,
     ) -> rootcause::Result<SelectionChange> {
         let previous = self.selected.clone();
+
         match input {
             SelectionInput::Start(position) => self.start(position, regions, frame_buffer),
             SelectionInput::Update(position) => self.update(position, frame_buffer)?,
             SelectionInput::End(position) => self.end(position, frame_buffer)?,
         }
+
         Ok(SelectionChange::between(self.selected.as_ref(), previous.as_ref()))
     }
 
     pub fn clear_if_regions_changed(&mut self, regions: &PaneRegionsSnapshot) -> SelectionChange {
         let previous = self.selected.clone();
+
         self.drag = self.drag.take().and_then(|drag| {
             matching_region(regions, *drag.region.id()).map(|region| SelectionDrag {
                 anchor: drag.anchor,
@@ -354,14 +379,17 @@ impl SelectionState {
                 region,
             })
         });
+
         self.selected = self.selected.take().and_then(|selected| {
             matching_region(regions, *selected.region.id()).map(|region| selected.with_region(region))
         });
+
         if self.selected.is_none() {
             self.cached_rows.clear();
         } else {
             self.retain_cached_rows();
         }
+
         SelectionChange::between(self.selected.as_ref(), previous.as_ref())
     }
 
@@ -388,6 +416,7 @@ impl SelectionState {
         let previous = self.selected.clone();
         self.drag = None;
         self.set_selected(word_selection_at(position, regions, frame_buffer), frame_buffer)?;
+
         Ok(SelectionChange::between(self.selected.as_ref(), previous.as_ref()))
     }
 
@@ -414,19 +443,25 @@ impl SelectionState {
     fn start(&mut self, position: ClientMousePosition, regions: &PaneRegionsSnapshot, frame_buffer: &FrameBuffer) {
         let Some(region) = regions.pane_at(position) else {
             self.clear();
+
             return;
         };
+
         let region = region.clone();
         let raw_anchor = clamp_to_region(position, &region);
+
         let Some(anchor) = content_position(selectable_position(raw_anchor, &region, frame_buffer), &region) else {
             self.clear();
+
             return;
         };
+
         self.drag = Some(SelectionDrag {
             anchor,
             raw_anchor,
             region,
         });
+
         self.selected = None;
         self.cached_rows.clear();
     }
@@ -435,12 +470,16 @@ impl SelectionState {
         let Some(drag) = &self.drag else {
             return Ok(());
         };
+
         let raw_focus = clamp_to_region(position, &drag.region);
+
         let Some(focus) = content_position(selectable_position(raw_focus, &drag.region, frame_buffer), &drag.region)
         else {
             self.set_selected(None, frame_buffer)?;
+
             return Ok(());
         };
+
         self.set_selected(
             Some(SelectionRange {
                 anchor: drag.anchor,
@@ -455,44 +494,55 @@ impl SelectionState {
         let Some(drag) = self.drag.take() else {
             return Ok(());
         };
+
         let raw_focus = clamp_to_region(position, &drag.region);
+
         let Some(focus) = content_position(selectable_position(raw_focus, &drag.region, frame_buffer), &drag.region)
         else {
             self.set_selected(None, frame_buffer)?;
+
             return Ok(());
         };
+
         let selected = (raw_focus != drag.raw_anchor).then_some(SelectionRange {
             anchor: drag.anchor,
             focus,
             region: drag.region,
         });
+
         self.set_selected(selected, frame_buffer)
     }
 
     fn set_selected(&mut self, selected: Option<SelectionRange>, frame_buffer: &FrameBuffer) -> rootcause::Result<()> {
         self.selected = selected;
         self.rebuild_selected_text(frame_buffer)?;
+
         Ok(())
     }
 
     fn rebuild_selected_text(&mut self, frame_buffer: &FrameBuffer) -> rootcause::Result<()> {
         if self.selected.is_none() {
             self.cached_rows.clear();
+
             return Ok(());
         }
 
         self.retain_cached_rows();
+
         if let Some(selection) = self.selected.as_ref() {
             cache_visible_selected_rows(&mut self.cached_rows, frame_buffer, selection)?;
         }
+
         Ok(())
     }
 
     fn retain_cached_rows(&mut self) {
         let Some(selected) = self.selected.as_ref() else {
             self.cached_rows.clear();
+
             return;
         };
+
         self.cached_rows
             .retain(|content_row, _| selected.contains_content_row(*content_row));
     }
@@ -511,11 +561,13 @@ impl SelectionRange {
         if self.region.containment(row, col) == PaneRegionContainment::Outside {
             return false;
         }
+
         let Some(position) = content_position(ClientMousePosition { row, col }, &self.region) else {
             return false;
         };
 
         let bounds = self.bounds();
+
         if position.row < bounds.start.row || position.row > bounds.end.row {
             return false;
         }
@@ -523,12 +575,15 @@ impl SelectionRange {
         if bounds.start.row == bounds.end.row {
             return position.col >= bounds.start.col && position.col <= bounds.end.col;
         }
+
         if position.row == bounds.start.row {
             return position.col >= bounds.start.col;
         }
+
         if position.row == bounds.end.row {
             return position.col <= bounds.end.col;
         }
+
         true
     }
 
@@ -539,6 +594,7 @@ impl SelectionRange {
         let viewport_end = viewport_start.saturating_add(u64::from(self.region.rows().saturating_sub(1)));
         let start = bounds.start.row.max(viewport_start);
         let end = bounds.end.row.min(viewport_end);
+
         if start > end {
             return None;
         }
@@ -552,6 +608,7 @@ impl SelectionRange {
     #[must_use]
     pub fn bounds_positions(&self) -> Option<(ClientMousePosition, ClientMousePosition)> {
         let bounds = self.bounds();
+
         Some((
             visible_position(&self.region, bounds.start)?,
             visible_position(&self.region, bounds.end)?,
@@ -579,11 +636,13 @@ impl SelectionRange {
 
     fn contains_content_row(&self, row: u64) -> bool {
         let bounds = self.bounds();
+
         row >= bounds.start.row && row <= bounds.end.row
     }
 
     fn with_region(self, region: PaneRegionSnapshot) -> Self {
         let last_col = region.cols().saturating_sub(1);
+
         Self {
             anchor: self.anchor.clamp_col(last_col),
             focus: self.focus.clamp_col(last_col),
@@ -594,11 +653,13 @@ impl SelectionRange {
 
 pub fn copy_to_clipboard(text: &str) -> rootcause::Result<()> {
     let mut bytes = text.as_bytes();
+
     Ok(file::cp_to_system_clipboard(&mut bytes).context("failed to copy muxr selection to clipboard")?)
 }
 
 pub fn changed_selection_rows(previous: Option<&SelectionRange>, next: Option<&SelectionRange>) -> Vec<u16> {
     let mut rows = BBTreeSet::new();
+
     for selection in [previous, next].into_iter().flatten() {
         if let Some((start_row, end_row)) = selection.row_bounds() {
             for row in start_row..=end_row {
@@ -606,6 +667,7 @@ pub fn changed_selection_rows(previous: Option<&SelectionRange>, next: Option<&S
             }
         }
     }
+
     rows.into_iter().collect()
 }
 
@@ -788,35 +850,44 @@ fn selected_inline_text(
     // Terminal wrap metadata is the only reliable boundary signal: full-width hard lines and soft-wrapped lines can
     // have identical cells, but only soft wraps should suppress the inline separator.
     let mut previous_row_wrap = RowWrap::EndsBeforeSoftWrap;
+
     for content_row in bounds.start.row..=bounds.end.row {
         let cached_row = cached_rows.get(&content_row)?;
+
         let start_col = if content_row == bounds.start.row {
             bounds.start.col
         } else {
             0
         };
+
         let end_col = if content_row == bounds.end.row {
             bounds.end.col
         } else {
             selection.region.cols().saturating_sub(1)
         };
+
         let selected_row = selected_row_text(cached_row.cells(), start_col, end_col, cached_row.row_wrap());
         let row_wrap = selected_row.row_wrap();
         let line = selected_row.text().trim();
+
         if line.is_empty() {
             previous_row_wrap = RowWrap::EndsBeforeSoftWrap;
             continue;
         }
+
         if !inlined.is_empty() && previous_row_wrap != RowWrap::EndsWithSoftWrap {
             inlined.push(' ');
         }
+
         inlined.push_str(line);
+
         previous_row_wrap = if content_row == bounds.end.row {
             RowWrap::EndsBeforeSoftWrap
         } else {
             row_wrap
         };
     }
+
     Some(inlined)
 }
 
@@ -827,12 +898,14 @@ fn word_selection_at(
 ) -> Option<SelectionRange> {
     let region = regions.pane_at(position)?.clone();
     let position = clamp_to_region(position, &region);
+
     if WordCell::at(frame_buffer, position.row, position.col, &region) == WordCell::No {
         return None;
     }
 
     let start_col = word_start_col(frame_buffer, position.row, position.col, &region);
     let end_col = word_end_col(frame_buffer, position.row, position.col, &region);
+
     Some(SelectionRange {
         anchor: content_position(
             ClientMousePosition {
@@ -858,6 +931,7 @@ fn click_target(
     frame_buffer: &FrameBuffer,
 ) -> Option<ClickTarget> {
     let region = regions.pane_at(position)?;
+
     if let Some(selection) = word_selection_at(position, regions, frame_buffer)
         && let Some((start, end)) = selection.bounds_positions()
     {
@@ -877,24 +951,29 @@ fn click_target(
 fn selected_text(cached_rows: &BBTreeMap<u64, CachedSelectionRow>, selection: &SelectionRange) -> Option<String> {
     let bounds = selection.bounds();
     let mut lines = Vec::new();
+
     for content_row in bounds.start.row..=bounds.end.row {
         let Some(cached_row) = cached_rows.get(&content_row) else {
             // A selected range is copyable only when every selected content row was rendered and cached; copying a
             // subset would silently drop text after skipped/coalesced edge-scroll renders.
             return None;
         };
+
         let start_col = if content_row == bounds.start.row {
             bounds.start.col
         } else {
             0
         };
+
         let end_col = if content_row == bounds.end.row {
             bounds.end.col
         } else {
             selection.region.cols().saturating_sub(1)
         };
+
         lines.push(selected_row_text(cached_row.cells(), start_col, end_col, cached_row.row_wrap()).into_text());
     }
+
     Some(lines.join("\n"))
 }
 
@@ -908,6 +987,7 @@ fn cache_visible_selected_rows(
     let viewport_end = viewport_start.saturating_add(u64::from(selection.region.rows().saturating_sub(1)));
     let start = bounds.start.row.max(viewport_start);
     let end = bounds.end.row.min(viewport_end);
+
     if start > end {
         return Ok(());
     }
@@ -916,6 +996,7 @@ fn cache_visible_selected_rows(
         let Some(visible_row) = visible_row_for_content_row(&selection.region, content_row) else {
             continue;
         };
+
         cached_rows.insert(
             content_row,
             CachedSelectionRow::new(
@@ -924,6 +1005,7 @@ fn cache_visible_selected_rows(
             ),
         );
     }
+
     Ok(())
 }
 
@@ -933,11 +1015,13 @@ fn cached_row_cells(
     region: &PaneRegionSnapshot,
 ) -> rootcause::Result<Vec<CachedSelectionCell>> {
     let mut cells = Vec::with_capacity(usize::from(region.cols()));
+
     for local_col in 0..region.cols() {
         let absolute_col = region
             .col()
             .checked_add(local_col)
             .ok_or_else(|| report!("muxr pane region column range overflowed"))?;
+
         let cell = frame_buffer.cell(row, absolute_col).map_or_else(
             || CachedSelectionCell {
                 text: String::new(),
@@ -948,8 +1032,10 @@ fn cached_row_cells(
                 width: cell.width(),
             },
         );
+
         cells.push(cell);
     }
+
     Ok(cells)
 }
 
@@ -960,22 +1046,27 @@ fn selected_row_text(
     row_wrap: RowWrap,
 ) -> SelectedRowText {
     let mut line = String::new();
+
     for local_col in start_col..=end_col {
         let Some(cell) = cells.get(usize::from(local_col)) else {
             continue;
         };
+
         if matches!(cell.width, RenderCellWidth::WideContinuation) {
             continue;
         }
+
         if cell.text.is_empty() {
             line.push(' ');
         } else {
             line.push_str(&cell.text);
         }
     }
+
     while line.ends_with(' ') {
         line.pop();
     }
+
     match row_wrap {
         RowWrap::EndsBeforeSoftWrap => SelectedRowText::EndsBeforeSoftWrap(line),
         RowWrap::EndsWithSoftWrap => SelectedRowText::EndsWithSoftWrap(line),
@@ -984,26 +1075,34 @@ fn selected_row_text(
 
 fn word_start_col(frame_buffer: &FrameBuffer, row: u16, col: u16, region: &PaneRegionSnapshot) -> u16 {
     let mut start_col = col;
+
     while start_col > region.col() {
         let previous_col = start_col.saturating_sub(1);
+
         if WordCell::at(frame_buffer, row, previous_col, region) == WordCell::No {
             break;
         }
+
         start_col = previous_col;
     }
+
     start_col
 }
 
 fn word_end_col(frame_buffer: &FrameBuffer, row: u16, col: u16, region: &PaneRegionSnapshot) -> u16 {
     let mut end_col = col;
     let last_col = last_region_col_saturating(region);
+
     while end_col < last_col {
         let next_col = end_col.saturating_add(1);
+
         if WordCell::at(frame_buffer, row, next_col, region) == WordCell::No {
             break;
         }
+
         end_col = next_col;
     }
+
     end_col
 }
 
@@ -1018,6 +1117,7 @@ impl WordCell {
         if region.containment(row, col) == PaneRegionContainment::Outside {
             return Self::No;
         }
+
         let Some(cell) = frame_buffer.cell(row, col) else {
             return Self::No;
         };
@@ -1026,12 +1126,15 @@ impl WordCell {
             let Some(previous_col) = col.checked_sub(1) else {
                 return Self::No;
             };
+
             if region.containment(row, previous_col) == PaneRegionContainment::Outside {
                 return Self::No;
             }
+
             let Some(previous_cell) = frame_buffer.cell(row, previous_col) else {
                 return Self::No;
             };
+
             return if matches!(previous_cell.width(), RenderCellWidth::Wide)
                 && CellWhitespace::from(previous_cell.text()) == CellWhitespace::NonWhitespace
             {
@@ -1073,9 +1176,11 @@ fn content_position(position: ClientMousePosition, region: &PaneRegionSnapshot) 
     if region.containment(position.row, position.col) == PaneRegionContainment::Outside {
         return None;
     }
+
     let row = region
         .visible_top_row()
         .checked_add(u64::from(position.row.saturating_sub(region.row())))?;
+
     Some(SelectionContentPosition {
         col: position.col.saturating_sub(region.col()),
         row,
@@ -1086,7 +1191,9 @@ fn visible_position(region: &PaneRegionSnapshot, position: SelectionContentPosit
     if position.col >= region.cols() {
         return None;
     }
+
     let row = visible_row_for_content_row(region, position.row)?;
+
     Some(ClientMousePosition {
         row,
         col: region.col().checked_add(position.col)?,
@@ -1096,9 +1203,11 @@ fn visible_position(region: &PaneRegionSnapshot, position: SelectionContentPosit
 fn visible_row_for_content_row(region: &PaneRegionSnapshot, row: u64) -> Option<u16> {
     let local_row = row.checked_sub(region.visible_top_row())?;
     let local_row = u16::try_from(local_row).ok()?;
+
     if local_row >= region.rows() {
         return None;
     }
+
     region.row().checked_add(local_row)
 }
 
@@ -1108,21 +1217,27 @@ fn selectable_position(
     frame_buffer: &FrameBuffer,
 ) -> ClientMousePosition {
     let position = clamp_to_region(position, region);
+
     let Some(cell) = frame_buffer.cell(position.row, position.col) else {
         return position;
     };
+
     if !matches!(cell.width(), RenderCellWidth::WideContinuation) {
         return position;
     }
+
     let Some(previous_col) = position.col.checked_sub(1) else {
         return position;
     };
+
     if region.containment(position.row, previous_col) == PaneRegionContainment::Outside {
         return position;
     }
+
     let Some(previous_cell) = frame_buffer.cell(position.row, previous_col) else {
         return position;
     };
+
     // Mouse reports can land on the continuation half of a wide cell; snap back so copy/render keeps the glyph.
     if matches!(previous_cell.width(), RenderCellWidth::Wide) {
         ClientMousePosition {
@@ -1215,6 +1330,7 @@ mod tests {
         let frame_buffer = FrameBuffer::default();
         let regions = pane_regions()?;
         let now = Instant::now();
+
         assert_that!(
             clicks.record_selection_start(ClientMousePosition { row: 0, col: 0 }, &regions, &frame_buffer, now),
             eq(SelectionClickOutcome::Single)
@@ -1223,10 +1339,12 @@ mod tests {
         let next_click_at = now
             .checked_add(Duration::from_millis(elapsed_ms))
             .ok_or_else(|| report!("muxr click tracker test instant overflowed"))?;
+
         assert_that!(
             clicks.record_selection_start(ClientMousePosition { row, col }, &regions, &frame_buffer, next_click_at),
             eq(expected_outcome)
         );
+
         Ok(())
     }
 
@@ -1255,6 +1373,7 @@ mod tests {
         let range = selection
             .range()
             .ok_or_else(|| report!("expected muxr selection range"))?;
+
         assert_that!(
             range.bounds_positions(),
             eq(Some((
@@ -1262,6 +1381,7 @@ mod tests {
                 ClientMousePosition { row: 0, col: 4 },
             )))
         );
+
         Ok(())
     }
 
@@ -1277,6 +1397,7 @@ mod tests {
             &pane_regions()?,
             &frame_buffer,
         )?;
+
         selection.apply(
             SelectionInput::End(ClientMousePosition { row: 0, col: 9 }),
             &pane_regions()?,
@@ -1284,6 +1405,7 @@ mod tests {
         )?;
 
         assert_that!(selection.selected_text(), eq(Some("eft".to_owned())));
+
         Ok(())
     }
 
@@ -1299,6 +1421,7 @@ mod tests {
             &wide_pane_regions()?,
             &frame_buffer,
         )?;
+
         selection.apply(
             SelectionInput::End(ClientMousePosition { row: 0, col: 2 }),
             &wide_pane_regions()?,
@@ -1308,6 +1431,7 @@ mod tests {
         let range = selection
             .range()
             .ok_or_else(|| report!("expected muxr wide-cell drag selection range"))?;
+
         assert_that!(
             range.bounds_positions(),
             eq(Some((
@@ -1316,6 +1440,7 @@ mod tests {
             )))
         );
         assert_that!(selection.selected_text(), eq(Some("表".to_owned())));
+
         Ok(())
     }
 
@@ -1332,6 +1457,7 @@ mod tests {
         );
 
         assert_that!(selection.selected_text(), eq(Some("right".to_owned())));
+
         Ok(())
     }
 
@@ -1357,6 +1483,7 @@ mod tests {
         let range = selection
             .range()
             .ok_or_else(|| report!("expected muxr wide-cell selection range"))?;
+
         assert_that!(
             range.bounds_positions(),
             eq(Some((
@@ -1365,6 +1492,7 @@ mod tests {
             )))
         );
         assert_that!(selection.selected_text(), eq(Some("表".to_owned())));
+
         Ok(())
     }
 
@@ -1379,11 +1507,13 @@ mod tests {
             &three_row_pane_regions(10)?,
             &frame_buffer,
         )?;
+
         selection.apply(
             SelectionInput::End(ClientMousePosition { row: 1, col: 1 }),
             &three_row_pane_regions(10)?,
             &frame_buffer,
         )?;
+
         frame_buffer.apply(RenderUpdate::Baseline(three_row_render_baseline("zz", "aa", "bb")?))?;
 
         assert_that!(
@@ -1394,6 +1524,7 @@ mod tests {
         let range = selection
             .range()
             .ok_or_else(|| report!("expected muxr scrolled selection range"))?;
+
         assert_that!(
             range.bounds_positions(),
             eq(Some((
@@ -1402,6 +1533,7 @@ mod tests {
             )))
         );
         assert_that!(selection.selected_text(), eq(Some("bb".to_owned())));
+
         Ok(())
     }
 
@@ -1416,17 +1548,22 @@ mod tests {
             &three_row_pane_regions(9)?,
             &frame_buffer,
         )?;
+
         selection.apply(
             SelectionInput::Update(ClientMousePosition { row: 2, col: 1 }),
             &three_row_pane_regions(9)?,
             &frame_buffer,
         )?;
+
         frame_buffer.apply(RenderUpdate::Baseline(three_row_render_baseline("bb", "cc", "dd")?))?;
+
         assert_that!(
             selection.clear_if_regions_changed(&three_row_pane_regions(10)?),
             eq(SelectionChange::Changed)
         );
+
         selection.refresh_visible_rows(&frame_buffer)?;
+
         selection.apply(
             SelectionInput::Update(ClientMousePosition { row: 2, col: 1 }),
             &three_row_pane_regions(10)?,
@@ -1434,6 +1571,7 @@ mod tests {
         )?;
 
         assert_that!(selection.selected_text(), eq(Some("aa\nbb\ncc\ndd".to_owned())));
+
         Ok(())
     }
 
@@ -1448,6 +1586,7 @@ mod tests {
             &two_row_pane_regions(10)?,
             &frame_buffer,
         )?;
+
         selection.apply(
             SelectionInput::End(ClientMousePosition { row: 1, col: 2 }),
             &two_row_pane_regions(10)?,
@@ -1455,15 +1594,18 @@ mod tests {
         )?;
 
         assert_that!(selection.selected_inline_text(), eq(Some("let value + 2".to_owned())));
+
         Ok(())
     }
 
     #[test]
     fn test_selection_state_selected_inline_text_when_wrap_splits_word_continues_word() -> rootcause::Result<()> {
         let mut frame_buffer = FrameBuffer::default();
+
         frame_buffer.apply(RenderUpdate::Baseline(two_row_render_baseline(
             8, "(reasoni", "ng 54)",
         )?))?;
+
         let mut selection = SelectionState::default();
 
         selection.apply(
@@ -1471,6 +1613,7 @@ mod tests {
             &two_row_pane_regions_with_wraps(8, [RowWrap::EndsWithSoftWrap, RowWrap::EndsBeforeSoftWrap])?,
             &frame_buffer,
         )?;
+
         selection.apply(
             SelectionInput::End(ClientMousePosition { row: 1, col: 5 }),
             &two_row_pane_regions_with_wraps(8, [RowWrap::EndsWithSoftWrap, RowWrap::EndsBeforeSoftWrap])?,
@@ -1478,17 +1621,20 @@ mod tests {
         )?;
 
         assert_that!(selection.selected_inline_text(), eq(Some("(reasoning 54)".to_owned())));
+
         Ok(())
     }
 
     #[test]
     fn test_selection_state_selected_inline_text_when_wrap_splits_number_continues_number() -> rootcause::Result<()> {
         let mut frame_buffer = FrameBuffer::default();
+
         frame_buffer.apply(RenderUpdate::Baseline(two_row_render_baseline(
             27,
             "output=107,820 (reasoning 5",
             "4,014)",
         )?))?;
+
         let mut selection = SelectionState::default();
 
         selection.apply(
@@ -1496,6 +1642,7 @@ mod tests {
             &two_row_pane_regions_with_wraps(27, [RowWrap::EndsWithSoftWrap, RowWrap::EndsBeforeSoftWrap])?,
             &frame_buffer,
         )?;
+
         selection.apply(
             SelectionInput::End(ClientMousePosition { row: 1, col: 5 }),
             &two_row_pane_regions_with_wraps(27, [RowWrap::EndsWithSoftWrap, RowWrap::EndsBeforeSoftWrap])?,
@@ -1506,6 +1653,7 @@ mod tests {
             selection.selected_inline_text(),
             eq(Some("output=107,820 (reasoning 54,014)".to_owned()))
         );
+
         Ok(())
     }
 
@@ -1520,6 +1668,7 @@ mod tests {
             &two_row_pane_regions(4)?,
             &frame_buffer,
         )?;
+
         selection.apply(
             SelectionInput::End(ClientMousePosition { row: 1, col: 3 }),
             &two_row_pane_regions(4)?,
@@ -1527,6 +1676,7 @@ mod tests {
         )?;
 
         assert_that!(selection.selected_inline_text(), eq(Some("WARN next".to_owned())));
+
         Ok(())
     }
 
@@ -1535,6 +1685,7 @@ mod tests {
     {
         let style = RenderStyle::default();
         let mut frame_buffer = FrameBuffer::default();
+
         frame_buffer.apply(RenderUpdate::Baseline(two_row_render_baseline_cells(
             3,
             vec![
@@ -1544,6 +1695,7 @@ mod tests {
             ],
             padded_render_cells(3, "b"),
         )?))?;
+
         let mut selection = SelectionState::default();
 
         selection.apply(
@@ -1551,6 +1703,7 @@ mod tests {
             &two_row_pane_regions_with_wraps(3, [RowWrap::EndsWithSoftWrap, RowWrap::EndsBeforeSoftWrap])?,
             &frame_buffer,
         )?;
+
         selection.apply(
             SelectionInput::End(ClientMousePosition { row: 1, col: 0 }),
             &two_row_pane_regions_with_wraps(3, [RowWrap::EndsWithSoftWrap, RowWrap::EndsBeforeSoftWrap])?,
@@ -1558,6 +1711,7 @@ mod tests {
         )?;
 
         assert_that!(selection.selected_inline_text(), eq(Some("a表b".to_owned())));
+
         Ok(())
     }
 
@@ -1572,17 +1726,22 @@ mod tests {
             &three_row_pane_regions(9)?,
             &frame_buffer,
         )?;
+
         selection.apply(
             SelectionInput::Update(ClientMousePosition { row: 2, col: 1 }),
             &three_row_pane_regions(9)?,
             &frame_buffer,
         )?;
+
         frame_buffer.apply(RenderUpdate::Baseline(three_row_render_baseline("ee", "ff", "gg")?))?;
+
         assert_that!(
             selection.clear_if_regions_changed(&three_row_pane_regions(13)?),
             eq(SelectionChange::Changed)
         );
+
         selection.refresh_visible_rows(&frame_buffer)?;
+
         selection.apply(
             SelectionInput::Update(ClientMousePosition { row: 2, col: 1 }),
             &three_row_pane_regions(13)?,
@@ -1590,6 +1749,7 @@ mod tests {
         )?;
 
         assert_that!(selection.selected_text(), eq(None));
+
         Ok(())
     }
 
@@ -1661,6 +1821,7 @@ mod tests {
 
     fn wide_render_baseline() -> rootcause::Result<RenderBaseline> {
         let style = RenderStyle::default();
+
         RenderBaseline::new(
             1,
             TerminalSize::new(3, 1)?,
@@ -1728,9 +1889,11 @@ mod tests {
 
     fn padded_render_cells(cols: u16, text: &str) -> Vec<RenderCell> {
         let mut cells = text.chars().map(render_cell).collect::<Vec<_>>();
+
         while cells.len() < usize::from(cols) {
             cells.push(render_cell(' '));
         }
+
         cells
     }
 

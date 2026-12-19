@@ -23,6 +23,7 @@ impl TerminalSize {
     pub fn new(cols: u16, rows: u16) -> rootcause::Result<Self> {
         let cols =
             TerminalDimension::try_new(cols).map_err(|_| report!("invalid muxr terminal size").attach("cols=0"))?;
+
         let rows =
             TerminalDimension::try_new(rows).map_err(|_| report!("invalid muxr terminal size").attach("rows=0"))?;
 
@@ -106,6 +107,7 @@ mod tests {
         #[case] rows: u16,
     ) -> rootcause::Result<()> {
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&RawTerminalSize { cols, rows })?;
+
         assert_that!(
             rkyv::access::<rkyv::Archived<TerminalSize>, rkyv::rancor::Error>(&bytes).map(|_| ()),
             err(anything())
@@ -114,6 +116,7 @@ mod tests {
             rkyv::from_bytes::<TerminalSize, rkyv::rancor::Error>(&bytes),
             err(anything())
         );
+
         Ok(())
     }
 
@@ -137,6 +140,7 @@ mod tests {
 
         assert_that!(size.cols(), eq(120));
         assert_that!(size.rows(), eq(40));
+
         Ok(())
     }
 }

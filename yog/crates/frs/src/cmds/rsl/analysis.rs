@@ -45,6 +45,7 @@ impl RulePlan<'_> {
 
     fn record(&mut self, change: &impl RuleChange, status: FixStatus) {
         let start = change.span().start();
+
         self.findings.push(Finding {
             position: SourcePosition {
                 line: start.line,
@@ -112,11 +113,14 @@ mod tests {
             original: "old",
             replacement: "new",
         };
+
         let mut plan = RulePlan {
             edits: SourceEditor::new("old"),
             findings: Vec::new(),
         };
+
         plan.record_blocked(&change, CustomReason);
+
         let output = RslOutput {
             reports: vec![FileReport {
                 path: PathBuf::from("input.rs"),

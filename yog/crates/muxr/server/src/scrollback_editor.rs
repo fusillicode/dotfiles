@@ -95,6 +95,7 @@ impl ScrollbackEditorCmdAction {
         if matches!(editor_activity, ScrollbackEditorActivity::Inactive) {
             return Self::Run(cmd);
         }
+
         match cmd {
             ClientCmd::ClosePane => Self::Restore,
             ClientCmd::OpenScrollbackEditor
@@ -122,8 +123,10 @@ pub fn handle_open_client_request(
     if state.scrollback_editor.is_some() {
         return Ok(ScrollbackEditorOpenClientOutcome::AlreadyOpen);
     }
+
     let previous_pane = state.layout.active_pane_id()?;
     state.input_mode = ServerInputMode::Normal;
+
     let opened = open(
         state.config,
         state.layout,
@@ -132,7 +135,9 @@ pub fn handle_open_client_request(
         &state.terminal_size,
         dump_style,
     )?;
+
     let editor_pane_id = opened.state.editor_pane_id();
+
     Ok(ScrollbackEditorOpenClientOutcome::Opened {
         editor: opened.state,
         editor_pane_id,
@@ -159,12 +164,15 @@ pub fn restore_before_reap_if_needed(
     if state.scrollback_editor.is_none() {
         return Ok(ScrollbackEditorRestoreOutcome::unchanged());
     }
+
     if state.runtimes.exited_panes()?.is_empty() {
         return Ok(ScrollbackEditorRestoreOutcome::unchanged());
     }
+
     // Reap only against the real pane tree. The editor tree is attached-client-local; restoring first avoids
     // persisting a temporary `nvim` pane or reaping a hidden original pane against the wrong layout.
     write_focus_lost_if_live(state.scrollback_editor.as_ref(), state.runtimes)?;
+
     restore_without_render(state)
 }
 
@@ -172,7 +180,9 @@ pub fn restore_without_render(state: &mut ClientSessionState<'_>) -> rootcause::
     let Some(editor) = state.scrollback_editor.take() else {
         return Ok(ScrollbackEditorRestoreOutcome::unchanged());
     };
+
     let editor_pane_id = editor.editor_pane_id();
+
     restore(
         state.config,
         state.layout,
@@ -180,6 +190,7 @@ pub fn restore_without_render(state: &mut ClientSessionState<'_>) -> rootcause::
         &mut state.pane_fullscreen,
         editor,
     )?;
+
     Ok(ScrollbackEditorRestoreOutcome {
         editor_pane_id: Some(editor_pane_id),
     })
@@ -192,16 +203,21 @@ pub fn write_focus_lost_if_live(
     let Some(editor) = editor else {
         return Ok(());
     };
+
     let editor_pane_id = editor.editor_pane_id();
+
     if !runtimes.pane_ids().contains(&editor_pane_id) {
         return Ok(());
     }
+
     let handle = runtimes.handle(editor_pane_id)?;
+
     if handle.exit_state() == crate::pty::PtyExitState::Running {
         // The editor is about to be restored or closed while focus is active. Notify focus-reporting apps before the
         // PTY disappears; the restored original pane receives FocusGained after restore.
         handle.write_focus_event(TerminalFocusEvent::Lost)?;
     }
+
     Ok(())
 }
 
@@ -215,6 +231,7 @@ impl SessionLayout {
         let editor_pane_id = PaneId::new(self.next_pane_number()?)?;
         let tab = self.active_tab_mut()?;
         let active_pane = tab.active_pane;
+
         let focus_seq = tab
             .pane_tree
             .pane_mut(active_pane)
@@ -222,6 +239,7 @@ impl SessionLayout {
                 report!("muxr active pane is missing from server layout").attach(format!("pane_id={active_pane}"))
             })?
             .focus_seq;
+
         let editor_pane = Pane {
             attention_state: PaneAttentionState::Idle,
             cmd_label: metadata.cmd_label.clone(),
@@ -238,7 +256,9 @@ impl SessionLayout {
                 report!("muxr active pane is missing from server layout").attach(format!("pane_id={active_pane}"))
             );
         }
+
         tab.active_pane = editor_pane_id;
+
         Ok(editor_pane_id)
     }
 }
@@ -248,6 +268,7 @@ impl PaneTree {
         match self {
             Self::Pane(pane) if pane.id == pane_id => {
                 *pane = new_pane;
+
                 Ok(PaneReplacement::Replaced)
             }
             Self::Pane(_) => Ok(PaneReplacement::Missing),
@@ -255,6 +276,7 @@ impl PaneTree {
                 if first.replace_pane(pane_id, new_pane.clone())? == PaneReplacement::Replaced {
                     return Ok(PaneReplacement::Replaced);
                 }
+
                 second.replace_pane(pane_id, new_pane)
             }
         }
@@ -279,26 +301,31 @@ fn open(
     let original_layout = layout.clone();
     let original_fullscreen = pane_fullscreen.clone();
     let original_pane_id = layout.active_pane_id()?;
+
     let original_pane = layout
         .pane(original_pane_id)
         .ok_or_else(|| {
             report!("muxr active pane is missing from server layout").attach(format!("pane_id={original_pane_id}"))
         })?
         .clone();
+
     let editor_size = active_pane_editor_size(layout, pane_fullscreen, terminal_size)?;
     let dump_path = create_focused_pane_dump(config, layout, runtimes, dump_style)?;
     let editor_cmd = editor_cmd(config.user_config.scrollback.editor, &dump_path)?;
+
     let metadata = SessionMetadata {
         cmd_label: SCROLLBACK_EDITOR_TITLE.to_owned(),
         cwd: original_pane.cwd.clone(),
         started_at: crate::server::unix_timestamp_millis()?,
     };
+
     let editor_pane_id = match layout.replace_active_pane_with_scrollback_editor(metadata) {
         Ok(editor_pane_id) => editor_pane_id,
         Err(error) => {
             return Err(remove_scrollback_dump_file_after_error(&dump_path, error));
         }
     };
+
     pane_fullscreen.replace_active_tab_pane(layout, original_pane_id, editor_pane_id);
 
     if let Err(error) = runtimes.spawn_cmd_pane(
@@ -311,6 +338,7 @@ fn open(
     ) {
         *layout = original_layout;
         *pane_fullscreen = original_fullscreen;
+
         return Err(remove_scrollback_dump_file_after_error(
             &dump_path,
             error.attach("failed to spawn muxr scrollback editor"),
@@ -334,6 +362,7 @@ fn create_focused_pane_dump(
     dump_style: ScrollbackDumpStyle,
 ) -> rootcause::Result<PathBuf> {
     let pane_id = layout.active_pane_id()?;
+
     write_scrollback_dump_file(&config.paths.root, pane_id, dump_style, |file| {
         runtimes.write_scrollback_dump(pane_id, dump_style, file)
     })
@@ -353,24 +382,30 @@ fn restore(
     let mut original_layout = editor.original_layout;
     let _synced = runtimes.sync_layout_terminal_titles(&mut original_layout);
     let original_tab_id = original_layout.active_tab;
+
     let original_tab = original_layout
         .entries
         .into_iter()
         .find(|tab| tab.id == original_tab_id)
         .ok_or_else(|| report!("muxr original scrollback editor tab is missing"))?;
+
     let current_active_tab = layout.active_tab;
+
     if let Some(tab) = layout.entries.iter_mut().find(|tab| tab.id == original_tab.id) {
         *tab = original_tab;
     } else {
         layout.entries.push(original_tab);
     }
+
     if layout.entries.iter().any(|tab| tab.id == current_active_tab) {
         layout.active_tab = current_active_tab;
     } else {
         layout.active_tab = original_tab_id;
     }
+
     *pane_fullscreen = editor.original_fullscreen;
     persisted::write_metadata(&config.paths, layout)?;
+
     Ok(())
 }
 
@@ -381,6 +416,7 @@ fn active_pane_editor_size(
 ) -> rootcause::Result<TerminalSize> {
     let active_pane = layout.active_pane_id()?;
     let pane_layout = pane_fullscreen.pane_layout(layout, terminal_size)?;
+
     let active_region = pane_layout
         .regions()
         .iter()
@@ -388,6 +424,7 @@ fn active_pane_editor_size(
         .ok_or_else(|| {
             report!("muxr active pane is missing from visible layout").attach(format!("pane_id={active_pane}"))
         })?;
+
     TerminalSize::new(active_region.area.size.cols, active_region.area.size.rows)
 }
 
@@ -397,7 +434,9 @@ fn editor_cmd(config: ScrollbackEditorConfig, dump_path: &Path) -> rootcause::Re
         .iter()
         .map(|arg| expanded_editor_arg(arg))
         .collect::<Vec<_>>();
+
     args.push(dump_path.to_string_lossy().into_owned());
+
     ShellCmd::with_args(config.program, args)
 }
 
@@ -405,6 +444,7 @@ fn expanded_editor_arg(raw: &str) -> String {
     let Some(rest) = raw.strip_prefix("~/") else {
         return raw.to_owned();
     };
+
     env::var_os("HOME").map_or_else(
         || raw.to_owned(),
         |home| PathBuf::from(home).join(rest).to_string_lossy().into_owned(),
@@ -421,16 +461,19 @@ fn write_scrollback_dump_file(
     fs::create_dir_all(&dump_dir).context("failed to create muxr scrollback dump directory")?;
 
     let path = dump_dir.join(scrollback_dump_file_name(pane_id, dump_style)?);
+
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&path)
         .context("failed to create muxr scrollback dump file")?;
+
     if let Err(error) =
         write_dump(&mut file).and_then(|()| Ok(file.flush().context("failed to flush muxr scrollback dump file")?))
     {
         return Err(remove_scrollback_dump_file_after_error(&path, error));
     }
+
     Ok(path)
 }
 
@@ -439,6 +482,7 @@ fn scrollback_dump_file_name(pane_id: PaneId, dump_style: ScrollbackDumpStyle) -
         .duration_since(UNIX_EPOCH)
         .context("failed to read system time for muxr scrollback dump")?
         .as_nanos();
+
     Ok(format!(
         "{}-{timestamp}-{}.{}",
         pane_id,
@@ -469,6 +513,7 @@ fn remove_scrollback_dump_file_with_event(event: &str, path: &Path) {
 
 fn remove_scrollback_dump_file_after_error(path: &Path, error: impl Into<Report>) -> Report {
     remove_scrollback_dump_file_with_event("remove_dump_after_error", path);
+
     error.into()
 }
 
@@ -540,6 +585,7 @@ mod tests {
         let tempdir = tempfile::tempdir()?;
         let mut config = server_test_helpers::server_config(tempdir.path(), "work")?;
         let mut user_config = MuxrConfig::new()?;
+
         user_config.scrollback.editor = muxr_config::ScrollbackEditorConfig {
             program: "/bin/sh",
             args: &[
@@ -551,10 +597,12 @@ mod tests {
                 "muxr-test-scrollback-editor",
             ],
         };
+
         config.user_config = Arc::new(user_config);
         config.shell_cmd = server_test_helpers::shell_cmd_with_args("/bin/sh", &["-c", "sleep 30"]);
         let terminal_size = TerminalSize::new(80, 24)?;
         let mut layout = SessionLayout::initial(&config.session, state_test_helpers::metadata("sh", 1))?;
+
         let mut runtimes = PaneRuntimes::spawn_for_start_seed(
             &config,
             &SessionStartSeed {
@@ -564,7 +612,9 @@ mod tests {
             &terminal_size,
             Arc::new(tokio::sync::Notify::new()),
         )?;
+
         let mut pane_fullscreen = PaneFullscreen::default();
+
         let opened = crate::scrollback_editor::tests::open(
             &config,
             &mut layout,
@@ -573,12 +623,14 @@ mod tests {
             &terminal_size,
             config.user_config.scrollback.dump_style,
         )?;
+
         let editor_pane_id = opened.state.editor_pane_id();
         wait_for_runtime_snapshot_contains(&runtimes, editor_pane_id, "ready")?;
 
         crate::scrollback_editor::tests::write_focus_lost_if_live(Some(&opened.state), &runtimes)?;
 
         wait_for_runtime_snapshot_contains(&runtimes, editor_pane_id, "1b 5b 4f")?;
+
         Ok(())
     }
 
@@ -603,6 +655,7 @@ mod tests {
             path.extension().and_then(|extension| extension.to_str()),
             eq(Some("txt"))
         );
+
         Ok(())
     }
 
@@ -613,10 +666,12 @@ mod tests {
 
         let log = crate::session::tracing::collect_test_log(&config.session, || {
             crate::scrollback_editor::tests::remove_scrollback_dump_file(&tempdir.path().join("missing.txt"));
+
             Ok(())
         })?;
 
         assert_that!(log, not(contains_substring("kind=\"scrollback_cleanup_failed\"")));
+
         Ok(())
     }
 
@@ -642,18 +697,22 @@ mod tests {
         let cmd = crate::scrollback_editor::tests::editor_cmd(config, Path::new("muxr-scrollback.txt"))?;
 
         assert_that!(cmd.label_with_args(), eq(expected));
+
         Ok(())
     }
 
     #[test]
     fn test_replace_active_pane_with_scrollback_editor_preserves_split_shape() -> rootcause::Result<()> {
         let mut layout = state_test_helpers::layout("work")?;
+
         let original_pane_id = layout.split_active_pane(
             muxr_config::MuxrConfig::new()?.layout,
             state_test_helpers::metadata("sh", 2),
             PaneSplitAxis::Vertical,
         )?;
+
         state_test_helpers::force_balanced_test_split_ratio(&mut layout)?;
+
         let original_regions =
             state_test_helpers::layout_active_tab_pane_regions(&layout, &TerminalSize::new(80, 24)?)?;
 
@@ -680,6 +739,7 @@ mod tests {
                 ),
             ])
         );
+
         Ok(())
     }
 
@@ -690,13 +750,16 @@ mod tests {
         let config = server_test_helpers::server_config(tempdir.path(), "work")?;
         let size = TerminalSize::new(80, 24)?;
         let mut layout = state_test_helpers::layout("work")?;
+
         layout.split_active_pane(
             muxr_config::MuxrConfig::new()?.layout,
             state_test_helpers::metadata("sh", 2),
             PaneSplitAxis::Vertical,
         )?;
+
         state_test_helpers::force_balanced_test_split_ratio(&mut layout)?;
         let original_layout = layout.clone();
+
         let mut runtimes = PaneRuntimes::spawn_for_start_seed(
             &config,
             &SessionStartSeed {
@@ -706,6 +769,7 @@ mod tests {
             &size,
             std::sync::Arc::new(tokio::sync::Notify::new()),
         )?;
+
         let dump_path = crate::scrollback_editor::tests::write_scrollback_dump_file(
             &config.paths.root,
             original_layout.active_pane_id()?,
@@ -716,9 +780,12 @@ mod tests {
                     .context("failed to write test scrollback dump")?)
             },
         )?;
+
         let editor_pane_id = layout
             .replace_active_pane_with_scrollback_editor(state_test_helpers::metadata(SCROLLBACK_EDITOR_TITLE, 3))?;
+
         let editor_cwd = tempdir.path().to_string_lossy().into_owned();
+
         runtimes.spawn_cmd_pane(
             editor_pane_id,
             &editor_cwd,
@@ -727,17 +794,20 @@ mod tests {
             &config,
             &size,
         )?;
+
         let state = ScrollbackEditorState {
             dump_path: dump_path.clone(),
             editor_pane_id,
             original_fullscreen: PaneFullscreen::default(),
             original_layout: original_layout.clone(),
         };
+
         let layout_dir = config
             .paths
             .layout
             .parent()
             .ok_or_else(|| report!("expected test layout path parent"))?;
+
         fs::create_dir_all(layout_dir).context("failed to create test layout directory")?;
         let mut fullscreen = PaneFullscreen::default();
 
@@ -750,6 +820,7 @@ mod tests {
         );
         assert_that!(runtimes.pane_ids(), not(contains(eq(editor_pane_id))));
         assert_that!(dump_path.exists(), eq(false));
+
         Ok(())
     }
 
@@ -758,23 +829,27 @@ mod tests {
     {
         let user_config = MuxrConfig::new()?;
         let mut layout = state_test_helpers::layout("work")?;
+
         layout.split_active_pane(
             user_config.layout,
             state_test_helpers::metadata("sh", 2),
             PaneSplitAxis::Vertical,
         )?;
+
         let original_layout = layout.clone();
         let hidden_original_pane_id = layout.active_pane_id()?;
         let visible_pane_id = PaneId::new(1)?;
         let mut tracked_processes = PaneTrackedProcesses::default();
         let then = Instant::now();
         tracked_processes.observe_pane_cmd(&user_config, visible_pane_id, &fg_tracked_process("claude"), then);
+
         tracked_processes.observe_pane_cmd(
             &user_config,
             hidden_original_pane_id,
             &fg_tracked_process("claude"),
             then,
         );
+
         layout.replace_active_pane_with_scrollback_editor(state_test_helpers::metadata(SCROLLBACK_EDITOR_TITLE, 3))?;
 
         let attention =
@@ -786,7 +861,9 @@ mod tests {
                 pane_ids: vec![visible_pane_id]
             })
         );
+
         let editor_snapshot = tracked_processes.snapshot(&layout);
+
         assert_that!(
             editor_snapshot
                 .panes()
@@ -796,12 +873,15 @@ mod tests {
         );
         assert_that!(tracked_processes.next_quiet_deadline(&layout)?, eq(None));
         let snapshot = tracked_processes.snapshot(&original_layout);
+
         let hidden_original = snapshot
             .panes()
             .find(|(pane_id, _pane)| *pane_id == hidden_original_pane_id)
             .map(|(_pane_id, pane)| pane)
             .ok_or_else(|| report!("expected hidden original pane tracked state"))?;
+
         assert_that!(hidden_original.state(), eq(TrackedProcessState::Busy));
+
         Ok(())
     }
 
@@ -816,8 +896,10 @@ mod tests {
             if rendered.contains(needle) {
                 return Self::Contains;
             }
+
             let needle_tokens = needle.split_whitespace().collect::<Vec<_>>();
             let rendered_tokens = rendered.split_whitespace().collect::<Vec<_>>();
+
             if rendered_tokens
                 .windows(needle_tokens.len())
                 .any(|window| window == needle_tokens.as_slice())
@@ -835,22 +917,27 @@ mod tests {
         needle: &str,
     ) -> rootcause::Result<()> {
         let started_at = Instant::now();
+
         loop {
             let snapshot = runtimes
                 .handle(pane_id)?
                 .pane_render_snapshot(crate::terminal::TerminalSnapshotScope::Full)?;
+
             let rendered = snapshot
                 .terminal()
                 .rows()
                 .iter()
                 .flat_map(|row| row.cells().iter().map(RenderCell::text))
                 .collect::<String>();
+
             if SnapshotMatch::from_rendered(&rendered, needle) == SnapshotMatch::Contains {
                 return Ok(());
             }
+
             if started_at.elapsed() > Duration::from_secs(2) {
                 return Err(report!("timed out waiting for muxr runtime snapshot").attach(rendered));
             }
+
             thread::sleep(Duration::from_millis(10));
         }
     }

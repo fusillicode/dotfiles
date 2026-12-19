@@ -61,6 +61,7 @@ pub fn get(
         "--json",
         "number,title,author,mergeStateStatus,updatedAt",
     ];
+
     if let Some(s) = search.filter(|s| !s.is_empty()) {
         args.extend(["--search", s]);
     }
@@ -94,6 +95,7 @@ pub fn merge(pr_number: usize) -> rootcause::Result<()> {
             &format!("{pr_number}"),
         ])
         .exec()?;
+
     Ok(())
 }
 
@@ -106,6 +108,7 @@ pub fn approve(pr_number: usize) -> rootcause::Result<()> {
     Command::new("gh")
         .args(["pr", "review", &format!("{pr_number}"), "--approve"])
         .exec()?;
+
     Ok(())
 }
 
@@ -118,6 +121,7 @@ pub fn dependabot_rebase(pr_number: usize) -> rootcause::Result<()> {
     Command::new("gh")
         .args(["pr", "comment", &format!("{pr_number}"), "--body", "@dependabot rebase"])
         .exec()?;
+
     Ok(())
 }
 
@@ -137,6 +141,7 @@ pub fn enable_auto_merge(pr_number: usize) -> rootcause::Result<()> {
             "--delete-branch",
         ])
         .exec()?;
+
     Ok(())
 }
 
@@ -148,9 +153,11 @@ pub fn create(title: &str) -> rootcause::Result<String> {
     if title.is_empty() {
         bail!("error cannot create GitHub PR with empty title");
     }
+
     let output = Command::new("gh")
         .args(["pr", "create", "--title", title, "--body", ""])
         .exec()?;
+
     ytil_cmd::extract_success_output(&output)
 }
 
@@ -188,6 +195,7 @@ mod tests {
         let json = format!(
             r#"{{"number":1,"title":"t","author":{{"login":"a","is_bot":false}},"mergeStateStatus":"{status_str}","updatedAt":"2024-01-01T00:00:00Z"}}"#
         );
+
         assert_that!(
             serde_json::from_str::<PullRequest>(&json),
             ok(result_of!(|pr: &PullRequest| pr.merge_state, eq(expected)))

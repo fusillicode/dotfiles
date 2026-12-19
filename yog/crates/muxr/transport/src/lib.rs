@@ -46,9 +46,11 @@ impl ClientConnection {
     /// - The socket connection fails.
     pub async fn connect(path: &Path) -> rootcause::Result<Self> {
         let path = SocketPath::try_new(path)?.into_inner();
+
         let name = path
             .to_fs_name::<GenericFilePath>()
             .context("failed to build muxr socket name")?;
+
         let stream = ConnectOptions::new()
             .name(name)
             .connect_tokio()
@@ -83,6 +85,7 @@ impl ClientConnection {
     #[must_use]
     fn from_stream(stream: Stream) -> Self {
         let (writer, reader) = frame_socket(stream);
+
         Self {
             reader: ClientEventReader { reader },
             writer: ClientRequestWriter { writer },
@@ -152,6 +155,7 @@ impl ServerConnection {
     #[must_use]
     fn from_stream(stream: Stream) -> Self {
         let (writer, reader) = frame_socket(stream);
+
         Self { reader, writer }
     }
 }
@@ -196,9 +200,11 @@ impl ServerListener {
     /// - The socket cannot be bound.
     pub fn bind(path: &Path) -> rootcause::Result<Self> {
         let path = SocketPath::try_new(path)?.into_inner();
+
         let name = path
             .to_fs_name::<GenericFilePath>()
             .context("failed to build muxr socket name")?;
+
         let listener = ListenerOptions::new()
             .name(name)
             .create_tokio()
@@ -233,6 +239,7 @@ fn frame_socket(stream: Stream) -> (LocalFrameWriter, FrameReader) {
 fn frame_codec() -> LengthDelimitedCodec {
     let mut codec = LengthDelimitedCodec::new();
     codec.set_max_frame_length(MAX_FRAME_LENGTH);
+
     codec
 }
 
@@ -304,6 +311,7 @@ where
         .send(frame)
         .await
         .context("failed to write muxr transport frame")?;
+
     Ok(())
 }
 
@@ -324,10 +332,13 @@ where
         // A cancelled send keeps its owned frame and byte offset here, so the next send finishes it before framing
         // another payload. This prevents timeout cancellation from corrupting the byte stream.
         self.write_pending().await?;
+
         if frame.len() > MAX_FRAME_LENGTH {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "frame size too big"));
         }
+
         self.pending = Some(PendingFrame::new(frame)?);
+
         self.write_pending().await
     }
 
@@ -340,34 +351,43 @@ where
                         "invalid muxr frame write offset",
                     ));
                 };
+
                 let slices = [IoSlice::new(header), IoSlice::new(&pending.payload)];
+
                 self.writer.write_vectored(&slices).await?
             } else {
                 let payload_offset = pending.written.saturating_sub(FRAME_HEADER_LENGTH);
+
                 let Some(payload) = pending.payload.get(payload_offset..) else {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
                         "invalid muxr frame write offset",
                     ));
                 };
+
                 let slices = [IoSlice::new(payload)];
+
                 self.writer.write_vectored(&slices).await?
             };
+
             if written == 0 {
                 return Err(io::Error::new(
                     io::ErrorKind::WriteZero,
                     "failed to write muxr transport frame",
                 ));
             }
+
             pending.written = pending
                 .written
                 .checked_add(written)
                 .filter(|total| *total <= pending.total_len())
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid muxr frame write count"))?;
+
             if pending.written == pending.total_len() {
                 self.pending = None;
             }
         }
+
         Ok(())
     }
 }
@@ -382,6 +402,7 @@ impl PendingFrame {
     fn new(payload: Bytes) -> io::Result<Self> {
         let length = u32::try_from(payload.len())
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "frame size too big"))?;
+
         Ok(Self {
             header: length.to_be_bytes(),
             payload,
@@ -492,6 +513,7 @@ mod tests {
                 let event = client_reader.recv_event().await?;
 
                 test_that::assert_that!(event, eq(None));
+
                 Ok::<_, rootcause::Report>(())
             })
             .await?
@@ -516,6 +538,7 @@ mod tests {
             send_client_request_frame(&mut client_writer, &request).await?;
 
             assert_that!(recv_client_request_frame(&mut server_reader).await?, eq(Some(request)));
+
             Ok(())
         })
     }
@@ -543,6 +566,7 @@ mod tests {
             send_server_event_frame(&mut server_writer, &event).await?;
 
             assert_that!(recv_server_event_frame(&mut client_reader).await?, eq(Some(event)));
+
             Ok(())
         })
     }
@@ -559,6 +583,7 @@ mod tests {
             send_frame(&mut client_writer, Bytes::from_static(b"MUXR-BINV")).await?;
 
             assert_that!(recv_client_request_frame(&mut server_reader).await, err(anything()));
+
             Ok(())
         })
     }
@@ -575,6 +600,7 @@ mod tests {
             send_frame(&mut client_writer, Bytes::from_static(b"MUXR-RKYV")).await?;
 
             assert_that!(recv_client_request_frame(&mut server_reader).await, err(anything()));
+
             Ok(())
         })
     }
@@ -600,6 +626,7 @@ mod tests {
                 recv_client_request_frame(&mut server_reader).await?,
                 eq(Some(ClientRequest::Resize(resize)))
             );
+
             Ok(())
         })
     }
@@ -618,6 +645,7 @@ mod tests {
             assert_that!(writer.writer.bytes, eq(expected));
             assert_that!(writer.writer.write_lengths.first(), eq(Some(&6)));
             assert_that!(writer.writer.vectored_writes > 1, eq(true));
+
             Ok(())
         })
     }
@@ -637,6 +665,7 @@ mod tests {
                 let mut context = Context::from_waker(std::task::Waker::noop());
                 assert_that!(matches!(future.as_mut().poll(&mut context), Poll::Pending), eq(true));
             }
+
             assert_that!(writer.writer.bytes, eq(framed_bytes(&first)[..6].to_vec()));
             assert_that!(writer.writer.write_lengths, eq(vec![6]));
 
@@ -646,6 +675,7 @@ mod tests {
             let mut expected = framed_bytes(&first);
             expected.extend_from_slice(&framed_bytes(&second));
             assert_that!(writer.writer.bytes, eq(expected));
+
             Ok(())
         })
     }
@@ -662,6 +692,7 @@ mod tests {
             writer.send(payload).await?;
 
             assert_that!(writer.writer.saw_original_payload, eq(true));
+
             Ok(())
         })
     }
@@ -678,6 +709,7 @@ mod tests {
                 err(anything())
             );
             assert_that!(writer.writer.bytes, eq(Vec::<u8>::new()));
+
             Ok(())
         })
     }
@@ -699,11 +731,13 @@ mod tests {
             }
 
             writer.writer.writes_before_pending = None;
+
             assert_that!(
                 writer.send(Bytes::from(vec![0; MAX_FRAME_LENGTH + 1])).await,
                 err(anything())
             );
             assert_that!(writer.writer.bytes, eq(framed_bytes(&first)));
+
             Ok(())
         })
     }
@@ -740,22 +774,27 @@ mod tests {
             if self.writes_before_pending == Some(0) {
                 return Poll::Pending;
             }
+
             if let Some(writes) = &mut self.writes_before_pending {
                 *writes = writes.saturating_sub(1);
             }
 
             let mut remaining = self.max_write;
             let initial_len = self.bytes.len();
+
             for buffer in buffers {
                 let count = remaining.min(buffer.len());
                 self.bytes.extend_from_slice(&buffer[..count]);
                 remaining = remaining.saturating_sub(count);
+
                 if remaining == 0 {
                     break;
                 }
             }
+
             let written = self.bytes.len().saturating_sub(initial_len);
             self.write_lengths.push(written);
+
             Poll::Ready(Ok(written))
         }
     }
@@ -772,6 +811,7 @@ mod tests {
         ) -> Poll<io::Result<usize>> {
             let writer = self.get_mut();
             writer.vectored_writes = writer.vectored_writes.saturating_add(1);
+
             writer.poll_write_slices(buffers)
         }
 
@@ -815,9 +855,11 @@ mod tests {
             buffers: &[IoSlice<'_>],
         ) -> Poll<io::Result<usize>> {
             let writer = self.get_mut();
+
             writer.saw_original_payload |= buffers.iter().any(|buffer| {
                 buffer.as_ptr() == writer.expected_payload_pointer && buffer.len() == writer.expected_payload_length
             });
+
             Poll::Ready(Ok(buffers.iter().map(|buffer| buffer.len()).sum()))
         }
 
@@ -837,6 +879,7 @@ mod tests {
     fn layout_snapshot() -> rootcause::Result<LayoutSnapshot> {
         let active_tab = TabId::new(1)?;
         let active_pane = PaneId::new(1)?;
+
         let pane = PaneSnapshot {
             tracked_process_state: muxr_core::TrackedProcessState::None,
             cwd: "/tmp".to_owned(),
@@ -845,7 +888,9 @@ mod tests {
             id: active_pane,
             title: "shell".to_owned(),
         };
+
         let tab = TabSnapshot::new(active_tab, "default", active_pane, vec![pane])?;
+
         LayoutSnapshot::new(active_tab, vec![tab])
     }
 
@@ -868,12 +913,14 @@ mod tests {
         FramedRead<tokio::io::ReadHalf<tokio::io::DuplexStream>, LengthDelimitedCodec>,
     ) {
         let (reader, writer) = tokio::io::split(stream);
+
         (FrameWriter::new(writer), FramedRead::new(reader, frame_codec()))
     }
 
     fn framed_bytes(payload: &[u8]) -> Vec<u8> {
         let mut frame = u32::try_from(payload.len()).unwrap().to_be_bytes().to_vec();
         frame.extend_from_slice(payload);
+
         frame
     }
 }

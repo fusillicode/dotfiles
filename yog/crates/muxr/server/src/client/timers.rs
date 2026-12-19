@@ -64,16 +64,20 @@ impl ClientTimers {
         let deadline = tokio::time::Instant::now()
             .checked_add(CMD_HANDOFF_SAMPLE_DELAY)
             .ok_or_else(|| report!("muxr cmd handoff sample deadline overflowed"))?;
+
         self.cmd_handoff_sample.as_mut().reset(deadline);
         self.cmd_handoff_sample_panes.insert(pane_id);
+
         Ok(())
     }
 
     pub fn remove_cmd_handoff_sample_pane(&mut self, pane_id: PaneId) -> rootcause::Result<()> {
         self.cmd_handoff_sample_panes.remove(&pane_id);
+
         if self.cmd_handoff_sample_panes.is_empty() {
             self.cmd_handoff_sample.as_mut().reset(disabled_sleep_deadline()?);
         }
+
         Ok(())
     }
 
@@ -83,6 +87,7 @@ impl ClientTimers {
         // `tokio::time::Sleep` stays ready after it fires. Disable the one-shot immediately after consuming it so
         // the attached-client select loop cannot hot-spin and starve PTY rendering after a prompt submit.
         self.cmd_handoff_sample.as_mut().reset(disabled_sleep_deadline()?);
+
         Ok(pane_ids)
     }
 
@@ -91,30 +96,40 @@ impl ClientTimers {
             if self.render_deadline.is_some() {
                 self.disable_render_sleep()?;
             }
+
             return Ok(());
         }
+
         let Some(current_deadline) = self.render_deadline else {
             return self.schedule_render_frame();
         };
+
         let next_deadline = self.next_render_deadline(tokio::time::Instant::now())?;
+
         if next_deadline < current_deadline {
             self.set_render_deadline(next_deadline);
         }
+
         Ok(())
     }
 
     pub fn record_interactive_input(&mut self) -> rootcause::Result<()> {
         let now = tokio::time::Instant::now();
+
         let interactive_render_until = now
             .checked_add(INTERACTIVE_RENDER_BOOST_FOR)
             .ok_or_else(|| report!("muxr interactive render boost deadline overflowed"))?;
+
         self.interactive_render_until = Some(interactive_render_until);
+
         if let Some(current_deadline) = self.render_deadline {
             let next_deadline = self.next_render_deadline(now)?;
+
             if next_deadline < current_deadline {
                 self.set_render_deadline(next_deadline);
             }
         }
+
         Ok(())
     }
 
@@ -122,12 +137,14 @@ impl ClientTimers {
         // First dirty frame after idle renders immediately; completed frames move the next deadline forward so
         // continuous output remains capped by the normal frame interval.
         self.last_render_at = Some(tokio::time::Instant::now());
+
         self.disable_render_sleep()
     }
 
     pub fn disable_render_sleep(&mut self) -> rootcause::Result<()> {
         self.render_deadline = None;
         self.render_sleep.as_mut().reset(disabled_sleep_deadline()?);
+
         Ok(())
     }
 
@@ -143,9 +160,11 @@ impl ClientTimers {
 
     pub fn disable_tracked_process_quiet_sleep(&mut self) -> rootcause::Result<()> {
         self.tracked_process_quiet_deadline = None;
+
         self.tracked_process_quiet_sleep
             .as_mut()
             .reset(disabled_sleep_deadline()?);
+
         Ok(())
     }
 
@@ -161,16 +180,20 @@ impl ClientTimers {
         let deadline = tokio::time::Instant::now()
             .checked_add(OUTPUT_ACTIVITY_SAMPLE_DELAY)
             .ok_or_else(|| report!("muxr output activity sample deadline overflowed"))?;
+
         let mut added = false;
+
         for pane_id in pane_ids {
             if let Entry::Vacant(entry) = self.output_activity_sample_panes.entry(*pane_id) {
                 entry.insert(deadline);
                 added = true;
             }
         }
+
         if added {
             self.sync_output_activity_sample_sleep()?;
         }
+
         Ok(())
     }
 
@@ -180,26 +203,33 @@ impl ClientTimers {
 
     pub(crate) fn remove_output_activity_sample_panes(&mut self, pane_ids: &[PaneId]) -> rootcause::Result<()> {
         let mut removed = false;
+
         for pane_id in pane_ids {
             removed |= self.output_activity_sample_panes.remove(pane_id).is_some();
         }
+
         if removed {
             self.sync_output_activity_sample_sleep()?;
         }
+
         Ok(())
     }
 
     pub(crate) fn take_due_output_activity_sample_panes(&mut self) -> rootcause::Result<Vec<PaneId>> {
         let now = tokio::time::Instant::now();
+
         let pane_ids = self
             .output_activity_sample_panes
             .iter()
             .filter_map(|(pane_id, deadline)| (*deadline <= now).then_some(*pane_id))
             .collect();
+
         for pane_id in &pane_ids {
             let _removed = self.output_activity_sample_panes.remove(pane_id);
         }
+
         self.sync_output_activity_sample_sleep()?;
+
         Ok(pane_ids)
     }
 
@@ -212,6 +242,7 @@ impl ClientTimers {
     fn schedule_render_frame(&mut self) -> rootcause::Result<()> {
         let deadline = self.next_render_deadline(tokio::time::Instant::now())?;
         self.set_render_deadline(deadline);
+
         Ok(())
     }
 
@@ -219,10 +250,13 @@ impl ClientTimers {
         let Some(last_render_at) = self.last_render_at else {
             return Ok(now);
         };
+
         let frame_interval = self.render_frame_interval(now);
+
         let rate_limited_deadline = last_render_at
             .checked_add(frame_interval)
             .ok_or_else(|| report!("muxr render frame deadline overflowed"))?;
+
         Ok(if rate_limited_deadline > now {
             rate_limited_deadline
         } else {
@@ -248,23 +282,29 @@ impl ClientTimers {
         }
 
         self.tracked_process_quiet_deadline = deadline;
+
         let deadline = deadline.map_or_else(crate::client::timers::disabled_sleep_deadline, |deadline| {
             // Socket/PTY readiness can lag one poll behind an already-ready sleep. Fire the one-shot slightly after the
             // logical quiet deadline so boundary input/output gets a normal select turn before we clear Busy.
             let deadline = deadline
                 .checked_add(TRACKED_PROCESS_QUIET_SETTLE_DELAY)
                 .ok_or_else(|| report!("muxr tracked-process quiet sleep deadline overflowed"))?;
+
             Ok(tokio::time::Instant::from_std(deadline))
         })?;
+
         self.tracked_process_quiet_sleep.as_mut().reset(deadline);
+
         Ok(())
     }
 
     fn sync_output_activity_sample_sleep(&mut self) -> rootcause::Result<()> {
         let deadline = self.output_activity_sample_panes.values().copied().min();
+
         self.output_activity_sample
             .as_mut()
             .reset(deadline.map_or_else(crate::client::timers::disabled_sleep_deadline, Ok)?);
+
         Ok(())
     }
 }
@@ -301,6 +341,7 @@ mod tests {
 
         assert_that!(timers.cmd_handoff_sample_panes, is_empty());
         assert_that!(timers.cmd_handoff_sample.deadline(), gt(scheduled_deadline));
+
         Ok(())
     }
 
@@ -317,6 +358,7 @@ mod tests {
 
         assert_that!(timers.take_cmd_handoff_sample_panes()?, eq(vec![pane_1, pane_2]));
         assert_that!(timers.cmd_handoff_sample_panes, is_empty());
+
         Ok(())
     }
 
@@ -334,6 +376,7 @@ mod tests {
 
         assert_that!(timers.take_cmd_handoff_sample_panes()?, eq(vec![pane_2]));
         assert_that!(timers.cmd_handoff_sample_panes, is_empty());
+
         Ok(())
     }
 
@@ -346,6 +389,7 @@ mod tests {
 
         timers.schedule_output_activity_samples(&[pane_id])?;
         let deadline = timers.output_activity_sample.deadline();
+
         for _ in 0..1_000 {
             timers.schedule_output_activity_samples(&[pane_id])?;
         }
@@ -354,6 +398,7 @@ mod tests {
         tokio::time::advance(OUTPUT_ACTIVITY_SAMPLE_DELAY).await;
         assert_that!(timers.take_due_output_activity_sample_panes()?, eq(vec![pane_id]));
         assert_that!(timers.output_activity_sample.deadline(), gt(deadline));
+
         Ok(())
     }
 
@@ -379,6 +424,7 @@ mod tests {
         tokio::time::advance(Duration::from_millis(100)).await;
         assert_that!(timers.take_due_output_activity_sample_panes()?, eq(vec![pane_2]));
         assert_that!(timers.output_activity_sample.deadline(), gt(second_deadline));
+
         Ok(())
     }
 
@@ -395,6 +441,7 @@ mod tests {
 
         assert_that!(timers.output_activity_sample_panes, is_empty());
         assert_that!(timers.output_activity_sample.deadline(), gt(scheduled_deadline));
+
         Ok(())
     }
 
@@ -403,6 +450,7 @@ mod tests {
         let tempdir = tempfile::tempdir()?;
         let config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
         let mut timers = ClientTimers::new(&config)?;
+
         let threshold = tokio::time::Instant::now()
             .checked_add(Duration::from_hours(23))
             .ok_or_else(|| report!("muxr test threshold overflowed"))?;
@@ -411,6 +459,7 @@ mod tests {
 
         assert_that!(timers.render_deadline, eq(None));
         assert_that!(timers.render_sleep.deadline(), gt(threshold));
+
         Ok(())
     }
 
@@ -431,6 +480,7 @@ mod tests {
         assert_that!(scheduled_deadline, ge(earliest_deadline));
         assert_that!(scheduled_deadline, le(latest_deadline));
         assert_that!(scheduled_deadline, lt(disabled_deadline));
+
         Ok(())
     }
 
@@ -446,6 +496,7 @@ mod tests {
 
         assert_that!(timers.render_sleep.deadline(), eq(scheduled_deadline));
         assert_that!(timers.render_deadline, eq(Some(scheduled_deadline)));
+
         Ok(())
     }
 
@@ -456,11 +507,14 @@ mod tests {
         let mut timers = ClientTimers::new(&config)?;
 
         timers.sync_render_deadline(&ClientRenderDmg::Full)?;
+
         let earliest_deadline = tokio::time::Instant::now()
             .checked_add(RENDER_FRAME_INTERVAL)
             .ok_or_else(|| report!("muxr test render deadline overflowed"))?;
+
         timers.complete_render_frame()?;
         timers.sync_render_deadline(&ClientRenderDmg::Full)?;
+
         let latest_deadline = tokio::time::Instant::now()
             .checked_add(RENDER_FRAME_INTERVAL)
             .ok_or_else(|| report!("muxr test render deadline overflowed"))?;
@@ -469,6 +523,7 @@ mod tests {
         assert_that!(timers.render_deadline, eq(Some(scheduled_deadline)));
         assert_that!(scheduled_deadline, ge(earliest_deadline));
         assert_that!(scheduled_deadline, le(latest_deadline));
+
         Ok(())
     }
 
@@ -480,12 +535,15 @@ mod tests {
         let mut timers = ClientTimers::new(&config)?;
 
         timers.sync_render_deadline(&ClientRenderDmg::Full)?;
+
         let earliest_deadline = tokio::time::Instant::now()
             .checked_add(INTERACTIVE_RENDER_FRAME_INTERVAL)
             .ok_or_else(|| report!("muxr test interactive render deadline overflowed"))?;
+
         timers.complete_render_frame()?;
         timers.record_interactive_input()?;
         timers.sync_render_deadline(&ClientRenderDmg::Full)?;
+
         let latest_deadline = tokio::time::Instant::now()
             .checked_add(INTERACTIVE_RENDER_FRAME_INTERVAL)
             .ok_or_else(|| report!("muxr test interactive render deadline overflowed"))?;
@@ -494,6 +552,7 @@ mod tests {
         assert_that!(timers.render_deadline, eq(Some(scheduled_deadline)));
         assert_that!(scheduled_deadline, ge(earliest_deadline));
         assert_that!(scheduled_deadline, le(latest_deadline));
+
         Ok(())
     }
 
@@ -504,6 +563,7 @@ mod tests {
         let mut timers = ClientTimers::new(&config)?;
         let now = tokio::time::Instant::now();
         timers.last_render_at = Some(now);
+
         timers.interactive_render_until = Some(
             now.checked_sub(Duration::from_millis(1))
                 .ok_or_else(|| report!("muxr test interactive render deadline underflowed"))?,
@@ -514,6 +574,7 @@ mod tests {
             .ok_or_else(|| report!("muxr test render deadline overflowed"))?;
 
         assert_that!(timers.next_render_deadline(now)?, eq(expected_deadline));
+
         Ok(())
     }
 
@@ -533,6 +594,7 @@ mod tests {
         let interactive_deadline = timers.render_sleep.deadline();
         assert_that!(timers.render_deadline, eq(Some(interactive_deadline)));
         assert_that!(interactive_deadline, lt(bulk_deadline));
+
         Ok(())
     }
 
@@ -548,6 +610,7 @@ mod tests {
 
         assert_that!(timers.render_deadline, eq(None));
         assert_that!(timers.render_sleep.deadline(), gt(scheduled_deadline));
+
         Ok(())
     }
 
@@ -566,6 +629,7 @@ mod tests {
             timers.tracked_process_quiet_sleep.deadline() > disabled_deadline,
             eq(true)
         );
+
         Ok(())
     }
 
@@ -581,12 +645,14 @@ mod tests {
         layout.active_tab_mut()?.focus_pane(pane_id)?;
         let mut pane_tracked_processes = PaneTrackedProcesses::default();
         let then = Instant::now();
+
         pane_tracked_processes.observe_pane_cmd(
             config.user_config.as_ref(),
             pane_id,
             &fg_tracked_process("claude"),
             then,
         );
+
         pane_tracked_processes.record_user_interaction(
             &layout,
             pane_id,
@@ -595,6 +661,7 @@ mod tests {
         )?;
 
         timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
+
         assert_that!(
             timers.tracked_process_quiet_deadline,
             eq(Some(self::instant_after(then, Duration::from_secs(5))?))
@@ -606,6 +673,7 @@ mod tests {
                 Duration::from_secs(5)
             )?)
         );
+
         let focused_deadline = timers.tracked_process_quiet_sleep.deadline();
 
         layout.remove_exited_pane(pane_id, 0, successful_exit_status())?;
@@ -617,6 +685,7 @@ mod tests {
             timers.tracked_process_quiet_sleep.deadline() > focused_deadline,
             eq(true)
         );
+
         Ok(())
     }
 
@@ -625,6 +694,7 @@ mod tests {
         let tempdir = tempfile::tempdir()?;
         let config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
         let mut timers = ClientTimers::new(&config)?;
+
         timers
             .tracked_process_quiet_sleep
             .as_mut()
@@ -634,16 +704,19 @@ mod tests {
         tokio::time::advance(Duration::from_millis(1)).await;
 
         assert_that!(timers.tracked_process_quiet_deadline(), eq(QuietDeadline::Elapsed));
+
         Ok(())
     }
 
     fn layout(config: &crate::server::ServerConfig) -> rootcause::Result<SessionLayout> {
         let mut layout = SessionLayout::initial(&config.session, metadata("sh", 1))?;
+
         layout.split_active_pane(
             config.user_config.layout,
             metadata("sh", 2),
             crate::pane::split::PaneSplitAxis::Vertical,
         )?;
+
         Ok(layout)
     }
 
@@ -678,6 +751,7 @@ mod tests {
         let delay = logical_delay
             .checked_add(TRACKED_PROCESS_QUIET_SETTLE_DELAY)
             .ok_or_else(|| rootcause::report!("test quiet settle delay overflowed"))?;
+
         Ok(tokio::time::Instant::from_std(instant_after(instant, delay)?))
     }
 

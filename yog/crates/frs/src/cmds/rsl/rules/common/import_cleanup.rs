@@ -27,7 +27,9 @@ pub(in crate::cmds::rsl::rules) fn removable_imports(
             let Item::Use(import) = item else {
                 return None;
             };
+
             let text = ctx.source.get(editor.span_range(import.span())).unwrap_or_default();
+
             (matches!(import.vis, Visibility::Inherited)
                 && !common::has_conditional_attributes(&import.attrs)
                 && !text.contains("//")
@@ -47,16 +49,20 @@ pub(in crate::cmds::rsl::rules) fn plan_import_removals(
     if removed.is_empty() {
         return Ok(());
     }
+
     for item in items {
         let Item::Use(import) = item else {
             continue;
         };
+
         let ranges =
             removed_ranges(&import.tree, removed, &plan.edits).into_ranges(plan.edits.span_range(import.span()));
+
         for range in ranges {
             plan.edits.remove(range)?;
         }
     }
+
     Ok(())
 }
 
@@ -113,6 +119,7 @@ fn removed_ranges(mut tree: &UseTree, unused: &HashSet<Range<usize>>, editor: &S
                         remaining,
                         edits: Vec::new(),
                     });
+
                     tree = child;
                     continue;
                 }

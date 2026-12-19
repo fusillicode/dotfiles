@@ -25,6 +25,7 @@ impl ServerRunnerArgs {
         let Some((session, rest)) = args.split_first() else {
             return Err(report!("missing muxr server session"));
         };
+
         let session = parse_session_arg(session)?;
         let mut external_layout = None;
         let mut rest = rest.iter();
@@ -34,6 +35,7 @@ impl ServerRunnerArgs {
                 let Some(layout) = rest.next() else {
                     return Err(report!("missing muxr server layout").attach(format!("session={session}")));
                 };
+
                 if external_layout.replace(PathBuf::from(layout.clone())).is_some() {
                     return Err(report!("duplicate muxr server layout").attach(format!("session={session}")));
                 }
@@ -52,10 +54,12 @@ impl ServerRunnerArgs {
     #[must_use]
     pub fn argv(&self) -> Vec<OsString> {
         let mut args = vec![OsString::from(self.session.as_ref())];
+
         if let Some(external_layout) = &self.external_layout {
             args.push(OsString::from(EXTERNAL_LAYOUT_ARG));
             args.push(external_layout.as_os_str().to_owned());
         }
+
         args
     }
 }
@@ -64,6 +68,7 @@ fn parse_session_arg(raw: &OsStr) -> rootcause::Result<SessionName> {
     let Some(raw) = raw.to_str() else {
         return Err(report!("invalid muxr server session").attach("reason=session must be valid UTF-8"));
     };
+
     raw.parse()
 }
 
@@ -83,6 +88,7 @@ mod tests {
 
         assert_that!(args.session.as_ref(), eq("work"));
         assert_that!(args.external_layout, eq(None));
+
         Ok(())
     }
 
@@ -95,6 +101,7 @@ mod tests {
             args.external_layout.as_deref().and_then(Path::to_str),
             eq(Some(".config/muxr/layouts/work.json"))
         );
+
         Ok(())
     }
 
@@ -113,6 +120,7 @@ mod tests {
                 OsStr::new(".config/muxr/layouts/work.json").to_owned()
             ])
         );
+
         Ok(())
     }
 
@@ -123,6 +131,7 @@ mod tests {
         use std::os::unix::ffi::OsStringExt;
 
         let raw_layout = OsString::from_vec(b"layout-\xFF.json".to_vec());
+
         let parsed =
             ServerRunnerArgs::parse(&[OsString::from("work"), OsString::from(EXTERNAL_LAYOUT_ARG), raw_layout])?;
 
@@ -135,6 +144,7 @@ mod tests {
                 .map(OsStr::as_bytes),
             eq(Some(b"layout-\xFF.json".as_slice()))
         );
+
         Ok(())
     }
 

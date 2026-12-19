@@ -23,9 +23,11 @@ impl TryFrom<Vec<OsString>> for Opts {
 
     fn try_from(raw: Vec<OsString>) -> Result<Self, Self::Error> {
         let mut args = Arguments::from_vec(raw);
+
         let encoding = args
             .opt_value_from_str::<_, String>("--encoding")?
             .unwrap_or_else(|| DEFAULT_ENCODING.to_owned());
+
         let text = args.opt_value_from_str::<_, String>("--text")?;
         let positionals = args.finish();
 
@@ -63,9 +65,11 @@ impl Input {
                 .attach_with(|| format!("cannot read token input file | path={}", path.display()))?),
             Self::Stdin => {
                 let mut text = String::new();
+
                 io::stdin()
                     .read_to_string(&mut text)
                     .context("cannot read token input from stdin")?;
+
                 Ok(text)
             }
             Self::Text(text) => Ok(text.clone()),
@@ -79,10 +83,12 @@ pub fn run(options: &Opts, stdout: &mut impl Write) -> rootcause::Result<()> {
             .attach(format!("encoding={}", options.encoding))
             .attach(format!("supported={}", tiktoken::list_encodings().join(", ")))
     })?;
+
     let text = options.input.read_to_string()?;
     let tokens = encoding.count(&text);
 
     writeln!(stdout, "{tokens}")?;
+
     Ok(())
 }
 

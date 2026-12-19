@@ -25,6 +25,8 @@ mod item_ordering_rule;
 mod item_qualification_rule;
 mod path_anchoring_rule;
 
+pub(super) static BLANK_LINES_RULE: &dyn Rule = &BlankLinesRule;
+
 /// Registry order resolves paths and aliases before imports and calls, then orders the resulting items.
 static RULES: &[&dyn Rule] = &[
     &PathAnchoringRule,
@@ -34,8 +36,6 @@ static RULES: &[&dyn Rule] = &[
     &ItemOrderingRule,
     BLANK_LINES_RULE,
 ];
-
-pub(super) static BLANK_LINES_RULE: &dyn Rule = &BlankLinesRule;
 
 pub(super) trait Rule: Send + Sync {
     fn id(&self) -> &'static str;

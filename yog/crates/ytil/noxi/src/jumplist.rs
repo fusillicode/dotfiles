@@ -48,6 +48,7 @@ impl Poppable for JumpList {
         // 2. The Lua stack has at least one value to pop
         unsafe {
             let obj = Object::pop(lstate)?;
+
             Self::from_object(obj).map_err(nvim_oxi::lua::Error::pop_error_from_err::<Self, _>)
         }
     }

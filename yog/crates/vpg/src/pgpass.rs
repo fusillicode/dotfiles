@@ -40,6 +40,7 @@ impl<'a> PgpassFile<'a> {
         let mut entries = vec![];
 
         let mut file_lines = pgpass_content.lines().enumerate();
+
         while let Some(idx_line @ (_, line)) = file_lines.next() {
             idx_lines.push(idx_line);
 
@@ -57,6 +58,7 @@ impl<'a> PgpassFile<'a> {
                     idx_lines.push(idx_line);
 
                     let conn = ConnectionParams::try_from(idx_line)?;
+
                     entries.push(PgpassEntry {
                         metadata,
                         connection_params: conn,
@@ -64,6 +66,7 @@ impl<'a> PgpassFile<'a> {
 
                     continue;
                 }
+
                 Err(report!("missing pgpass connection line after metadata"))
                     .attach_with(|| format!("metadata={metadata:#?} idx_line={idx_line:#?}"))?;
             }
@@ -139,15 +142,18 @@ impl TryFrom<(usize, &str)> for ConnectionParams {
     fn try_from(idx_line @ (idx, line): (usize, &str)) -> Result<Self, Self::Error> {
         // Use splitn to avoid Vec allocation; pgpass format is exactly 5 colon-separated fields
         let mut parts = line.splitn(5, ':');
+
         let (Some(host), Some(port_str), Some(db), Some(user), Some(pwd)) =
             (parts.next(), parts.next(), parts.next(), parts.next(), parts.next())
         else {
             return Err(report!("malformed pgpass connection line")).attach_with(|| format!("idx_line={idx_line:#?}"));
         };
+
         let port = port_str
             .parse()
             .context("unexpected port")
             .attach_with(|| format!("port={port_str}"))?;
+
         Ok(Self {
             idx,
             host: host.to_string(),
@@ -184,6 +190,7 @@ pub fn save_new_pgpass_file(
         } else {
             pgpass_line.to_string()
         };
+
         writeln!(tmp_file, "{file_line}")?;
     }
 

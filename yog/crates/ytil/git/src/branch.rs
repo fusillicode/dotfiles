@@ -31,6 +31,7 @@ use ytil_cmd::CmdExt;
 /// - If the branch name cannot be extracted from the reference target.
 pub fn get_default() -> rootcause::Result<String> {
     let repo_path = Path::new(".");
+
     let repo = crate::repo::discover(repo_path)
         .context("error getting repo for getting default branch")
         .attach_with(|| format!("path={}", repo_path.display()))?;
@@ -58,6 +59,7 @@ pub fn get_default() -> rootcause::Result<String> {
 /// - Repository discovery fails or HEAD is detached.
 pub fn get_current() -> rootcause::Result<String> {
     let repo_path = Path::new(".");
+
     let repo = crate::repo::discover(repo_path)
         .context("error getting repo for getting current branch")
         .attach_with(|| format!("path={}", repo_path.display()))?;
@@ -74,10 +76,12 @@ pub fn get_current() -> rootcause::Result<String> {
         .head()
         .context("error getting head")
         .attach_with(|| format!("path={}", repo_path.display()))?;
+
     let branch_name = head
         .shorthand()
         .context("error invalid branch shorthand UTF-8")
         .attach_with(|| format!("path={}", repo_path.display()))?;
+
     Ok(branch_name.to_string())
 }
 
@@ -89,6 +93,7 @@ pub fn get_at(path: &Path, timestamp: Timestamp) -> Option<String> {
     let repo = crate::repo::discover(path).ok()?;
     let reflog = repo.reflog("HEAD").ok()?;
     let entries = reflog_entries(&reflog);
+
     branch_at(&entries, timestamp)
 }
 
@@ -100,9 +105,11 @@ pub fn get_at_many(path: &Path, timestamps: &[Timestamp]) -> Vec<Option<String>>
     let Some(repo) = crate::repo::discover(path).ok() else {
         return timestamps.iter().map(|_| None).collect();
     };
+
     let Some(reflog) = repo.reflog("HEAD").ok() else {
         return timestamps.iter().map(|_| None).collect();
     };
+
     let mut entries = reflog_entries(&reflog);
     entries.sort_unstable_by_key(|(entry_timestamp, _)| *entry_timestamp);
 
@@ -121,6 +128,7 @@ pub fn create_from_default_branch(branch_name: &str, repo: Option<&Repository>) 
         repo
     } else {
         let path = Path::new(".");
+
         &crate::repo::discover(path)
             .context("error getting repo for creating new branch")
             .attach_with(|| format!("path={} branch={branch_name:?}", path.display()))?
@@ -156,6 +164,7 @@ pub fn rename_current(branch_name: &str, repo: Option<&Repository>) -> rootcause
         repo
     } else {
         let path = Path::new(".");
+
         &crate::repo::discover(path)
             .context("error getting repo for renaming current branch")
             .attach_with(|| format!("path={} branch={branch_name:?}", path.display()))?
@@ -166,11 +175,13 @@ pub fn rename_current(branch_name: &str, repo: Option<&Repository>) -> rootcause
         .context("error getting repo head")
         .attach_with(|| format!("repo_path={}", repo.path().display()))
         .attach_with(|| format!("branch_name={branch_name:?}"))?;
+
     let current_branch_name = head
         .shorthand()
         .context("error invalid current branch shorthand UTF-8")
         .attach_with(|| format!("repo_path={}", repo.path().display()))
         .attach_with(|| format!("branch_name={branch_name:?}"))?;
+
     let mut branch = repo
         .find_branch(current_branch_name, BranchType::Local)
         .context("error finding current branch")
@@ -201,6 +212,7 @@ pub fn push(branch_name: &str, repo: Option<&Repository>) -> rootcause::Result<(
         repo
     } else {
         let path = Path::new(".");
+
         &crate::repo::discover(path)
             .context("error getting repo for pushing new branch")
             .attach_with(|| format!("path={} branch={branch_name:?}", path.display()))?
@@ -217,6 +229,7 @@ pub fn push(branch_name: &str, repo: Option<&Repository>) -> rootcause::Result<(
     let mut remote = repo.find_remote(default_remote_name)?;
 
     let mut callbacks = RemoteCallbacks::new();
+
     callbacks.credentials(|_url, username_from_url, _allowed_types| {
         Cred::ssh_key_from_agent(username_from_url.unwrap_or("git"))
     });
@@ -225,6 +238,7 @@ pub fn push(branch_name: &str, repo: Option<&Repository>) -> rootcause::Result<(
     push_opts.remote_callbacks(callbacks);
 
     let branch_refspec = format!("refs/heads/{branch_name}");
+
     remote
         .push(&[&branch_refspec], Some(&mut push_opts))
         .context("error pushing branch to remote")
@@ -242,11 +256,14 @@ pub fn push(branch_name: &str, repo: Option<&Repository>) -> rootcause::Result<(
 /// or the reflog cannot be read.
 pub fn get_previous(repo: &Repository) -> Option<String> {
     let reflog = repo.reflog("HEAD").ok()?;
+
     reflog.iter().find_map(|entry| {
         let msg = entry.message().ok()??;
+
         let rest = msg
             .strip_prefix("checkout: moving from ")
             .or_else(|| msg.strip_prefix("switch: moving from "))?;
+
         Some(rest.rsplit_once(" to ")?.0.to_string())
     })
 }
@@ -259,6 +276,7 @@ pub fn get_previous(repo: &Repository) -> Option<String> {
 /// - Reading repository configuration fails.
 pub fn get_user_email(repo: &Repository) -> rootcause::Result<Option<String>> {
     let config = repo.config().context("error opening repo config")?;
+
     match config.get_string("user.email") {
         Ok(email) => Ok(Some(email)),
         Err(err) if err.code() == git2::ErrorCode::NotFound => Ok(None),
@@ -275,6 +293,7 @@ pub fn switch(branch_name: &str) -> Result<(), Box<CmdError>> {
         .args(["switch", branch_name, "--guess"])
         .exec()
         .map_err(Box::new)?;
+
     Ok(())
 }
 
@@ -292,6 +311,7 @@ pub fn get_all(repo: &Repository) -> rootcause::Result<Vec<Branch>> {
     fetch_with_repo(repo, &[]).context("error fetching branches")?;
 
     let mut out = vec![];
+
     for branch_res in repo.branches(None).context("error enumerating branches")? {
         let branch = branch_res.context("error getting branch result")?;
         out.push(Branch::try_from(branch).context("error creating branch from result")?);
@@ -314,6 +334,7 @@ pub fn get_all(repo: &Repository) -> rootcause::Result<Vec<Branch>> {
 pub fn get_all_no_redundant(repo: &Repository) -> rootcause::Result<Vec<Branch>> {
     let mut branches = get_all(repo)?;
     remove_redundant_remotes(&mut branches);
+
     Ok(branches)
 }
 
@@ -328,9 +349,11 @@ pub fn get_all_no_redundant(repo: &Repository) -> rootcause::Result<Vec<Branch>>
 /// - Performing `git fetch` for the requested branches fails.
 pub fn fetch(branches: &[&str]) -> rootcause::Result<()> {
     let repo_path = Path::new(".");
+
     let repo = crate::repo::discover(repo_path)
         .context("error getting repo for fetching branches")
         .attach_with(|| format!("path={} branches={branches:?}", repo_path.display()))?;
+
     fetch_with_repo(&repo, branches)
 }
 
@@ -360,6 +383,7 @@ pub fn remove_redundant_remotes(branches: &mut Vec<Branch>) {
         Branch::Local { .. } => true,
         Branch::Remote { name, .. } => {
             let short = name.split_once('/').map_or(name.as_str(), |(_, rest)| rest);
+
             !local_names.contains(short)
         }
     });
@@ -439,12 +463,15 @@ impl<'a> TryFrom<(git2::Branch<'a>, BranchType)> for Branch {
             .name()?
             .ok_or_else(|| report!("error invalid branch name UTF-8"))
             .attach_with(|| format!("branch_name={:?}", raw_branch.name()))?;
+
         let committer = raw_branch.get().peel_to_commit()?.committer().to_owned();
+
         let committer_email = committer
             .email()
             .context("error invalid committer email UTF-8")
             .attach_with(|| format!("branch_name={branch_name:?}"))?
             .to_string();
+
         let committer_date_time = Timestamp::from_second(committer.when().seconds())
             .map_err(|_| report!("error invalid commit timestamp"))
             .attach_with(|| format!("seconds={}", committer.when().seconds()))?;
@@ -471,6 +498,7 @@ fn reflog_entries(reflog: &Reflog) -> Vec<(i64, String)> {
             // git2 decodes reflog messages lazily; unreadable or missing messages cannot
             // prove branch history, so this lookup skips only that entry.
             let message = entry.message().ok()??;
+
             Some((entry.committer().when().seconds(), branch_from_reflog_message(message)?))
         })
         .collect()
@@ -478,6 +506,7 @@ fn reflog_entries(reflog: &Reflog) -> Vec<(i64, String)> {
 
 fn branch_at(entries: &[(i64, String)], timestamp: Timestamp) -> Option<String> {
     let timestamp = timestamp.as_second();
+
     entries
         .iter()
         .filter(|(entry_timestamp, _)| *entry_timestamp <= timestamp)
@@ -488,6 +517,7 @@ fn branch_at(entries: &[(i64, String)], timestamp: Timestamp) -> Option<String> 
 fn branch_at_sorted(entries: &[(i64, String)], timestamp: Timestamp) -> Option<String> {
     let timestamp = timestamp.as_second();
     let index = entries.partition_point(|(entry_timestamp, _)| *entry_timestamp <= timestamp);
+
     index
         .checked_sub(1)
         .and_then(|index| entries.get(index))
@@ -497,6 +527,7 @@ fn branch_at_sorted(entries: &[(i64, String)], timestamp: Timestamp) -> Option<S
 /// Fetches branches using a pre-discovered repository, avoiding redundant filesystem walks.
 fn fetch_with_repo(repo: &Repository, branches: &[&str]) -> rootcause::Result<()> {
     let mut callbacks = RemoteCallbacks::new();
+
     callbacks.credentials(|_url, username_from_url, _allowed_types| {
         Cred::ssh_key_from_agent(username_from_url.unwrap_or("git"))
     });
@@ -517,8 +548,10 @@ fn branch_from_reflog_message(message: &str) -> Option<String> {
     let rest = message
         .strip_prefix("checkout: moving from ")
         .or_else(|| message.strip_prefix("switch: moving from "))?;
+
     let (_, branch) = rest.rsplit_once(" to ")?;
     let branch = branch.trim();
+
     (!branch.is_empty()).then(|| branch.to_string())
 }
 
@@ -588,6 +621,7 @@ mod tests {
 
         assert_that!(repo.head().unwrap().shorthand().unwrap(), eq("renamed"));
         repo.find_branch("renamed", git2::BranchType::Local).unwrap();
+
         assert_that!(
             repo.find_branch("master", git2::BranchType::Local).map(|_| ()),
             err(anything())
@@ -635,6 +669,7 @@ mod tests {
         append_head_reflog(&repo, 10, "checkout: moving from master to feature/a");
         append_head_reflog(&repo, 20, "checkout: moving from feature/a to feature/b");
         append_head_reflog(&repo, 30, "checkout: moving from feature/b to feature/c");
+
         let timestamps = [
             Timestamp::from_second(5).unwrap(),
             Timestamp::from_second(20).unwrap(),

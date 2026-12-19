@@ -20,6 +20,7 @@ pub(super) fn build_deletion_plan(
 
     let paths =
         session_loader::find_session_paths(root, |entry| claude_session_path(&entry.path(), key.id()), |_| false)?;
+
     let [path] = paths.as_slice() else {
         return Err(
             rootcause::report!("selected Claude session was not found uniquely in the session store")
@@ -27,6 +28,7 @@ pub(super) fn build_deletion_plan(
                 .attach(format!("matches={}", paths.len())),
         );
     };
+
     Ok(DeletionPlan::new(key.clone(), vec![path.clone()], 0, Vec::new()))
 }
 
@@ -35,15 +37,18 @@ fn plan_for_selected_path(root: &Path, key: &SessionKey, selected_path: &Path) -
         .canonicalize()
         .context("failed to resolve Claude session store")
         .attach_with(|| format!("path={}", root.display()))?;
+
     let selected_path = selected_path
         .canonicalize()
         .context("failed to resolve selected Claude session path")
         .attach_with(|| format!("path={}", selected_path.display()))?;
+
     if !selected_path.starts_with(&root) {
         return Err(report!("selected Claude session path is outside the session store")
             .attach(format!("path={}", selected_path.display()))
             .attach(format!("root={}", root.display())));
     }
+
     if !selected_path.is_file() || selected_path.extension().is_none_or(|extension| extension != "jsonl") {
         return Err(report!("selected Claude session path is not a JSONL file")
             .attach(format!("path={}", selected_path.display()))
@@ -53,9 +58,11 @@ fn plan_for_selected_path(root: &Path, key: &SessionKey, selected_path: &Path) -
     let content = fs::read_to_string(&selected_path)
         .context("failed to read selected Claude session file")
         .attach_with(|| format!("path={}", selected_path.display()))?;
+
     let session = claude::parse(&content)
         .context("failed to parse selected Claude session file")
         .attach_with(|| format!("path={}", selected_path.display()))?;
+
     if session.id != key.id() {
         return Err(report!("selected Claude session path does not match the session id")
             .attach(format!("path={}", selected_path.display()))

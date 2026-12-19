@@ -37,6 +37,7 @@ fn get_link((link_type, open): (String, Option<bool>)) -> Option<()> {
         .ok()?;
 
     let cur_buf = api::get_current_buf();
+
     let abs_buf_path = buffer::get_absolute_path(Some(&cur_buf))
         .ok_or_else(|| {
             notify::error(format!(
@@ -44,6 +45,7 @@ fn get_link((link_type, open): (String, Option<bool>)) -> Option<()> {
             ));
         })
         .ok()?;
+
     let current_buffer_path = repo::get_relative_path_to_repo(&abs_buf_path, &repo)
         .inspect_err(|err| notify::error(err))
         .ok()?;
@@ -107,6 +109,7 @@ fn get_link((link_type, open): (String, Option<bool>)) -> Option<()> {
                 ));
             })
             .ok()?;
+
         nvim_oxi::print!("URL copied to clipboard:\n{repo_url}");
     }
 
@@ -273,6 +276,7 @@ mod tests {
     fn dummy_selection(start: Bound, end: Bound) -> Selection {
         use ytil_noxi::visual_selection::SelectionBounds;
         let bounds = SelectionBounds { buf_id: 1, start, end };
+
         Selection::new(bounds, std::iter::empty::<nvim_oxi::String>())
     }
 }

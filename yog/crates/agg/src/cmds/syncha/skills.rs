@@ -44,6 +44,7 @@ impl SrcSkills {
         }
 
         let destination_dir = common::agent_config_dir(home, agent).join("skills");
+
         match common::prepare_dir(&destination_dir, "skills", Some(&self.src_dir)) {
             Ok(None) => {}
             Ok(Some(outcome)) => return vec![Ok(outcome)],
@@ -51,6 +52,7 @@ impl SrcSkills {
         }
 
         let mut outcomes = Vec::new();
+
         for skill_dir in &self.skill_dirs {
             let outcome = link_skill(skill_dir, &destination_dir);
             let failed = outcome.is_err();
@@ -69,6 +71,7 @@ fn link_skill(skill_dir: &Path, destination_dir: &Path) -> rootcause::Result<Syn
     let skill_name = skill_dir
         .file_name()
         .ok_or_else(|| report!("skill directory has no name"))?;
+
     let destination = destination_dir.join(skill_name);
 
     common::create_symlink(skill_dir, &destination)
@@ -84,6 +87,7 @@ fn collect_skill_dirs(src_dir: &Path) -> rootcause::Result<Vec<PathBuf>> {
                 .into());
         }
     };
+
     let mut skills = Vec::new();
 
     for entry in entries {
@@ -96,5 +100,6 @@ fn collect_skill_dirs(src_dir: &Path) -> rootcause::Result<Vec<PathBuf>> {
     }
 
     skills.sort();
+
     Ok(skills)
 }

@@ -44,6 +44,7 @@ impl HttpDeflateOption<'_> {
                 let input = File::open(tmp_file)
                     .context("error opening tmp file for tar.gz extraction")
                     .attach_with(|| format!("path={}", tmp_file.display()))?;
+
                 let decoder = GzDecoder::new(input);
                 let archive = Archive::new(decoder);
 
@@ -53,6 +54,7 @@ impl HttpDeflateOption<'_> {
                 let input = File::open(tmp_file)
                     .context("error opening tmp file for tar.xz extraction")
                     .attach_with(|| format!("path={}", tmp_file.display()))?;
+
                 let decoder = XzDecoder::new(input);
                 let archive = Archive::new(decoder);
 
@@ -62,7 +64,9 @@ impl HttpDeflateOption<'_> {
                 let input = File::open(tmp_file)
                     .context("error opening tmp file for zip extraction")
                     .attach_with(|| format!("path={}", tmp_file.display()))?;
+
                 let reader = BufReader::new(input);
+
                 let mut archive = zip::ZipArchive::new(reader)
                     .context("error reading zip archive")
                     .attach_with(|| format!("path={}", tmp_file.display()))?;
@@ -73,10 +77,13 @@ impl HttpDeflateOption<'_> {
                         .context("error finding entry in zip archive")
                         .attach_with(|| format!("path={}", tmp_file.display()))
                         .attach_with(|| format!("entry={dest_name}"))?;
+
                     let dest_path = dest_dir.join(dest_name);
+
                     let mut dest = File::create(&dest_path)
                         .context("error creating dest file for zip entry")
                         .attach_with(|| format!("path={}", dest_path.display()))?;
+
                     io::copy(&mut entry, &mut dest)
                         .context("error extracting zip entry")
                         .attach_with(|| format!("path={}", tmp_file.display()))
@@ -131,25 +138,31 @@ fn extract_tar<R: Read>(
             let mut entry = entry
                 .context("error reading tar entry")
                 .attach_with(|| format!("entry={dest_name}"))?;
+
             let entry_path = entry
                 .path()
                 .context("error reading tar entry path")
                 .attach_with(|| format!("entry={dest_name}"))?;
+
             if entry_path.to_str() == Some(dest_name) {
                 let dest_path = dest_dir.join(dest_name);
+
                 entry
                     .unpack(&dest_path)
                     .context("error extracting tar entry")
                     .attach_with(|| format!("entry={dest_name}"))?;
+
                 return Ok(dest_path);
             }
         }
+
         Err(rootcause::report!("entry not found in tar archive")).attach_with(|| format!("entry={dest_name}"))
     } else {
         archive
             .unpack(dest_dir)
             .context("error extracting tar archive")
             .attach_with(|| format!("dest_dir={}", dest_dir.display()))?;
+
         Ok(dest_dir.into())
     }
 }

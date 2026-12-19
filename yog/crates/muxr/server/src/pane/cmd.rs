@@ -19,6 +19,7 @@ impl PaneProcess {
         let Ok(pid_i32) = i32::try_from(pid) else {
             return None;
         };
+
         Some(Self {
             // Process lookup can race with foreground-process exit. Treat misses as absent metadata; observation stays
             // Unknown instead of clearing a live command from one failed sample.
@@ -31,6 +32,7 @@ impl PaneProcess {
     fn cmd(&self) -> Option<PaneCmd> {
         let executable =
             process_executable(self.path.as_deref()).or_else(|| process_executable(self.name.as_deref()))?;
+
         Some(PaneCmd {
             executable: executable.to_owned(),
             path: self.path.clone(),
@@ -104,6 +106,7 @@ impl From<&PaneCmdSnapshot> for PaneCmdObservation {
                 reason: PaneCmdUnknownReason::MissingFgProcessGroup,
             };
         };
+
         if snapshot
             .shell_pid
             .is_some_and(|shell_pid| fg_process_group == shell_pid)
@@ -115,6 +118,7 @@ impl From<&PaneCmdSnapshot> for PaneCmdObservation {
             if snapshot.shell_pid.is_some_and(|shell_pid| process.pid == shell_pid) {
                 return Self::Shell;
             }
+
             return Self::FgCmd(FgCmd::live(process.cmd(), fg_process_group, snapshot.shell_pid));
         }
 
@@ -149,6 +153,7 @@ impl FgCmd {
         if let Some(process_group_cmds) = &self.process_group_cmds {
             return process_group_cmds.clone();
         }
+
         self.process_group.commands()
     }
 
@@ -214,6 +219,7 @@ impl FgProcessGroup {
 
 fn process_executable(raw: Option<&str>) -> Option<&str> {
     let raw = raw?.trim();
+
     if raw.is_empty() {
         return None;
     }
@@ -225,7 +231,9 @@ fn process_group_members(process_group: u32) -> Result<Vec<PaneProcess>, Process
     let Ok(mut pids) = processes::pids_by_type(ProcFilter::ByProgramGroup { pgrpid: process_group }) else {
         return Err(ProcessGroupLookupError::Failed);
     };
+
     pids.sort_unstable();
+
     Ok(pids.into_iter().filter_map(PaneProcess::from_pid).collect())
 }
 
@@ -259,12 +267,14 @@ mod tests {
         });
 
         assert_that!(observation, matches_pattern!(PaneCmdObservation::FgCmd(anything())));
+
         let fg_cmd = match observation {
             PaneCmdObservation::FgCmd(fg_cmd) => fg_cmd,
             PaneCmdObservation::Shell | PaneCmdObservation::Unknown { .. } => {
                 panic!("asserted foreground command")
             }
         };
+
         let cmd = fg_cmd.leader_cmd().expect("expected leader command");
         assert_that!(cmd.executable, eq("demo-aarch64-apple-darwin"));
         assert_that!(cmd.pid, eq(9400));
@@ -279,12 +289,14 @@ mod tests {
         });
 
         assert_that!(observation, matches_pattern!(PaneCmdObservation::FgCmd(anything())));
+
         let fg_cmd = match observation {
             PaneCmdObservation::FgCmd(fg_cmd) => fg_cmd,
             PaneCmdObservation::Shell | PaneCmdObservation::Unknown { .. } => {
                 panic!("asserted foreground command")
             }
         };
+
         assert_that!(fg_cmd.leader_cmd(), none());
     }
 
@@ -296,12 +308,14 @@ mod tests {
         ));
 
         assert_that!(observation, matches_pattern!(PaneCmdObservation::FgCmd(anything())));
+
         let fg_cmd = match observation {
             PaneCmdObservation::FgCmd(fg_cmd) => fg_cmd,
             PaneCmdObservation::Shell | PaneCmdObservation::Unknown { .. } => {
                 panic!("asserted foreground command")
             }
         };
+
         assert_that!(
             fg_cmd.leader_cmd().expect("expected leader command").executable,
             eq("agg")
@@ -339,12 +353,14 @@ mod tests {
         });
 
         assert_that!(observation, matches_pattern!(PaneCmdObservation::FgCmd(anything())));
+
         let fg_cmd = match observation {
             PaneCmdObservation::FgCmd(fg_cmd) => fg_cmd,
             PaneCmdObservation::Shell | PaneCmdObservation::Unknown { .. } => {
                 panic!("asserted foreground command")
             }
         };
+
         assert_that!(
             fg_cmd.leader_cmd().expect("expected leader command").executable,
             eq("nvim")

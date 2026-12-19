@@ -23,9 +23,11 @@ pub(super) fn build_deletion_plan(
         .canonicalize()
         .context("failed to resolve Codex session store")
         .attach_with(|| format!("path={}", root.display()))?;
+
     let selected_path = selected_path
         .map(|path| canonicalize_selected_path(&root, path))
         .transpose()?;
+
     let session_paths = session_loader::find_session_paths(
         &root,
         |entry| entry.path().extension().is_some_and(|ext| ext == "jsonl"),
@@ -33,12 +35,15 @@ pub(super) fn build_deletion_plan(
     )?;
 
     let (sessions, skipped_paths) = scan_deletion_sessions(&root, session_paths);
+
     if let Some(selected_path) = selected_path.as_deref() {
         validate_selected_path(&sessions, key, selected_path)?;
     }
+
     let children_by_parent = children_by_parent(&sessions);
     let paths = collect_descendant_paths(key.id(), &children_by_parent, &sessions)?;
     let related_session_count = paths.len().saturating_sub(1);
+
     Ok(DeletionPlan::new(
         key.clone(),
         paths,
@@ -60,11 +65,13 @@ fn scan_deletion_sessions(
 ) -> (HashMap<String, Vec<DeletionSession>>, Vec<PathBuf>) {
     let mut sessions = HashMap::new();
     let mut skipped_paths = Vec::new();
+
     for session_path in session_paths {
         let Ok(resolved_path) = session_path.canonicalize() else {
             skipped_paths.push(session_path);
             continue;
         };
+
         if !resolved_path.starts_with(root) {
             skipped_paths.push(session_path);
             continue;
@@ -74,31 +81,38 @@ fn scan_deletion_sessions(
             .file_stem()
             .and_then(|name| name.to_str())
             .unwrap_or_default();
+
         let metadata = File::open(&session_path)
             .map(BufReader::new)
             .map_err(rootcause::Report::from)
             .and_then(|file| codex::parse_metadata_for_deletion(file, session_name));
+
         let Ok(metadata) = metadata else {
             skipped_paths.push(session_path);
             continue;
         };
+
         let CodexSessionMetadata {
             id,
             parent_thread_id,
             is_subagent,
         } = metadata;
+
         let deletion_session = DeletionSession {
             path: resolved_path,
             parent_thread_id,
             is_subagent,
         };
+
         sessions.entry(id).or_insert_with(Vec::new).push(deletion_session);
     }
+
     (sessions, skipped_paths)
 }
 
 fn children_by_parent(sessions: &HashMap<String, Vec<DeletionSession>>) -> HashMap<&str, Vec<&str>> {
     let mut children = HashMap::new();
+
     for (session_id, matches) in sessions {
         for session in matches {
             if session.is_subagent
@@ -111,6 +125,7 @@ fn children_by_parent(sessions: &HashMap<String, Vec<DeletionSession>>) -> HashM
             }
         }
     }
+
     children
 }
 
@@ -119,15 +134,18 @@ fn canonicalize_selected_path(root: &Path, selected_path: &Path) -> rootcause::R
         .canonicalize()
         .context("failed to resolve selected Codex session path")
         .attach_with(|| format!("path={}", selected_path.display()))?;
+
     if !selected_path.starts_with(root) {
         return Err(report!("selected Codex session path is outside the session store")
             .attach(format!("path={}", selected_path.display()))
             .attach(format!("root={}", root.display())));
     }
+
     if !selected_path.is_file() || selected_path.extension().is_none_or(|extension| extension != "jsonl") {
         return Err(report!("selected Codex session path is not a JSONL file")
             .attach(format!("path={}", selected_path.display())));
     }
+
     Ok(selected_path)
 }
 
@@ -141,6 +159,7 @@ fn validate_selected_path(
             .attach(format!("path={}", selected_path.display()))
             .attach(format!("session_id={}", key.id())));
     };
+
     if matches.iter().any(|session| session.path == selected_path) {
         Ok(())
     } else {
@@ -159,8 +178,10 @@ fn collect_descendant_paths(
     let mut complete = HashSet::new();
     let mut visiting = HashSet::new();
     let mut steps = vec![(session_id, false)];
+
     while let Some(step) = steps.pop() {
         let (current_id, append) = step;
+
         if append {
             visiting.remove(current_id);
             complete.insert(current_id);
@@ -168,20 +189,25 @@ fn collect_descendant_paths(
             paths.push(session.path.clone());
             continue;
         }
+
         if complete.contains(current_id) {
             continue;
         }
+
         if !visiting.insert(current_id) {
             return Err(report!("cyclic Codex session parent graph").attach(format!("session_id={current_id}")));
         }
+
         unique_session(current_id, sessions)?;
         steps.push((current_id, true));
+
         if let Some(children) = children_by_parent.get(current_id) {
             for child_id in children {
                 steps.push((child_id, false));
             }
         }
     }
+
     Ok(paths)
 }
 
@@ -193,10 +219,12 @@ fn unique_session<'a>(
         return Err(report!("selected Codex session was not found in the session store")
             .attach(format!("session_id={session_id}")));
     };
+
     let [session] = matches.as_slice() else {
         return Err(report!("duplicate Codex session ID in readable descendant closure")
             .attach(format!("session_id={session_id}")));
     };
+
     Ok(session)
 }
 
@@ -274,9 +302,11 @@ mod tests {
     fn test_collect_descendant_paths_when_tree_is_deep_uses_iterative_post_order() {
         let depth: usize = 10_000;
         let mut sessions = HashMap::new();
+
         for index in 0..depth {
             let session_id = format!("session-{index}");
             let parent_thread_id = (index > 0).then(|| format!("session-{}", index.saturating_sub(1)));
+
             sessions.insert(
                 session_id.clone(),
                 vec![DeletionSession {
@@ -286,6 +316,7 @@ mod tests {
                 }],
             );
         }
+
         let children = children_by_parent(&sessions);
 
         let paths = collect_descendant_paths("session-0", &children, &sessions).expect("paths should resolve");
@@ -373,6 +404,7 @@ mod tests {
         let root = dir.path().join("sessions");
         std::fs::create_dir_all(&root).expect("session root should be created");
         let parent = write_deletion_session(&root, "parent", None, "parent.jsonl");
+
         std::fs::write(
             &parent,
             format!(
@@ -381,6 +413,7 @@ mod tests {
             ),
         )
         .expect("fixture should be updated");
+
         let key = SessionKey::new(Agent::Codex, "parent").expect("test value should be valid");
 
         let plan = build_deletion_plan(&root, &key, None).expect("plan should resolve");
@@ -428,18 +461,23 @@ mod tests {
         is_subagent: bool,
     ) -> PathBuf {
         let path = root.join(filename);
+
         let parent = parent_id.map_or_else(String::new, |parent_id| {
             format!(",\"parent_thread_id\":\"{parent_id}\"")
         });
+
         let source = if is_subagent {
             ",\"source\":{\"subagent\":{}}".to_owned()
         } else {
             String::new()
         };
+
         let content = format!(
             "{{\"timestamp\":\"2026-03-20T06:30:20.312Z\",\"type\":\"session_meta\",\"payload\":{{\"id\":\"{id}\"{parent},\"timestamp\":\"2026-03-20T06:30:20.312Z\",\"cwd\":\"/tmp/workspace\"{source}}}}}\n"
         );
+
         std::fs::write(&path, content).expect("session fixture should be written");
+
         path
     }
 }

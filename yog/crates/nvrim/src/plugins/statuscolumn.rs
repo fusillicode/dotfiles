@@ -70,6 +70,7 @@ impl ExtmarkMeta {
                 self.sign_text.as_ref().map_or("", |x| x.trim())
             }
         };
+
         // %#<HlGroup>#<text>%*
         out.push('%');
         out.push('#');
@@ -138,6 +139,7 @@ impl<'de> Deserialize<'de> for SignHlGroup {
         D: serde::Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
+
         // Use if/else instead of match to move the already-owned `s` into Git/Other variants,
         // avoiding a redundant `.to_string()` allocation on every non-diagnostic extmark.
         Ok(if s == "DiagnosticSignError" {
@@ -193,6 +195,7 @@ fn draw_statuscolumn(
             | SignHlGroup::DiagnosticHint
             | SignHlGroup::DiagnosticOk => {
                 let rank = meta.sign_hl_group.rank();
+
                 match &highest_severity_diag {
                     Some(sel) if sel.rank >= rank => {}
                     _ => highest_severity_diag = Some(SelectedDiag { rank, meta }),
@@ -201,6 +204,7 @@ fn draw_statuscolumn(
             SignHlGroup::Git(_) if git_extmark.is_none() => git_extmark = Some(meta),
             SignHlGroup::Git(_) | SignHlGroup::Other(_) => {}
         }
+
         // Early break: if we already have top severity (Error rank 5) and have determined git presence
         // (either captured or impossible to capture later because we already saw a git sign or caller provided none).
         if let Some(sel) = &highest_severity_diag
@@ -213,23 +217,28 @@ fn draw_statuscolumn(
 
     // Capacity heuristic: each sign ~ 32 chars + lnum + static separators.
     let mut out = String::with_capacity(cur_lnum.len().saturating_add(64));
+
     if let Some(git_extmark) = git_extmark {
         git_extmark.write(&mut out);
     } else {
         out.push_str(EMPTY_SPACE);
     }
+
     if let Some(highest_severity_diag) = highest_severity_diag {
         highest_severity_diag.meta.write(&mut out);
     } else {
         out.push_str(EMPTY_SPACE);
     }
+
     out.push_str(EMPTY_SPACE);
+
     if opts.is_some_and(|o| o.show_line_numbers) {
         out.push(' ');
         out.push_str("%=% ");
         out.push_str(cur_lnum);
         out.push(' ');
     }
+
     out
 }
 
@@ -250,6 +259,7 @@ mod tests {
                 show_line_numbers: true,
             }),
         );
+
         assert_that!(out, eq(format!("{EMPTY_SPACE}{EMPTY_SPACE}{EMPTY_SPACE} %=% 42 ")));
     }
 
@@ -259,6 +269,7 @@ mod tests {
             mk_extmark_meta(SignHlGroup::DiagnosticError, "E"),
             mk_extmark_meta(SignHlGroup::DiagnosticWarn, "W"),
         ];
+
         let out = draw_statuscolumn(
             "foo",
             "42",
@@ -267,6 +278,7 @@ mod tests {
                 show_line_numbers: true,
             }),
         );
+
         // Canonical normalized error sign text is 'E', followed by a Normal-highlighted space for constant width.
         assert_that!(
             out,
@@ -277,6 +289,7 @@ mod tests {
     #[test]
     fn test_draw_statuscolumn_when_git_sign_present_displays_git_sign() {
         let metas = vec![mk_extmark_meta(SignHlGroup::Git("GitSignsFoo".into()), "|")];
+
         let out = draw_statuscolumn(
             "foo",
             "42",
@@ -285,6 +298,7 @@ mod tests {
                 show_line_numbers: true,
             }),
         );
+
         assert_that!(out, eq(format!("%#GitSignsFoo#|%*{EMPTY_SPACE}{EMPTY_SPACE} %=% 42 ")));
     }
 
@@ -295,6 +309,7 @@ mod tests {
             mk_extmark_meta(SignHlGroup::DiagnosticWarn, "W"),
             mk_extmark_meta(SignHlGroup::Git("GitSignsFoo".into()), "|"),
         ];
+
         let out = draw_statuscolumn(
             "foo",
             "42",
@@ -303,6 +318,7 @@ mod tests {
                 show_line_numbers: true,
             }),
         );
+
         assert_that!(
             out,
             eq(format!(
@@ -321,6 +337,7 @@ mod tests {
                 show_line_numbers: true,
             }),
         );
+
         assert_that!(out, eq(""));
     }
 
@@ -342,7 +359,9 @@ mod tests {
             mk_extmark_meta(SignHlGroup::DiagnosticError, "E"),
             mk_extmark_meta(SignHlGroup::Git("GitSignsFoo".into()), "|"),
         ];
+
         let out = draw_statuscolumn("foo", "42", metas.into_iter(), opts);
+
         assert_that!(
             out,
             eq(format!("%#GitSignsFoo#|%*%#DiagnosticSignError#E%*{EMPTY_SPACE}"))

@@ -53,14 +53,17 @@ pub fn handle_client_paste(bytes: &[u8], state: &mut ClientSessionState<'_>) -> 
 pub fn handle_client_key(key: &ClientKey, state: &mut ClientSessionState<'_>) -> rootcause::Result<PaneInputOutcome> {
     let (pane_id, handle) = active_pane_handle_with_id(state)?;
     let keyboard_protocol = handle.application_mode().keyboard_protocol;
+
     let Some(bytes) = crate::keyboard_input::pane_key_input_bytes(key, keyboard_protocol) else {
         return Ok(PaneInputOutcome::ignored());
     };
+
     if bytes.is_empty() {
         return Ok(PaneInputOutcome::ignored());
     }
 
     let interaction = TrackedProcessUserInteraction::from_key_input(key, &bytes);
+
     write_active_pane_user_input(
         &mut state.pane_tracked_processes,
         pane_id,
@@ -83,6 +86,7 @@ fn handle_active_pane_bytes(
     }
 
     let (pane_id, handle) = active_pane_handle_with_id(state)?;
+
     write_active_pane_user_input(
         &mut state.pane_tracked_processes,
         pane_id,
@@ -104,8 +108,10 @@ fn write_active_pane_user_input(
     let prepared_input = processes.prepare_for_input(pane_id, interaction, handle);
     let viewport_move = write(handle)?;
     let tracked_process_change = processes.record_focused_client_user_interaction(pane_id, interaction, prepared_input);
+
     let cmd_handoff_pane_id =
         (interaction == TrackedProcessUserInteraction::StartsTrackedProcessWork).then_some(pane_id);
+
     Ok(PaneInputOutcome {
         cmd_handoff_pane_id,
         render_priority,
@@ -126,5 +132,6 @@ fn active_pane_handle_with_id(state: &ClientSessionState<'_>) -> rootcause::Resu
     // layout mutation, so tracked-process recording does not need another active-pane lookup on the per-key path.
     let pane_id = state.layout.active_pane_id()?;
     let handle = state.runtimes.handle(pane_id)?;
+
     Ok((pane_id, handle))
 }

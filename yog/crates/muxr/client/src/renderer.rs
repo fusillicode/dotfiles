@@ -88,6 +88,7 @@ impl ClientRenderer {
         synchronized_output: SynchronizedOutput,
     ) -> Self {
         let config = MuxrConfig::new().unwrap();
+
         Self::with_config_and_synchronized_output(&config, layout, pane_regions, synchronized_output)
     }
 
@@ -108,13 +109,16 @@ impl ClientRenderer {
 
     pub fn file_open_request(&self, position: ClientMousePosition) -> Option<ClientRequest> {
         let region = self.pane_regions.pane_at(position)?;
+
         let tab = self
             .layout
             .tabs()
             .iter()
             .find(|tab| *tab.id() == *self.layout.active_tab())?;
+
         let pane = tab.panes().iter().find(|pane| pane.id == *region.id())?;
         let link = self.frame_buffer.file_link_at_resolved(region, position, &pane.cwd)?;
+
         Some(ClientRequest::OpenFile {
             pane_id: *region.id(),
             path: link.path.to_str()?.to_owned(),
@@ -137,10 +141,12 @@ impl ClientRenderer {
     pub fn apply_pane_regions_logical(&mut self, pane_regions: PaneRegionsSnapshot) {
         self.pane_regions = pane_regions;
         self.clicks.retain_for_regions(&self.pane_regions);
+
         self.mouse_capture = self
             .mouse_capture
             .take()
             .and_then(|capture| capture.retain_for_regions(&self.pane_regions));
+
         self.selection_edge_scroll.retain_for_regions(&self.pane_regions);
         self.selection.clear_if_regions_changed(&self.pane_regions);
         self.sync_mouse_capture_logical();
@@ -157,12 +163,15 @@ impl ClientRenderer {
                     .render_generation
                     .checked_add(1)
                     .ok_or_else(|| rootcause::report!("muxr client render generation overflowed"))?;
+
                 if self.selection_edge_scroll.waits_for_render() {
                     self.edge_scroll_render_generation = Some(self.render_generation);
                 }
+
                 self.selection.refresh_visible_rows(&self.frame_buffer)?;
                 self.refresh_edge_drag_selection_logical()?;
                 self.tab_bar_dmg = TabBarDmg::Clean;
+
                 Ok(ClientRenderOutcome::Drawn)
             }
             ApplyOutcome::NeedsResync => Ok(ClientRenderOutcome::NeedsResync),
@@ -187,19 +196,26 @@ impl ClientRenderer {
         if self.tab_bar_dmg == TabBarDmg::Dirty {
             return Ok(None);
         }
+
         let logical = self.presentation_snapshot();
         let mouse_changed = committed.is_none_or(|previous| previous.any_motion_capture != logical.any_motion_capture);
+
         let Some(changes) = self.presentation_changes(committed, &logical)? else {
             if !mouse_changed {
                 return Ok(None);
             }
+
             let mut transaction = Vec::new();
             crate::terminal::queue_mouse_any_motion_capture(&mut transaction, logical.any_motion_capture)?;
+
             return Ok(Some(transaction));
         };
+
         let render_tab_bar = committed.is_none_or(|previous| previous.layout != logical.layout)
             || changes.scope() == RenderFrameScope::Full;
+
         self.render_transaction.clear();
+
         let result = (|| {
             if mouse_changed {
                 crate::terminal::queue_mouse_any_motion_capture(
@@ -207,18 +223,23 @@ impl ClientRenderer {
                     logical.any_motion_capture,
                 )?;
             }
+
             crate::terminal::queue_synchronized_update_start(&mut self.render_transaction, self.synchronized_output)?;
+
             if changes.scope() == RenderFrameScope::Full {
                 crate::frame_buffer::queue_full_redraw_start(&mut self.render_transaction)?;
             }
+
             if render_tab_bar {
                 let rows = self.frame_buffer.size().map_or(0, muxr_core::TerminalSize::rows);
                 crate::tab_bar::queue(&mut self.render_transaction, self.tab_bar_config, &self.layout, rows)?;
             }
+
             let selection = self.selection.range().map(|range| SelectionHighlight {
                 background: self.selection_style.bg,
                 range,
             });
+
             self.terminal_encoder.encode(
                 &mut self.render_transaction,
                 TerminalRender {
@@ -231,10 +252,13 @@ impl ClientRenderer {
                     selection,
                 },
             )?;
+
             crate::terminal::queue_synchronized_update_end(&mut self.render_transaction, self.synchronized_output)
         })();
+
         let transaction = result.map(|()| self.render_transaction.clone());
         self.reset_render_transaction();
+
         transaction.map(Some)
     }
 
@@ -262,19 +286,24 @@ impl ClientRenderer {
                 position: crate::renderer::clamp_mouse_position_to_region(event.position, &capture.region),
                 ..event
             };
+
             if event.phase == ClientMouseEventPhase::Release {
                 self.mouse_capture = None;
             }
+
             return Some(event);
         }
 
         let region = self.pane_regions.pane_at(event.position)?;
+
         if region.mouse_mode() == PaneMouseMode::None {
             return None;
         }
+
         if MouseCaptureStart::from(event) == MouseCaptureStart::Start {
             self.mouse_capture = Some(MouseCapture { region: region.clone() });
         }
+
         Some(event)
     }
 
@@ -282,6 +311,7 @@ impl ClientRenderer {
         let Some(text) = self.selection.selected_text() else {
             return Ok(());
         };
+
         crate::copy_selection::copy_to_clipboard(&text)
     }
 
@@ -289,6 +319,7 @@ impl ClientRenderer {
         let Some(text) = self.selection.selected_inline_text() else {
             return Ok(());
         };
+
         crate::copy_selection::copy_to_clipboard(&text)
     }
 
@@ -298,6 +329,7 @@ impl ClientRenderer {
         forced_direction: Option<PaneScrollDirection>,
     ) -> Option<SelectionEdgeScrollRequest> {
         let drag_region = self.selection.drag_region().cloned();
+
         self.selection_edge_scroll
             .set_edge_drag(position, forced_direction, drag_region.as_ref())
     }
@@ -307,6 +339,7 @@ impl ClientRenderer {
         position: ClientMousePosition,
     ) -> Option<SelectionEdgeScrollRequest> {
         let drag_region = self.selection.drag_region().cloned();
+
         self.selection_edge_scroll
             .set_outside_edge_drag(position, drag_region.as_ref())
     }
@@ -347,6 +380,7 @@ impl ClientRenderer {
         if event.phase != ClientMouseEventPhase::Press || event.button != 0 {
             return None;
         }
+
         self.tab_id_at_sidebar_row(event.position.row)
             .map(ClientRequest::FocusTab)
     }
@@ -367,6 +401,7 @@ impl ClientRenderer {
             self.selection_edge_scroll.clear();
             self.edge_scroll_render_generation = None;
         }
+
         match input {
             SelectionInput::Start(position)
                 if self
@@ -390,6 +425,7 @@ impl ClientRenderer {
                     .apply(SelectionInput::End(position), &self.pane_regions, &self.frame_buffer)?
             }
         };
+
         Ok(())
     }
 
@@ -435,6 +471,7 @@ impl ClientRenderer {
 
     fn reset_render_transaction(&mut self) {
         self.render_transaction.clear();
+
         if self.render_transaction.capacity() > MAX_RETAINED_RENDER_TRANSACTION_BYTES {
             self.render_transaction = Vec::new();
         }
@@ -444,8 +481,10 @@ impl ClientRenderer {
         let Some(position) = self.selection_edge_scroll.drag_position(&self.pane_regions) else {
             self.selection_edge_scroll.clear();
             self.edge_scroll_render_generation = None;
+
             return Ok(());
         };
+
         self.apply_selection_input_logical(SelectionInput::Update(position))
     }
 
@@ -457,20 +496,24 @@ impl ClientRenderer {
         let Some(committed) = committed else {
             return Ok(self.frame_buffer.full_redraw_changes());
         };
+
         let Some(mut rows) = self.frame_buffer.changed_rows_since(&committed.frame_buffer) else {
             return Ok(self.frame_buffer.full_redraw_changes());
         };
+
         if committed.selection != logical.selection {
             rows.extend(crate::copy_selection::changed_selection_rows(
                 committed.selection.as_ref(),
                 logical.selection.as_ref(),
             ));
         }
+
         let rows = rows
             .into_iter()
             .collect::<BBTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
+
         if rows.is_empty() {
             return if committed.layout == logical.layout {
                 if self.frame_buffer.cursor_matches(&committed.frame_buffer) {
@@ -482,6 +525,7 @@ impl ClientRenderer {
                 self.frame_buffer.row_redraw_changes(&[])
             };
         }
+
         self.frame_buffer.row_redraw_changes(&rows)
     }
 }
@@ -605,6 +649,7 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("README");
         std::fs::write(&path, b"content")?;
+
         let cwd = directory
             .path()
             .to_str()
@@ -624,6 +669,7 @@ mod tests {
                 column: None,
             }))
         );
+
         Ok(())
     }
 
@@ -632,6 +678,7 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("src");
         std::fs::create_dir(&path)?;
+
         let cwd = directory
             .path()
             .to_str()
@@ -651,6 +698,7 @@ mod tests {
                 column: None,
             }))
         );
+
         Ok(())
     }
 
@@ -661,8 +709,10 @@ mod tests {
             pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_layout(two_tab_layout()?);
         let outcome = renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(render_baseline()?))?;
+
         let transaction = renderer
             .presentation_transaction(None)?
             .ok_or_else(|| report!("expected presentation transaction"))?;
@@ -675,6 +725,7 @@ mod tests {
         let pane_index = terminal_output.find("ab").unwrap_or(usize::MAX);
         assert_that!(terminal_output, not(contains_substring("\x1b[2J")));
         assert_that!(tab_bar_index, lt(pane_index));
+
         Ok(())
     }
 
@@ -685,6 +736,7 @@ mod tests {
             pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         renderer
             .render_transaction
             .reserve(MAX_RETAINED_RENDER_TRANSACTION_BYTES + 1);
@@ -695,6 +747,7 @@ mod tests {
             renderer.render_transaction.capacity(),
             le(MAX_RETAINED_RENDER_TRANSACTION_BYTES)
         );
+
         Ok(())
     }
 
@@ -705,9 +758,11 @@ mod tests {
             pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         let outcome = renderer.apply_render_logical(muxr_core::RenderUpdate::Diff(render_diff()?))?;
 
         assert_that!(outcome, eq(ClientRenderOutcome::NeedsResync));
+
         Ok(())
     }
 
@@ -719,8 +774,10 @@ mod tests {
             pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_pane_regions_logical(any_motion_pane_regions_snapshot()?);
         assert_that!(renderer.presentation_transaction(None)?, eq(None));
+
         Ok(())
     }
 
@@ -732,10 +789,12 @@ mod tests {
             any_motion_pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         renderer.sync_mouse_capture_logical();
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(render_baseline()?))?;
         let committed = renderer.presentation_snapshot();
         renderer.apply_pane_regions_logical(pane_regions_snapshot()?);
+
         let transaction = renderer
             .presentation_transaction(Some(&committed))?
             .ok_or_else(|| report!("expected mouse capture transaction"))?;
@@ -744,6 +803,7 @@ mod tests {
             String::from_utf8(transaction)?,
             eq("\x1b[?1003l\x1b[?1000h\x1b[?1002h\x1b[?1006h")
         );
+
         Ok(())
     }
 
@@ -755,15 +815,19 @@ mod tests {
             pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(render_baseline()?))?;
         renderer.apply_pane_regions_logical(any_motion_pane_regions_snapshot()?);
+
         let transaction = renderer
             .presentation_transaction(None)?
             .ok_or_else(|| report!("expected a full redraw transaction for the current frame"))?;
+
         let terminal_output = String::from_utf8(transaction)?;
 
         assert_that!(terminal_output, starts_with("\x1b[?1003h\x1b[?2026h"));
         assert_that!(terminal_output, not(contains_substring("\x1b[2J")));
+
         Ok(())
     }
 
@@ -780,13 +844,16 @@ mod tests {
             renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(render_baseline()?))?,
             eq(ClientRenderOutcome::Drawn)
         );
+
         let transaction = renderer
             .presentation_transaction(None)?
             .ok_or_else(|| report!("expected initial presentation transaction"))?;
+
         let terminal_output = String::from_utf8(transaction)?;
 
         assert_that!(terminal_output, contains_substring("\x1b[?2026h"));
         assert_that!(terminal_output, not(contains_substring("\x1b[2J")));
+
         Ok(())
     }
 
@@ -798,6 +865,7 @@ mod tests {
             pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(render_baseline()?))?;
         let committed = renderer.presentation_snapshot();
         renderer.apply_selection_input_logical(SelectionInput::Start(ClientMousePosition { row: 0, col: 0 }))?;
@@ -806,11 +874,13 @@ mod tests {
         let transaction = renderer
             .presentation_transaction(Some(&committed))?
             .ok_or_else(|| report!("expected selection presentation transaction"))?;
+
         let terminal_output = String::from_utf8(transaction)?;
 
         assert_that!(terminal_output, starts_with("\x1b[?2026h"));
         assert_that!(terminal_output, not(contains_substring("tab-0")));
         assert_that!(terminal_output, not(contains_substring("\x1b[2J")));
+
         Ok(())
     }
 
@@ -821,6 +891,7 @@ mod tests {
             pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(render_baseline()?))?;
         renderer.apply_selection_input_logical(SelectionInput::Start(ClientMousePosition { row: 0, col: 0 }))?;
         renderer.apply_selection_input_logical(SelectionInput::Update(ClientMousePosition { row: 0, col: 1 }))?;
@@ -829,6 +900,7 @@ mod tests {
 
         assert_that!(test_helpers::selection_contains(&renderer, 0, 0), eq(false));
         assert_that!(test_helpers::selected_text(&renderer), eq(None));
+
         Ok(())
     }
 
@@ -839,6 +911,7 @@ mod tests {
             pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(render_baseline()?))?;
         let committed = renderer.presentation_snapshot();
 
@@ -856,6 +929,7 @@ mod tests {
         )?))?;
 
         assert_that!(renderer.presentation_transaction(Some(&committed))?, eq(None));
+
         Ok(())
     }
 
@@ -866,6 +940,7 @@ mod tests {
             pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(render_baseline()?))?;
         let committed = renderer.presentation_snapshot();
 
@@ -874,10 +949,12 @@ mod tests {
         let transaction = renderer
             .presentation_transaction(Some(&committed))?
             .ok_or_else(|| report!("expected sidebar-only presentation transaction"))?;
+
         let terminal_output = String::from_utf8(transaction)?;
 
         assert_that!(terminal_output, contains_substring("tab-1"));
         assert_that!(terminal_output, not(contains_substring("\x1b[2J")));
+
         Ok(())
     }
 
@@ -888,6 +965,7 @@ mod tests {
             pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(render_baseline()?))?;
         let committed = renderer.presentation_snapshot();
 
@@ -896,6 +974,7 @@ mod tests {
         renderer.apply_sidebar_layout_logical(layout);
 
         assert_that!(renderer.presentation_transaction(Some(&committed))?, eq(None));
+
         Ok(())
     }
 
@@ -916,6 +995,7 @@ mod tests {
             }),
             eq(None)
         );
+
         Ok(())
     }
 
@@ -927,10 +1007,13 @@ mod tests {
             pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(render_baseline()?))?;
         let committed = renderer.presentation_snapshot();
+
         renderer
             .apply_selection_input_logical(SelectionInput::Start(muxr_core::ClientMousePosition { row: 0, col: 0 }))?;
+
         renderer.apply_selection_input_logical(SelectionInput::Update(muxr_core::ClientMousePosition {
             row: 0,
             col: 1,
@@ -938,12 +1021,15 @@ mod tests {
 
         assert_that!(test_helpers::selection_contains(&renderer, 0, 0), eq(true));
         assert_that!(test_helpers::selection_contains(&renderer, 0, 1), eq(true));
+
         let selection_output = String::from_utf8(
             renderer
                 .presentation_transaction(Some(&committed))?
                 .ok_or_else(|| report!("expected selection transaction"))?,
         )?;
+
         assert_that!(selection_output, not(contains_substring("\x1b[7m")));
+
         Ok(())
     }
 
@@ -955,11 +1041,15 @@ mod tests {
             pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(render_baseline()?))?;
+
         renderer
             .apply_selection_input_logical(SelectionInput::Start(muxr_core::ClientMousePosition { row: 0, col: 0 }))?;
+
         renderer
             .apply_selection_input_logical(SelectionInput::End(muxr_core::ClientMousePosition { row: 0, col: 1 }))?;
+
         let committed = renderer.presentation_snapshot();
         renderer.apply_pane_regions_logical(pane_regions_snapshot_with_visible_top_row(1)?);
 
@@ -968,8 +1058,10 @@ mod tests {
                 .presentation_transaction(Some(&committed))?
                 .ok_or_else(|| report!("expected selection viewport transaction"))?,
         )?;
+
         assert_that!(redrawn, contains_substring("ab"));
         assert_that!(redrawn, not(contains_substring("\x1b[7m")));
+
         Ok(())
     }
 
@@ -981,13 +1073,17 @@ mod tests {
             three_row_pane_regions_snapshot(9)?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(three_row_render_baseline(
             "aa", "bb", "cc",
         )?))?;
+
         renderer.apply_selection_input_logical(SelectionInput::Start(ClientMousePosition { row: 0, col: 0 }))?;
+
         let scroll_request = renderer
             .set_selection_edge_drag(ClientMousePosition { row: 3, col: 1 }, None)
             .map(|request| request.into_parts().1);
+
         renderer.apply_selection_input_logical(SelectionInput::Update(ClientMousePosition { row: 3, col: 1 }))?;
 
         assert_that!(
@@ -999,6 +1095,7 @@ mod tests {
         );
 
         renderer.apply_pane_regions_logical(three_row_pane_regions_snapshot(10)?);
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(three_row_render_baseline(
             "bb", "cc", "dd",
         )?))?;
@@ -1008,6 +1105,7 @@ mod tests {
             eq(Some("aa\nbb\ncc\ndd".to_owned()))
         );
         assert_that!(test_helpers::selection_contains(&renderer, 2, 0), eq(true));
+
         Ok(())
     }
 
@@ -1019,13 +1117,17 @@ mod tests {
             three_row_pane_regions_snapshot(9)?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(three_row_render_baseline(
             "aa", "bb", "cc",
         )?))?;
+
         renderer.apply_selection_input_logical(SelectionInput::Start(ClientMousePosition { row: 0, col: 0 }))?;
+
         let request = renderer
             .set_selection_edge_drag(ClientMousePosition { row: 3, col: 1 }, None)
             .ok_or_else(|| report!("expected edge-scroll request"))?;
+
         let (pending, _) = request.into_parts();
         renderer.mark_selection_edge_scroll_sent(pending);
         renderer.apply_pane_regions_logical(three_row_pane_regions_snapshot(10)?);
@@ -1037,10 +1139,12 @@ mod tests {
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(three_row_render_baseline(
             "bb", "cc", "dd",
         )?))?;
+
         let flushed_snapshot = renderer.presentation_snapshot();
         renderer.acknowledge_presentation(&flushed_snapshot);
 
         assert_that!(renderer.selection_edge_scroll_request().is_some(), eq(true));
+
         Ok(())
     }
 
@@ -1051,25 +1155,31 @@ mod tests {
             three_row_pane_regions_snapshot(9)?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(three_row_render_baseline(
             "aa", "bb", "cc",
         )?))?;
+
         renderer.apply_selection_input_logical(SelectionInput::Start(ClientMousePosition { row: 0, col: 0 }))?;
 
         let first_request = renderer
             .set_selection_edge_drag(ClientMousePosition { row: 2, col: 1 }, None)
             .ok_or_else(|| report!("expected first edge-scroll request"))?;
+
         let (first_pending, _) = first_request.into_parts();
         renderer.mark_selection_edge_scroll_sent(first_pending);
         renderer.apply_pane_regions_logical(three_row_pane_regions_snapshot(10)?);
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(three_row_render_baseline(
             "bb", "cc", "dd",
         )?))?;
+
         let first_snapshot = renderer.presentation_snapshot();
 
         let second_request = renderer
             .set_selection_edge_drag(ClientMousePosition { row: 0, col: 1 }, None)
             .ok_or_else(|| report!("expected second edge-scroll request"))?;
+
         let (second_pending, _) = second_request.into_parts();
         renderer.mark_selection_edge_scroll_sent(second_pending);
         renderer.apply_pane_regions_logical(three_row_pane_regions_snapshot(9)?);
@@ -1080,10 +1190,12 @@ mod tests {
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(three_row_render_baseline(
             "aa", "bb", "cc",
         )?))?;
+
         let second_snapshot = renderer.presentation_snapshot();
         renderer.acknowledge_presentation(&second_snapshot);
 
         assert_that!(renderer.selection_edge_scroll_request().is_some(), eq(true));
+
         Ok(())
     }
 
@@ -1099,9 +1211,11 @@ mod tests {
             three_row_pane_regions_snapshot(9)?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(three_row_render_baseline(
             "aa", "bb", "cc",
         )?))?;
+
         renderer.apply_selection_input_logical(SelectionInput::Start(ClientMousePosition { row: 1, col: 0 }))?;
 
         let request = renderer
@@ -1112,6 +1226,7 @@ mod tests {
             request,
             eq(Some(ClientRequest::ScrollPaneLineAt { position, direction }))
         );
+
         Ok(())
     }
 
@@ -1123,15 +1238,19 @@ mod tests {
             three_row_pane_regions_snapshot(9)?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(three_row_render_baseline(
             "aa", "bb", "cc",
         )?))?;
+
         renderer.apply_selection_input_logical(SelectionInput::Start(ClientMousePosition { row: 1, col: 0 }))?;
         let position = ClientMousePosition { row: 2, col: 1 };
         let direction = PaneScrollDirection::Down;
+
         let request = renderer
             .set_selection_edge_drag(position, None)
             .ok_or_else(|| report!("expected muxr edge scroll request"))?;
+
         let (pending, _) = request.into_parts();
 
         renderer.mark_selection_edge_scroll_sent(pending);
@@ -1141,7 +1260,9 @@ mod tests {
         let retry = renderer
             .selection_edge_scroll_request()
             .map(|request| request.into_parts().1);
+
         assert_that!(retry, eq(Some(ClientRequest::ScrollPaneLineAt { position, direction })));
+
         Ok(())
     }
 
@@ -1153,15 +1274,19 @@ mod tests {
             three_row_pane_regions_snapshot(9)?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(three_row_render_baseline(
             "aa", "bb", "cc",
         )?))?;
+
         renderer.apply_selection_input_logical(SelectionInput::Start(ClientMousePosition { row: 1, col: 0 }))?;
         let position = ClientMousePosition { row: 2, col: 1 };
         let direction = PaneScrollDirection::Down;
+
         let request = renderer
             .set_selection_edge_drag(position, None)
             .ok_or_else(|| report!("expected muxr edge scroll request"))?;
+
         let (pending, _) = request.into_parts();
 
         renderer.mark_selection_edge_scroll_sent(pending);
@@ -1169,15 +1294,20 @@ mod tests {
 
         assert_that!(renderer.selection_edge_scroll_request(), eq(None));
         renderer.apply_pane_regions_logical(three_row_pane_regions_snapshot(10)?);
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(three_row_render_baseline(
             "bb", "cc", "dd",
         )?))?;
+
         let rendered_snapshot = renderer.presentation_snapshot();
         renderer.acknowledge_presentation(&rendered_snapshot);
+
         let retry = renderer
             .selection_edge_scroll_request()
             .map(|request| request.into_parts().1);
+
         assert_that!(retry, eq(Some(ClientRequest::ScrollPaneLineAt { position, direction })));
+
         Ok(())
     }
 
@@ -1193,21 +1323,26 @@ mod tests {
             word_pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(word_render_baseline()?))?;
         let now = Instant::now();
         let first_position = ClientMousePosition { row: 0, col: first_col };
+
         let second_position = ClientMousePosition {
             row: 0,
             col: second_col,
         };
+
         let second_click_at = now
             .checked_add(Duration::from_millis(100))
             .ok_or_else(|| report!("muxr double-click selection test instant overflowed"))?;
+
         renderer.apply_selection_input_at_logical(SelectionInput::Start(first_position), now)?;
         renderer.apply_selection_input_at_logical(SelectionInput::End(first_position), now)?;
         renderer.apply_selection_input_at_logical(SelectionInput::Start(second_position), second_click_at)?;
 
         assert_that!(test_helpers::selected_text(&renderer), eq(Some("two".to_owned())));
+
         Ok(())
     }
 
@@ -1218,23 +1353,28 @@ mod tests {
             word_pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(word_render_baseline()?))?;
         let now = Instant::now();
         let position = ClientMousePosition { row: 0, col: 4 };
+
         let second_click_at = now
             .checked_add(Duration::from_millis(100))
             .ok_or_else(|| report!("muxr retained double-click selection test instant overflowed"))?;
+
         renderer.apply_selection_input_at_logical(SelectionInput::Start(position), now)?;
         renderer.apply_selection_input_at_logical(SelectionInput::End(position), now)?;
         renderer.apply_pane_regions_logical(word_pane_regions_snapshot()?);
         renderer.apply_selection_input_at_logical(SelectionInput::Start(position), second_click_at)?;
 
         assert_that!(test_helpers::selected_text(&renderer), eq(Some("two".to_owned())));
+
         Ok(())
     }
 
     fn file_open_request_for_text(cwd: &str, text: &str) -> rootcause::Result<Option<ClientRequest>> {
         let width = u16::try_from(text.chars().count())?;
+
         let layout = LayoutSnapshot::new(
             TabId::new(1)?,
             vec![TabSnapshot::new(
@@ -1251,6 +1391,7 @@ mod tests {
                 }],
             )?],
         )?;
+
         let pane_regions = PaneRegionsSnapshot::new(vec![PaneRegionSnapshot::new(
             PaneId::new(1)?,
             0,
@@ -1260,7 +1401,9 @@ mod tests {
             PaneMouseMode::None,
             0,
         )?])?;
+
         let mut renderer = ClientRenderer::with_synchronized_output(layout, pane_regions, SynchronizedOutput::Csi);
+
         let baseline = RenderBaseline::new(
             1,
             muxr_core::TerminalSize::new(width, 1)?,
@@ -1278,13 +1421,16 @@ mod tests {
                     .collect(),
             )?],
         )?;
+
         renderer.apply_render_logical(RenderUpdate::Baseline(baseline))?;
+
         Ok(renderer.file_open_request(ClientMousePosition { row: 0, col: 1 }))
     }
 
     fn layout_snapshot() -> rootcause::Result<LayoutSnapshot> {
         let active_tab = TabId::new(1)?;
         let active_pane = PaneId::new(1)?;
+
         let pane = PaneSnapshot {
             tracked_process_state: muxr_core::TrackedProcessState::None,
             cwd: "/tmp/default".to_owned(),
@@ -1293,7 +1439,9 @@ mod tests {
             id: active_pane,
             title: "shell".to_owned(),
         };
+
         let tab = TabSnapshot::new(active_tab, "default", active_pane, vec![pane])?;
+
         LayoutSnapshot::new(active_tab, vec![tab])
     }
 

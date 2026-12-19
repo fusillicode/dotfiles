@@ -25,6 +25,7 @@ pub fn get_root(repo: &Repository) -> PathBuf {
     if let Some(workdir) = repo.workdir() {
         return workdir.to_path_buf();
     }
+
     // Bare repository: derive root from commondir.
     repo.commondir()
         .components()
@@ -42,6 +43,7 @@ pub fn get_relative_path_to_repo(path: &Path, repo: &Repository) -> rootcause::R
         .workdir()
         .context("error getting repository working directory")
         .attach_with(|| format!("repo={:?}", repo.path().display()))?;
+
     Ok(Path::new("/").join(path.strip_prefix(repo_workdir)?))
 }
 
@@ -61,6 +63,7 @@ mod tests {
     #[test]
     fn test_discover_when_path_is_not_a_repo_returns_error() {
         let temp_dir = tempfile::TempDir::new().unwrap();
+
         assert_that!(
             discover(temp_dir.path()).map_err(|err| err.to_string()).map(|_| ()),
             err(contains_substring("error discovering repo"))
@@ -91,6 +94,7 @@ mod tests {
         let (_temp_dir, repo) = crate::tests::init_test_repo(None);
         let workdir = repo.workdir().unwrap();
         let file_path = workdir.join("src").join("main.rs");
+
         assert_that!(
             get_relative_path_to_repo(&file_path, &repo),
             ok(eq(PathBuf::from("/src/main.rs")))

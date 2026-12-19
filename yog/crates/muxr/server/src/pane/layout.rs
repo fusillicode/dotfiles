@@ -84,6 +84,7 @@ pub struct PaneLayout {
 impl PaneLayout {
     pub fn from_pane_tree(pane_tree: &PaneTree, size: &TerminalSize) -> rootcause::Result<Self> {
         let mut layout = Self::default();
+
         let area = PaneArea {
             origin: PanePosition { row: 0, col: 0 },
             size: PaneSize {
@@ -91,7 +92,9 @@ impl PaneLayout {
                 cols: size.cols(),
             },
         };
+
         layout.append_tree(pane_tree, area)?;
+
         Ok(layout)
     }
 
@@ -107,6 +110,7 @@ impl PaneLayout {
             focus_seq,
             id: pane_id,
         };
+
         Self {
             borders: Vec::new(),
             regions: vec![region],
@@ -143,6 +147,7 @@ impl PaneLayout {
                     focus_seq: pane.focus_seq,
                     id: pane.id,
                 });
+
                 Ok(())
             }
             PaneTree::Split {
@@ -169,22 +174,28 @@ impl PaneLayout {
             .rows
             .checked_sub(1)
             .ok_or_else(|| report!("muxr terminal is too small for horizontal pane border"))?;
+
         if content_rows < 2 {
             self.append_collapsed_split(first, second, area);
+
             return Ok(());
         }
+
         let (first_rows, second_rows) = first_ratio.split_lengths(content_rows)?;
+
         let border_row = area
             .origin
             .row
             .checked_add(first_rows)
             .ok_or_else(|| report!("muxr pane border row overflowed"))?;
+
         let second_row = area
             .origin
             .row
             .checked_add(first_rows)
             .and_then(|value| value.checked_add(1))
             .ok_or_else(|| report!("muxr pane split row overflowed"))?;
+
         let first_area = PaneArea {
             origin: area.origin,
             size: PaneSize {
@@ -192,6 +203,7 @@ impl PaneLayout {
                 cols: area.size.cols,
             },
         };
+
         let second_area = PaneArea {
             origin: PanePosition {
                 row: second_row,
@@ -202,6 +214,7 @@ impl PaneLayout {
                 cols: area.size.cols,
             },
         };
+
         self.append_split(
             first,
             second,
@@ -230,22 +243,28 @@ impl PaneLayout {
             .cols
             .checked_sub(1)
             .ok_or_else(|| report!("muxr terminal is too small for vertical pane border"))?;
+
         if content_cols < 2 {
             self.append_collapsed_split(first, second, area);
+
             return Ok(());
         }
+
         let (first_cols, second_cols) = first_ratio.split_lengths(content_cols)?;
+
         let border_col = area
             .origin
             .col
             .checked_add(first_cols)
             .ok_or_else(|| report!("muxr pane border col overflowed"))?;
+
         let second_col = area
             .origin
             .col
             .checked_add(first_cols)
             .and_then(|value| value.checked_add(1))
             .ok_or_else(|| report!("muxr pane split col overflowed"))?;
+
         let first_area = PaneArea {
             origin: area.origin,
             size: PaneSize {
@@ -253,6 +272,7 @@ impl PaneLayout {
                 cols: first_cols,
             },
         };
+
         let second_area = PaneArea {
             origin: PanePosition {
                 row: area.origin.row,
@@ -263,6 +283,7 @@ impl PaneLayout {
                 cols: second_cols,
             },
         };
+
         self.append_split(
             first,
             second,
@@ -291,6 +312,7 @@ impl PaneLayout {
         let second_region_start = self.regions().len();
         self.append_tree(second, split_layout.second_area)?;
         let second_regions = self.regions_added_since(second_region_start)?;
+
         self.push_border(PaneBorder::with_adjacent_regions(
             split_layout.border_axis,
             split_layout.border_position,
@@ -298,6 +320,7 @@ impl PaneLayout {
             &first_regions,
             &second_regions,
         )?);
+
         Ok(())
     }
 
@@ -306,11 +329,13 @@ impl PaneLayout {
         // focused descendant visible instead of resizing a runtime into an impossible collapsed pane.
         let first_pane = first.last_focused_pane();
         let second_pane = second.last_focused_pane();
+
         let pane = if first_pane.focus_seq >= second_pane.focus_seq {
             first_pane
         } else {
             second_pane
         };
+
         self.push_region(PaneRegion {
             area,
             focus_seq: pane.focus_seq,
@@ -366,6 +391,7 @@ mod tests {
                 id: pane_id,
             }])
         );
+
         Ok(())
     }
 
@@ -389,18 +415,21 @@ mod tests {
 
         let borders = layout.borders();
         assert_that!(borders.len(), eq(2));
+
         let horizontal_border = borders
             .iter()
             .find(|border| {
                 (border.axis(), border.col(), border.row(), border.len()) == (PaneBorderAxis::Horizontal, 41, 12, 39)
             })
             .ok_or_else(|| report!("expected nested horizontal split border"))?;
+
         let vertical_border = borders
             .iter()
             .find(|border| {
                 (border.axis(), border.col(), border.row(), border.len()) == (PaneBorderAxis::Vertical, 40, 0, 24)
             })
             .ok_or_else(|| report!("expected nested vertical split border"))?;
+
         assert_that!(
             horizontal_border.ownership(PanePosition { row: 12, col: 41 }, PaneId::new(2)?),
             eq(crate::pane::borders::BorderCellOwner::Owned)
@@ -421,6 +450,7 @@ mod tests {
             vertical_border.ownership(PanePosition { row: 13, col: 40 }, PaneId::new(3)?),
             eq(crate::pane::borders::BorderCellOwner::Owned)
         );
+
         Ok(())
     }
 
@@ -463,6 +493,7 @@ mod tests {
             ])
         );
         assert_that!(layout.borders().len(), eq(1));
+
         Ok(())
     }
 
@@ -490,6 +521,7 @@ mod tests {
             }])
         );
         assert_that!(layout.borders(), eq(&[]));
+
         Ok(())
     }
 
@@ -518,6 +550,7 @@ mod tests {
             }])
         );
         assert_that!(layout.borders(), eq(&[]));
+
         Ok(())
     }
 

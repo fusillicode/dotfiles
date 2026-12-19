@@ -51,33 +51,40 @@ impl PaneRuntimeMetadata {
         tracked_processes: &PaneTrackedProcessSnapshot,
     ) -> Self {
         let mut panes = BBTreeMap::<PaneId, PaneRuntimeMetadataEntry>::new();
+
         for (pane_id, terminal_title) in terminal_titles {
             panes.entry(pane_id).or_default().terminal_title = terminal_title;
         }
+
         for (pane_id, startup_cmd_label) in startup_cmd_labels {
             panes.entry(pane_id).or_default().startup_cmd_label = startup_cmd_label;
         }
+
         for (pane_id, tracked_process) in tracked_processes.panes() {
             let pane = panes.entry(pane_id).or_default();
             pane.tracked_cmd_label = Some(tracked_process.label().to_owned());
             pane.tracked_process_state = tracked_process.state();
         }
+
         Self { panes }
     }
 
     pub fn with_terminal_title_override(&self, pane_id: PaneId, terminal_title: Option<String>) -> Self {
         let mut out = self.clone();
         out.panes.entry(pane_id).or_default().terminal_title = terminal_title;
+
         out
     }
 
     pub fn pane_snapshot_fields(&self) -> PaneSnapshotFields {
         let mut fields = PaneSnapshotFields::default();
+
         for (pane_id, pane) in &self.panes {
             fields.set_terminal_title(*pane_id, pane.terminal_title.clone());
             fields.set_cmd_label(*pane_id, runtime_cmd_label(pane));
             fields.set_tracked_process_state(*pane_id, pane.tracked_process_state);
         }
+
         fields
     }
 }
@@ -95,11 +102,13 @@ impl PaneRuntimes {
         pane_exit_notify: Arc<Notify>,
     ) -> rootcause::Result<Self> {
         let mut panes = Vec::new();
+
         for pane in start_seed.layout.panes() {
             let startup_cmd = start_seed
                 .startup_cmds
                 .iter()
                 .find(|(startup_pane_id, _cmd)| *startup_pane_id == pane.id);
+
             let runtime = PaneRuntime {
                 startup_cmd_label: startup_cmd.map(|(_pane_id, cmd)| cmd.label_with_args()),
                 session: PtySession::spawn(
@@ -111,6 +120,7 @@ impl PaneRuntimes {
                 )?,
                 id: pane.id,
             };
+
             if let Some((_pane_id, cmd)) = startup_cmd {
                 // External-layout commands are startup input, not the pane lifetime process. A one-shot command such
                 // as `demo process start` may exit immediately, but the shell pane must remain part of the layout.
@@ -119,8 +129,10 @@ impl PaneRuntimes {
                     .handle()
                     .write_input(cmd.shell_input_line().as_bytes())?;
             }
+
             panes.push(runtime);
         }
+
         Ok(Self {
             pane_exit_notify,
             panes,
@@ -145,6 +157,7 @@ impl PaneRuntimes {
                 Arc::clone(&self.pane_exit_notify),
             )?,
         });
+
         Ok(())
     }
 
@@ -168,6 +181,7 @@ impl PaneRuntimes {
                 Arc::clone(&self.pane_exit_notify),
             )?,
         });
+
         Ok(())
     }
 
@@ -208,17 +222,21 @@ impl PaneRuntimes {
 
     pub fn exited_panes(&self) -> rootcause::Result<Vec<(PaneId, PtyExitStatus)>> {
         let mut exited_panes = Vec::new();
+
         for pane in &self.panes {
             let handle = pane.session.handle();
+
             if handle.exit_state() == crate::pty::PtyExitState::Exited {
                 let Some(exit_status) = handle.exit_status() else {
                     return Err(
                         report!("muxr exited pane is missing exit status").attach(format!("pane_id={}", pane.id))
                     );
                 };
+
                 exited_panes.push((pane.id, exit_status));
             }
         }
+
         Ok(exited_panes)
     }
 
@@ -227,6 +245,7 @@ impl PaneRuntimes {
             self.handle(region.id)?
                 .resize(&TerminalSize::new(region.area.size.cols, region.area.size.rows)?)?;
         }
+
         Ok(())
     }
 
@@ -257,6 +276,7 @@ impl PaneRuntimes {
         // Shell prompts report cwd through OSC title updates. Keep layout metadata in sync before layout mutations so
         // new panes inherit the live cwd instead of the server startup directory.
         let metadata_sync = layout.sync_terminal_titles(&terminal_titles);
+
         SyncedTerminalTitles {
             metadata_sync,
             titles: terminal_titles,
@@ -265,21 +285,25 @@ impl PaneRuntimes {
 
     pub fn take_title_changes(&self) -> Vec<(PaneId, Option<String>)> {
         let mut title_changes = Vec::new();
+
         for pane in &self.panes {
             for title in pane.session.handle().take_title_changes() {
                 title_changes.push((pane.id, title));
             }
         }
+
         title_changes
     }
 
     pub fn take_screen_dirty_panes(&self) -> Vec<PaneId> {
         let mut screen_dirty_panes = Vec::new();
+
         for pane in &self.panes {
             if pane.session.handle().take_screen_dirty() == crate::pty::PtyScreenDmg::Dirty {
                 screen_dirty_panes.push(pane.id);
             }
         }
+
         screen_dirty_panes
     }
 
@@ -295,6 +319,7 @@ impl PaneRuntimes {
         for pane in &self.panes {
             pane.session.handle().retry_output_wakeup()?;
         }
+
         Ok(())
     }
 }
@@ -319,11 +344,15 @@ pub fn spawn_pane_or_restore_layout(
         .pane(pane_id)
         .map(|pane| pane.cwd.clone())
         .ok_or_else(|| report!("muxr new pane is missing from server layout").attach(format!("pane_id={pane_id}")))?;
+
     let spawn_result = runtimes.spawn_pane(pane_id, &cwd, config, terminal_size);
+
     if let Err(error) = spawn_result {
         *layout = previous_layout;
+
         return Err(error).attach("rolled back muxr layout after pane spawn failure");
     }
+
     Ok(pane_id)
 }
 
@@ -349,6 +378,7 @@ fn runtime_cmd_label(pane: &PaneRuntimeMetadataEntry) -> Option<String> {
                 .terminal_title
                 .as_deref()
                 .is_some_and(|title| !title.trim().is_empty());
+
             (!has_terminal_title)
                 .then_some(pane.startup_cmd_label.as_ref())
                 .flatten()
@@ -395,6 +425,7 @@ mod tests {
         let tempdir = tempfile::tempdir()?;
         let mut config = server_test_helpers::server_config(tempdir.path(), "work")?;
         config.shell_cmd = server_test_helpers::shell_cmd("/bin/sh");
+
         let layout = SessionLayout::initial(
             &config.session,
             SessionMetadata {
@@ -403,11 +434,14 @@ mod tests {
                 started_at: 1,
             },
         )?;
+
         let pane_id = PaneId::new(1)?;
+
         let start_seed = SessionStartSeed {
             layout,
             startup_cmds: vec![(pane_id, ShellCmd::with_args("/bin/echo", ["seeded"])?)],
         };
+
         let runtimes = PaneRuntimes::spawn_for_start_seed(
             &config,
             &start_seed,
@@ -419,8 +453,10 @@ mod tests {
             runtimes.startup_cmd_labels(),
             eq(vec![(pane_id, Some("echo seeded".to_owned()))])
         );
+
         wait_for_runtime_snapshot_contains(&runtimes, pane_id, "seeded")?;
         assert_that!(runtimes.exited_panes()?, eq(Vec::new()));
+
         Ok(())
     }
 
@@ -430,6 +466,7 @@ mod tests {
         let pane_1 = PaneId::new(1)?;
         let pane_2 = PaneId::new(2)?;
         let pane_3 = PaneId::new(3)?;
+
         let layout = SessionLayout::initial(
             &"work".parse()?,
             SessionMetadata {
@@ -438,7 +475,9 @@ mod tests {
                 started_at: 1,
             },
         )?;
+
         let mut tracked_processes = PaneTrackedProcesses::default();
+
         assert_that!(
             tracked_processes
                 .observe_pane_cmd(
@@ -465,6 +504,7 @@ mod tests {
             ],
             &tracked_processes.snapshot(&layout),
         );
+
         let snapshot_fields = metadata.pane_snapshot_fields();
 
         assert_that!(snapshot_fields.cmd_label(pane_1), eq(Some("cl")));
@@ -475,6 +515,7 @@ mod tests {
             snapshot_fields.tracked_process_state(pane_1),
             eq(TrackedProcessState::Busy)
         );
+
         Ok(())
     }
 
@@ -484,16 +525,20 @@ mod tests {
         needle: &str,
     ) -> rootcause::Result<()> {
         let started_at = Instant::now();
+
         loop {
             let snapshot = runtimes
                 .handle(pane_id)?
                 .pane_render_snapshot(crate::terminal::TerminalSnapshotScope::Full)?;
+
             if snapshot_text(snapshot.terminal()).contains(needle) {
                 return Ok(());
             }
+
             if started_at.elapsed() > Duration::from_secs(2) {
                 return Err(report!("timed out waiting for muxr runtime snapshot").attach(format!("needle={needle}")));
             }
+
             thread::sleep(Duration::from_millis(10));
         }
     }

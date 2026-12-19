@@ -162,6 +162,7 @@ impl ObservationPatterns {
                 rootcause::report!("invalid muxr observation patterns").attach("reason=patterns must not be empty")
             );
         }
+
         Ok(())
     }
 }
@@ -232,7 +233,9 @@ mod tests {
             cancelled: None,
             trim_chars,
         };
+
         test_that::assert_that!(screen.normalize_line(line), eq(expected));
+
         Ok(())
     }
 
@@ -247,9 +250,11 @@ mod tests {
             cancelled: None,
             trim_chars: &[],
         };
+
         test_that::assert_that!(screen.matches_busy("WORKING"), eq(true));
         test_that::assert_that!(screen.matches_needs_attention("DONE1"), eq(false));
         test_that::assert_that!(screen.matches_needs_attention("done1"), eq(true));
+
         Ok(())
     }
 
@@ -317,12 +322,14 @@ mod tests {
         #[case] expected_label: &str,
     ) -> rootcause::Result<()> {
         let config = MuxrConfig::new()?;
+
         let process = config
             .tracked_process_for_cmd(executable, path)
             .ok_or_else(|| rootcause::report!("expected tracked process"))?;
 
         test_that::assert_that!(process.id, eq(expected_id));
         test_that::assert_that!(process.label, eq(expected_label));
+
         Ok(())
     }
 

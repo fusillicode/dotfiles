@@ -150,13 +150,16 @@ mod tests {
         bodies.extend(checksum);
         let (url, server) = serve_download(bodies);
         let checksums_url = format!("{url}/checksums");
+
         let source = checksum.map(|_| ChecksumSource {
             checksums_url: &checksums_url,
             filename: "tool",
         });
+
         let dir = tempfile::tempdir().unwrap();
         let dest_path = dir.path().join("tool");
         let observed_checksum = std::sync::Mutex::new(None);
+
         let installer = TestInstaller {
             install: || {
                 let download = http::run(
@@ -164,7 +167,9 @@ mod tests {
                     &HttpDeflateOption::WriteTo { dest_path: &dest_path },
                     source.as_ref(),
                 )?;
+
                 *observed_checksum.lock().unwrap() = Some(download.checksum());
+
                 Ok(InstallOutcome::Downloaded(download))
             },
             health_check: || match health_status {
@@ -179,6 +184,7 @@ mod tests {
         let result = installer.run(&mut Vec::new(), &mut Vec::new());
 
         server.join().unwrap();
+
         match (
             observed_checksum
                 .lock()
@@ -190,7 +196,9 @@ mod tests {
             (ChecksumOutcome::Unavailable, None) => {}
             (outcome, _) => panic!("unexpected checksum outcome: {outcome:?}"),
         }
+
         assert_eq!(std::fs::read(&dest_path).unwrap(), b"hello world");
+
         if health_status == "failed" {
             let error = result.unwrap_err();
             assert!(error.to_string().contains("health check failed"));
@@ -211,12 +219,15 @@ mod tests {
     ) {
         let (url, server) = serve_download(vec!["hello world", checksum]);
         let checksums_url = format!("{url}/checksums");
+
         let source = ChecksumSource {
             checksums_url: &checksums_url,
             filename: "tool",
         };
+
         let dir = tempfile::tempdir().unwrap();
         let dest_path = dir.path().join("tool");
+
         let installer = TestInstaller {
             install: || {
                 let download = http::run(
@@ -224,6 +235,7 @@ mod tests {
                     &HttpDeflateOption::WriteTo { dest_path: &dest_path },
                     Some(&source),
                 )?;
+
                 Ok(InstallOutcome::Downloaded(download))
             },
             health_check: || panic!("health check must not run after checksum failure"),
@@ -243,14 +255,18 @@ mod tests {
             "hello world",
             "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",
         ]);
+
         let checksums_url = format!("{url}/checksums");
+
         let source = ChecksumSource {
             checksums_url: &checksums_url,
             filename: "tool",
         };
+
         let dir = tempfile::tempdir().unwrap();
         // The parent directory does not exist, so final placement fails after verification.
         let dest_path = dir.path().join("missing").join("tool");
+
         let installer = TestInstaller {
             install: || {
                 let download = http::run(
@@ -258,6 +274,7 @@ mod tests {
                     &HttpDeflateOption::WriteTo { dest_path: &dest_path },
                     Some(&source),
                 )?;
+
                 Ok(InstallOutcome::Downloaded(download))
             },
             health_check: || panic!("health check must not run after placement failure"),
@@ -279,12 +296,15 @@ mod tests {
         bodies.extend(checksum);
         let (url, server) = serve_download(bodies);
         let checksums_url = format!("{url}/checksums");
+
         let source = checksum.map(|_| ChecksumSource {
             checksums_url: &checksums_url,
             filename: "tool",
         });
+
         let dir = tempfile::tempdir().unwrap();
         let dest_path = dir.path().join("tool");
+
         let installer = TestInstaller {
             install: || {
                 let download = http::run(
@@ -292,8 +312,10 @@ mod tests {
                     &HttpDeflateOption::WriteTo { dest_path: &dest_path },
                     source.as_ref(),
                 )?;
+
                 std::fs::rename(&download.path, dir.path().join("missing").join("tool"))
                     .context("error finalizing binary")?;
+
                 Ok(InstallOutcome::Downloaded(download))
             },
             health_check: || panic!("health check must not run after finalization fails"),
@@ -316,12 +338,15 @@ mod tests {
     ) {
         let (url, server) = serve_responses(responses);
         let checksums_url = format!("{url}/checksums");
+
         let source = ChecksumSource {
             checksums_url: &checksums_url,
             filename: "tool",
         };
+
         let dir = tempfile::tempdir().unwrap();
         let dest_path = dir.path().join("tool");
+
         let installer = TestInstaller {
             install: || {
                 let download = http::run(
@@ -329,6 +354,7 @@ mod tests {
                     &HttpDeflateOption::WriteTo { dest_path: &dest_path },
                     Some(&source),
                 )?;
+
                 Ok(InstallOutcome::Downloaded(download))
             },
             health_check: || panic!("health check must not run after an HTTP failure"),
@@ -349,15 +375,18 @@ mod tests {
     fn serve_responses(responses: Vec<(&'static str, &'static str)>) -> (String, JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
+
         let server = std::thread::spawn(move || {
             for (status, body) in responses {
                 let (mut stream, _) = listener.accept().unwrap();
                 stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
                 let mut reader = BufReader::new(&mut stream);
                 let mut line = String::new();
+
                 loop {
                     line.clear();
                     let size = reader.read_line(&mut line).unwrap();
+
                     if size == 0 || line == "\r\n" {
                         break;
                     }

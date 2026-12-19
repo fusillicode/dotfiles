@@ -1,4 +1,5 @@
 use std::ffi::OsStr;
+use std::fs;
 use std::io;
 use std::io::Write;
 use std::iter;
@@ -30,20 +31,25 @@ impl TryFrom<Arguments> for Opts {
 pub fn run(opts: &Opts, stdout: &mut impl Write) -> rootcause::Result<()> {
     opts.destination.check_available()?;
     let output_dir = opts.destination.output_dir();
+
     // Accept a hidden partial file on Ctrl-C. Prompt cleanup would require interrupting
     // a blocked stdin read. The final path is published only after a successful copy.
     let mut temp_file = NamedTempFile::new_in(output_dir)
         .context("cannot prepare artifact in destination directory")
         .attach_with(|| format!("dir={}", output_dir.display()))?;
+
     io::copy(&mut io::stdin().lock(), &mut temp_file).context("cannot write artifact from stdin")?;
 
     let artifact_path = opts.destination.persist(temp_file)?;
+
     stdout
         .write_all(artifact_path.as_os_str().as_encoded_bytes())
         .context("cannot report created artifact path")?;
+
     stdout
         .write_all(b"\n")
         .context("cannot finish reporting created artifact path")?;
+
     Ok(())
 }
 
@@ -84,6 +90,7 @@ impl Destination {
             Self::ExplicitPath(explicit_path) => explicit_path,
             Self::Generated(generated_dest) => {
                 let now = ZonedDateTime::now();
+
                 return generated_dest.persist(temp_file, &now.strftime("%Y%m%d-%H%M").to_string());
             }
         };
@@ -91,6 +98,7 @@ impl Destination {
         let Err(error) = temp_file.persist_noclobber(explicit_path) else {
             return Ok(explicit_path.clone());
         };
+
         if error.error.kind() == io::ErrorKind::AlreadyExists {
             return Err(occupied_path(explicit_path));
         }
@@ -110,15 +118,18 @@ impl TryFrom<Arguments> for Destination {
             if !args.finish().is_empty() {
                 return Err(report!("agg arty --path accepts no naming options"));
             }
+
             if explicit_path.file_name().is_none() {
                 return Err(report!("explicit artifact path must name a file")
                     .attach(format!("path={}", explicit_path.display())));
             }
+
             return Ok(Self::ExplicitPath(explicit_path));
         }
 
         let output_dir = args.opt_value_from_os_str("--dir", parse_nonempty_path)?;
         let use_default = output_dir.is_none();
+
         let generated_dest = GeneratedDestination {
             output_dir: match output_dir {
                 Some(path) => path,
@@ -130,12 +141,15 @@ impl TryFrom<Arguments> for Destination {
             ext: args.value_from_fn("--ext", FilenamePart::parse)?,
             ticket_key: args.opt_value_from_fn("--ticket", FilenamePart::parse)?,
         };
+
         if !args.finish().is_empty() {
             return Err(report!("unexpected agg arty argument"));
         }
+
         if use_default {
-            std::fs::create_dir_all(&generated_dest.output_dir).context("cannot create default artifact directory")?;
+            fs::create_dir_all(&generated_dest.output_dir).context("cannot create default artifact directory")?;
         }
+
         Ok(Self::Generated(generated_dest))
     }
 }
@@ -156,20 +170,25 @@ impl GeneratedDestination {
             .repository
             .as_ref()
             .map_or_else(String::new, |name| format!("{name}_"));
+
         let ticket = self
             .ticket_key
             .as_ref()
             .map_or_else(String::new, |key| format!("_{}", key.0));
+
         let filename_stem = format!(
             "{repository}{timestamp}{ticket}_{}_{}",
             self.artifact_kind.0, self.slug.0
         );
+
         let unsuffixed_filename = format!("{filename_stem}.{}", self.ext.0);
 
         // Keep suffixes three digits wide so they sort numerically as text.
         let numbered_filenames = (2..=999).map(|number| format!("{filename_stem}_{number:03}.{}", self.ext.0));
+
         for candidate_filename in iter::once(unsuffixed_filename).chain(numbered_filenames) {
             let candidate_path = self.output_dir.join(candidate_filename);
+
             match temp_file.persist_noclobber(&candidate_path) {
                 Ok(_persisted_file) => return Ok(candidate_path),
                 Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => temp_file = error.file,
@@ -193,9 +212,11 @@ struct FilenamePart(String);
 impl FilenamePart {
     fn parse(value: &str) -> Result<Self, &'static str> {
         let starts_with_alphanumeric = value.chars().next().is_some_and(char::is_alphanumeric);
+
         let has_valid_chars = value
             .chars()
             .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'));
+
         if !starts_with_alphanumeric || !has_valid_chars {
             return Err(
                 "expected a filename part starting with a letter or digit and using only letters, digits, -, _, or .",
@@ -208,9 +229,11 @@ impl FilenamePart {
 
 fn default_artifact_dir() -> rootcause::Result<PathBuf> {
     let home = crate::home_dir()?;
+
     if !home.is_absolute() {
         return Err(report!("HOME must be absolute for the default artifact directory"));
     }
+
     Ok(home.join("ai-artifacts"))
 }
 
@@ -220,12 +243,15 @@ fn repository_name() -> rootcause::Result<Option<String>> {
         Err(error) if error.code() == git2::ErrorCode::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     };
+
     let common = repo.commondir();
+
     let root = if common.ends_with(".git") {
         common.parent().unwrap_or(common)
     } else {
         common
     };
+
     Ok(root
         .file_name()
         .map(|name| name.to_string_lossy().trim_start_matches('.').to_owned())
@@ -236,6 +262,7 @@ fn parse_nonempty_path(value: &OsStr) -> Result<PathBuf, &'static str> {
     if value.is_empty() {
         return Err("expected a nonempty path");
     }
+
     Ok(PathBuf::from(value))
 }
 
@@ -253,6 +280,7 @@ mod tests {
     #[test]
     fn test_generated_artifact_when_names_are_occupied_retries_in_filename_sort_order() {
         let dir = tempfile::tempdir().expect("artifact directory");
+
         let generated_dest = GeneratedDestination {
             output_dir: dir.path().to_owned(),
             repository: Some("sample".into()),
@@ -261,30 +289,37 @@ mod tests {
             ext: FilenamePart::parse("md").expect("valid extension"),
             ticket_key: Some(FilenamePart::parse("PRJ-42").expect("valid ticket")),
         };
+
         let stem = "sample_20261128-1330_PRJ-42_diag_publish";
+
         let expected = [
             "", "_002", "_003", "_004", "_005", "_006", "_007", "_008", "_009", "_010",
         ]
         .map(|suffix| dir.path().join(format!("{stem}{suffix}.md")));
+
         let [existing, dangling, ..] = &expected;
         let missing = dir.path().join("missing");
         fs::write(existing, b"original").expect("seed existing artifact");
         symlink(&missing, dangling).expect("seed dangling symlink");
 
         let mut created = Vec::new();
+
         for _ in &expected[2..] {
             let mut temp_file = NamedTempFile::new_in(dir.path()).expect("temporary artifact");
             temp_file.write_all(b"checkpoint").expect("write temporary content");
+
             created.push(
                 generated_dest
                     .persist(temp_file, "20261128-1330")
                     .expect("persist checkpoint"),
             );
         }
+
         let mut sorted = fs::read_dir(dir.path())
             .expect("read artifact directory")
             .map(|entry| entry.expect("read artifact entry").path())
             .collect::<Vec<_>>();
+
         sorted.sort();
 
         assert_eq!(created, expected[2..]);

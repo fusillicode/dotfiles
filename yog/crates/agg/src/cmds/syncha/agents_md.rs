@@ -66,15 +66,19 @@ fn target_for_agent(agent: Agent, home: &Path) -> AgentsMdTarget {
 fn write_cursor_rule(agents_md_path: &Path, destination: &Path) -> rootcause::Result<SyncOutcome> {
     let agents_md_contents = fs::read_to_string(agents_md_path)
         .attach_with(|| format!("cannot read AGENTS.md | path={}", agents_md_path.display()))?;
+
     let description = format!(
         "Personal defaults mirrored from {}; source is authoritative.",
         agents_md_path.display()
     );
+
     let description = serde_json::to_string(&description)?;
     let header = format!("---\ndescription: {description}\nalwaysApply: true\n---\n\n");
+
     let src_dir = agents_md_path
         .parent()
         .ok_or_else(|| report!("AGENTS.md has no parent dir"))?;
+
     let contents = format!(
         "{header}Use Cursor's native skill and subagent invocation syntax for the operations named in the source instructions.\n\
          Resolve relative instruction paths from `{}`.\n\n{agents_md_contents}",

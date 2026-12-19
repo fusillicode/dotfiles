@@ -17,8 +17,10 @@ use ytil_sys::file;
 #[ytil_sys::main]
 fn main() -> rootcause::Result<()> {
     let args = cli::get();
+
     if args.has_help() {
         writeln!(io::stdout(), "{}", include_str!("../help.txt"))?;
+
         return Ok(());
     }
 

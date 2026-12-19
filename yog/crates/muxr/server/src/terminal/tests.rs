@@ -39,6 +39,7 @@ fn test_terminal_state_process_when_terminal_report_requested_returns_reply(
     let mut terminal = terminal_state(&terminal_size()?);
 
     assert_replies_eq(&terminal.process(bytes).into_replies(), &[expected.to_vec()]);
+
     Ok(())
 }
 
@@ -49,6 +50,7 @@ fn test_terminal_state_process_when_cursor_report_requested_returns_current_curs
     assert_replies_eq(&terminal.process(b"\x1b[2;3H").into_replies(), &[]);
 
     assert_replies_eq(&terminal.process(b"\x1b[6n").into_replies(), &[b"\x1b[2;3R".to_vec()]);
+
     Ok(())
 }
 
@@ -59,6 +61,7 @@ fn test_terminal_state_process_when_only_cursor_shape_changes_marks_screen_dirty
     let outcome = terminal.process(b"\x1b[6 q");
 
     test_that::assert_that!(outcome.screen_dmg(), eq(TerminalScreenDmg::Dirty));
+
     Ok(())
 }
 
@@ -73,6 +76,7 @@ fn test_terminal_state_process_when_only_render_metadata_changes_marks_render_di
     let outcome = terminal.process(bytes);
 
     test_that::assert_that!(outcome.screen_dmg(), eq(TerminalScreenDmg::Dirty));
+
     Ok(())
 }
 
@@ -87,6 +91,7 @@ fn test_terminal_state_process_when_utf8_contains_c1_byte_preserves_text_and_scr
         self::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?),
         contains_substring("ś?47h")
     );
+
     Ok(())
 }
 
@@ -102,6 +107,7 @@ fn test_terminal_state_process_when_utf8_c1_byte_is_split_preserves_text_and_scr
         self::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?),
         contains_substring("ś?47h")
     );
+
     Ok(())
 }
 
@@ -112,6 +118,7 @@ fn test_terminal_state_process_when_report_sequence_is_split_returns_one_reply()
     assert_replies_eq(&terminal.process(b"\x1b[").into_replies(), &[]);
 
     assert_replies_eq(&terminal.process(b"6n").into_replies(), &[b"\x1b[1;1R".to_vec()]);
+
     Ok(())
 }
 
@@ -124,6 +131,7 @@ fn test_terminal_state_title_when_window_title_is_set_returns_title(#[case] byte
     assert_replies_eq(&terminal.process(bytes).into_replies(), &[]);
 
     test_that::assert_that!(terminal.title(), eq(Some("cargo test".to_owned())));
+
     Ok(())
 }
 
@@ -135,6 +143,7 @@ fn test_terminal_state_take_title_changes_when_window_title_changes_returns_once
 
     test_that::assert_that!(terminal.take_title_changes(), eq(vec![Some("cargo test".to_owned())]));
     test_that::assert_that!(terminal.take_title_changes(), eq(Vec::<Option<String>>::new()));
+
     Ok(())
 }
 
@@ -147,6 +156,7 @@ fn test_terminal_state_take_title_changes_when_window_title_repeats_returns_empt
     assert_replies_eq(&terminal.process(b"\x1b]2;cargo test\x07").into_replies(), &[]);
 
     test_that::assert_that!(terminal.take_title_changes(), eq(Vec::<Option<String>>::new()));
+
     Ok(())
 }
 
@@ -160,6 +170,7 @@ fn test_terminal_state_take_title_changes_when_titles_change_in_one_chunk_preser
         terminal.take_title_changes(),
         eq(vec![Some("gst".to_owned()), Some("~".to_owned())])
     );
+
     Ok(())
 }
 
@@ -171,6 +182,7 @@ fn test_terminal_state_title_when_window_title_sequence_is_split_returns_title()
     assert_replies_eq(&terminal.process(b"gst\x07").into_replies(), &[]);
 
     test_that::assert_that!(terminal.title(), eq(Some("gst".to_owned())));
+
     Ok(())
 }
 
@@ -189,6 +201,7 @@ fn test_terminal_state_title_when_split_window_title_is_canceled_remains_unchang
 
     test_that::assert_that!(terminal.title(), eq(Some("before".to_owned())));
     test_that::assert_that!(terminal.take_title_changes(), eq(Vec::<Option<String>>::new()));
+
     Ok(())
 }
 
@@ -200,6 +213,7 @@ fn test_terminal_state_title_when_window_title_is_empty_returns_none() -> rootca
     let _ = terminal.process(b"\x1b]2;  \x07");
 
     test_that::assert_that!(terminal.title(), eq(None));
+
     Ok(())
 }
 
@@ -216,6 +230,7 @@ fn test_terminal_state_process_when_only_title_changes_keeps_screen_clean(
 
     test_that::assert_that!(outcome.screen_dmg(), eq(TerminalScreenDmg::Clean));
     assert_replies_eq(&outcome.into_replies(), &[]);
+
     Ok(())
 }
 
@@ -231,6 +246,7 @@ fn test_terminal_state_process_when_title_sequence_is_split_keeps_screen_clean()
     test_that::assert_that!(second.screen_dmg(), eq(TerminalScreenDmg::Clean));
     assert_replies_eq(&second.into_replies(), &[]);
     test_that::assert_that!(terminal.title(), eq(Some("gst".to_owned())));
+
     Ok(())
 }
 
@@ -244,6 +260,7 @@ fn test_terminal_state_process_when_output_is_not_title_only_marks_screen_dirty(
     let mut terminal = terminal_state(&terminal_size()?);
 
     test_that::assert_that!(terminal.process(bytes).screen_dmg(), eq(TerminalScreenDmg::Dirty));
+
     Ok(())
 }
 
@@ -254,6 +271,7 @@ fn test_terminal_state_bracketed_paste_when_mode_is_enabled_returns_true() -> ro
     let _ = terminal.process(b"\x1b[?2004h");
 
     test_that::assert_that!(terminal.paste_mode(), eq(TerminalPasteMode::Bracketed));
+
     Ok(())
 }
 
@@ -278,6 +296,7 @@ fn test_terminal_state_mouse_protocol_when_sgr_button_motion_is_enabled_returns_
         terminal.application_mode().pane_mouse_mode(),
         eq(PaneMouseMode::ButtonMotion)
     );
+
     Ok(())
 }
 
@@ -304,6 +323,7 @@ fn test_terminal_state_application_mode_when_alternate_screen_changes_returns_st
             mouse_protocol: None,
         })
     );
+
     Ok(())
 }
 
@@ -315,14 +335,17 @@ fn test_terminal_state_application_mode_when_legacy_alternate_screen_sequence_is
     let _ = terminal.process(b"\x1b[?4");
     test_that::assert_that!(terminal.application_mode().screen_mode, eq(TerminalScreenMode::Normal));
     let _ = terminal.process(b"7h");
+
     test_that::assert_that!(
         terminal.application_mode().screen_mode,
         eq(TerminalScreenMode::Alternate)
     );
+
     let _ = terminal.process(b"\x1b[?47");
     let _ = terminal.process(b"l");
 
     test_that::assert_that!(terminal.application_mode().screen_mode, eq(TerminalScreenMode::Normal));
+
     Ok(())
 }
 
@@ -343,6 +366,7 @@ fn test_terminal_state_application_mode_when_csi_control_is_embedded_keeps_parsi
         terminal.application_mode().screen_mode,
         eq(TerminalScreenMode::Alternate)
     );
+
     Ok(())
 }
 
@@ -358,6 +382,7 @@ fn test_terminal_state_application_mode_when_csi_control_precedes_chunk_boundary
         terminal.application_mode().screen_mode,
         eq(TerminalScreenMode::Alternate)
     );
+
     Ok(())
 }
 
@@ -367,6 +392,7 @@ fn test_terminal_state_application_mode_when_legacy_alternate_screen_is_grouped_
     let mut terminal = terminal_state(&terminal_size()?);
 
     let _enabled = terminal.process(b"\x1b[?1;47h");
+
     test_that::assert_that!(
         terminal.application_mode().screen_mode,
         eq(TerminalScreenMode::Alternate)
@@ -382,6 +408,7 @@ fn test_terminal_state_application_mode_when_legacy_alternate_screen_is_grouped_
         terminal.application_mode().cursor_key_mode,
         eq(TerminalCursorKeyMode::Normal)
     );
+
     Ok(())
 }
 
@@ -411,6 +438,7 @@ fn test_terminal_state_process_when_legacy_alternate_screen_wraps_content_keeps_
         self::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?),
         not(contains_substring("alt"))
     );
+
     Ok(())
 }
 
@@ -428,6 +456,7 @@ fn test_terminal_state_process_when_legacy_alternate_screen_is_reentered_preserv
         self::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?),
         not(contains_substring("normal"))
     );
+
     Ok(())
 }
 
@@ -443,6 +472,7 @@ fn test_terminal_state_process_when_reset_precedes_legacy_alternate_reentry_does
         self::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?),
         not(contains_substring("legacy"))
     );
+
     Ok(())
 }
 
@@ -459,6 +489,7 @@ fn test_terminal_state_process_when_native_alternate_cycle_is_buffered_does_not_
         self::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?),
         not(contains_substring("legacy"))
     );
+
     Ok(())
 }
 
@@ -476,6 +507,7 @@ fn test_terminal_state_process_when_c1_legacy_alternate_screen_is_used_keeps_gri
         self::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?),
         not(contains_substring("normal"))
     );
+
     Ok(())
 }
 
@@ -492,6 +524,7 @@ fn test_terminal_state_process_when_c1_native_alternate_cycle_is_buffered_does_n
         self::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?),
         not(contains_substring("legacy"))
     );
+
     Ok(())
 }
 
@@ -516,6 +549,7 @@ fn test_terminal_state_application_mode_when_application_cursor_changes_returns_
             mouse_protocol: None,
         })
     );
+
     Ok(())
 }
 
@@ -547,6 +581,7 @@ fn test_terminal_state_application_mode_when_focus_reporting_changes_returns_sta
             mouse_protocol: None,
         })
     );
+
     Ok(())
 }
 
@@ -569,6 +604,7 @@ fn test_terminal_state_application_mode_when_keyboard_protocol_changes_returns_s
     let _ = terminal.process(bytes);
 
     test_that::assert_that!(terminal.application_mode().keyboard_protocol, eq(expected));
+
     Ok(())
 }
 
@@ -581,6 +617,7 @@ fn test_terminal_state_process_when_keyboard_protocol_is_queried_returns_status(
     assert_replies_eq(&terminal.process(b"\x1b[?u").into_replies(), &[b"\x1b[?1u".to_vec()]);
     let _ = terminal.process(b"\x1b[<u");
     assert_replies_eq(&terminal.process(b"\x1b[?u").into_replies(), &[b"\x1b[?0u".to_vec()]);
+
     Ok(())
 }
 
@@ -596,6 +633,7 @@ fn test_terminal_state_application_mode_when_terminal_reset_sequence_is_split_cl
         terminal.application_mode().focus_reporting,
         eq(TerminalFocusReporting::Disabled)
     );
+
     Ok(())
 }
 
@@ -618,6 +656,7 @@ fn test_terminal_state_application_mode_when_mouse_protocol_is_enabled_returns_p
             }),
         })
     );
+
     Ok(())
 }
 
@@ -630,6 +669,7 @@ fn test_terminal_state_process_when_report_is_unsupported_returns_no_reply(
     let mut terminal = terminal_state(&terminal_size()?);
 
     assert_replies_eq(&terminal.process(bytes).into_replies(), &[]);
+
     Ok(())
 }
 
@@ -638,6 +678,7 @@ fn test_terminal_state_process_when_multi_param_status_report_requested_returns_
     let mut terminal = terminal_state(&terminal_size()?);
 
     assert_replies_eq(&terminal.process(b"\x1b[5;6n").into_replies(), &[b"\x1b[0n".to_vec()]);
+
     Ok(())
 }
 

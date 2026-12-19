@@ -101,6 +101,7 @@ impl<'de> serde::Deserialize<'de> for DiagnosticSeverity {
                 if v < 0 {
                     return Ok(DiagnosticSeverity::Other);
                 }
+
                 self.visit_u64(v.cast_unsigned())
             }
 
@@ -109,9 +110,11 @@ impl<'de> serde::Deserialize<'de> for DiagnosticSeverity {
                 E: serde::de::Error,
             {
                 let norm = s.trim().to_ascii_lowercase();
+
                 if let Ok(n) = norm.parse::<u64>() {
                     return self.visit_u64(n);
                 }
+
                 Ok(match norm.as_str() {
                     "error" | "err" | "e" => DiagnosticSeverity::Error,
                     "warn" | "warning" | "w" => DiagnosticSeverity::Warn,
@@ -178,6 +181,7 @@ mod tests {
             DiagnosticSeverity::Hint,
             DiagnosticSeverity::Other,
         ];
+
         let collected: Vec<DiagnosticSeverity> = DiagnosticSeverity::iter().collect();
         assert_that!(collected.as_slice(), eq(expected.as_slice()));
         assert_that!(collected.len(), eq(DiagnosticSeverity::VARIANT_COUNT));

@@ -107,12 +107,15 @@ mod tests {
     #[test]
     fn test_skip_diagnostic_when_path_substring_pattern_not_matched_returns_false() {
         let test_blacklist = map! {"stderr": set!["instead of"]};
+
         let filter = HarperLsFilter {
             source: "Harper",
             blacklist: &test_blacklist,
             path_substring: Some("src/"),
         };
+
         let buf = create_buffer_with_path_and_content("tests/main.rs", vec!["stderr"]);
+
         let diag = dict! {
             source: "Harper",
             message: "instead of something",
@@ -121,18 +124,22 @@ mod tests {
             end_lnum: 0,
             end_col: 6,
         };
+
         assert_that!(filter.skip_diagnostic(&buf, &diag), ok(eq(false)));
     }
 
     #[test]
     fn test_skip_diagnostic_when_source_mismatch_returns_false() {
         let test_blacklist = map! {"stderr": set!["instead of"]};
+
         let filter = HarperLsFilter {
             source: "Harper",
             blacklist: &test_blacklist,
             path_substring: None,
         };
+
         let buf = create_buffer_with_path_and_content("src/lib.rs", vec!["stderr"]);
+
         let diag = dict! {
             source: "Other",
             message: "instead of something",
@@ -141,18 +148,22 @@ mod tests {
             end_lnum: 0,
             end_col: 6,
         };
+
         assert_that!(filter.skip_diagnostic(&buf, &diag), ok(eq(false)));
     }
 
     #[test]
     fn test_skip_diagnostic_when_diagnosed_text_not_in_blacklist_returns_false() {
         let test_blacklist = map! {"stdout": set!["instead of"]};
+
         let filter = HarperLsFilter {
             source: "Harper",
             blacklist: &test_blacklist,
             path_substring: None,
         };
+
         let buf = create_buffer_with_path_and_content("src/lib.rs", vec!["stderr"]);
+
         let diag = dict! {
             source: "Harper",
             message: "some message",
@@ -161,18 +172,22 @@ mod tests {
             end_lnum: 0,
             end_col: 6,
         };
+
         assert_that!(filter.skip_diagnostic(&buf, &diag), ok(eq(false)));
     }
 
     #[test]
     fn test_skip_diagnostic_when_diagnosed_text_in_blacklist_but_message_no_match_returns_false() {
         let test_blacklist = map! {"stderr": set!["instead of"]};
+
         let filter = HarperLsFilter {
             source: "Harper",
             blacklist: &test_blacklist,
             path_substring: None,
         };
+
         let buf = create_buffer_with_path_and_content("src/lib.rs", vec!["stderr"]);
+
         let diag = dict! {
             source: "Harper",
             message: "some other message",
@@ -181,18 +196,22 @@ mod tests {
             end_lnum: 0,
             end_col: 6,
         };
+
         assert_that!(filter.skip_diagnostic(&buf, &diag), ok(eq(false)));
     }
 
     #[test]
     fn test_skip_diagnostic_when_all_conditions_met_returns_true() {
         let test_blacklist = map! {"stderr": set!["instead of"]};
+
         let filter = HarperLsFilter {
             source: "Harper",
             blacklist: &test_blacklist,
             path_substring: None,
         };
+
         let buf = create_buffer_with_path_and_content("src/lib.rs", vec!["stderr"]);
+
         let diag = dict! {
             source: "Harper",
             message: "instead of something",
@@ -201,18 +220,22 @@ mod tests {
             end_lnum: 0,
             end_col: 6,
         };
+
         assert_that!(filter.skip_diagnostic(&buf, &diag), ok(eq(true)));
     }
 
     #[test]
     fn test_skip_diagnostic_when_diagnosed_text_cannot_be_extracted_returns_error() {
         let test_blacklist = map! {"stderr": set!["instead of"]};
+
         let filter = HarperLsFilter {
             source: "Harper",
             blacklist: &test_blacklist,
             path_substring: None,
         };
+
         let buf = create_buffer_with_path_and_content("src/lib.rs", vec!["short"]);
+
         let diag = dict! {
             source: "Harper",
             message: "instead of something",
@@ -220,6 +243,7 @@ mod tests {
             col: 1,
             end_col: 7,
         };
+
         assert_that!(
             (filter.skip_diagnostic(&buf, &diag)).map(|_| ()),
             err(displays_as(all!(
@@ -232,12 +256,15 @@ mod tests {
     #[test]
     fn test_skip_diagnostic_when_lnum_greater_than_end_lnum_returns_error() {
         let test_blacklist = map! {"stderr": set!["instead of"]};
+
         let filter = HarperLsFilter {
             source: "Harper",
             blacklist: &test_blacklist,
             path_substring: None,
         };
+
         let buf = create_buffer_with_path_and_content("src/lib.rs", vec!["hello world"]);
+
         let diag = dict! {
             source: "Harper",
             message: "some message",
@@ -246,6 +273,7 @@ mod tests {
             end_lnum: 0,
             end_col: 5,
         };
+
         assert_that!(
             (filter.skip_diagnostic(&buf, &diag)).map(|_| ()),
             err(displays_as(all!(
@@ -258,12 +286,15 @@ mod tests {
     #[test]
     fn test_skip_diagnostic_when_col_greater_than_end_col_returns_error() {
         let test_blacklist = map! {"stderr": set!["instead of"]};
+
         let filter = HarperLsFilter {
             source: "Harper",
             blacklist: &test_blacklist,
             path_substring: None,
         };
+
         let buf = create_buffer_with_path_and_content("src/lib.rs", vec!["hello world"]);
+
         let diag = dict! {
             source: "Harper",
             message: "some message",
@@ -272,6 +303,7 @@ mod tests {
             end_lnum: 0,
             end_col: 0,
         };
+
         assert_that!(
             (filter.skip_diagnostic(&buf, &diag)).map(|_| ()),
             err(displays_as(all!(
@@ -284,12 +316,15 @@ mod tests {
     #[test]
     fn test_skip_diagnostic_when_start_col_out_of_bounds_returns_error() {
         let test_blacklist = map! {"stderr": set!["instead of"]};
+
         let filter = HarperLsFilter {
             source: "Harper",
             blacklist: &test_blacklist,
             path_substring: None,
         };
+
         let buf = create_buffer_with_path_and_content("src/lib.rs", vec!["hi"]);
+
         let diag = dict! {
             source: "Harper",
             message: "some message",
@@ -298,6 +333,7 @@ mod tests {
             end_lnum: 0,
             end_col: 15,
         };
+
         assert_that!(
             (filter.skip_diagnostic(&buf, &diag)).map(|_| ()),
             err(displays_as(contains_substring("cannot extract substring")))
@@ -307,12 +343,15 @@ mod tests {
     #[test]
     fn test_skip_diagnostic_when_empty_lines_returns_false() {
         let test_blacklist = map! {"stderr": set!["instead of"]};
+
         let filter = HarperLsFilter {
             source: "Harper",
             blacklist: &test_blacklist,
             path_substring: None,
         };
+
         let buf = create_buffer_with_path_and_content("src/lib.rs", vec![]);
+
         let diag = dict! {
             source: "Harper",
             message: "some message",
@@ -321,6 +360,7 @@ mod tests {
             end_lnum: 0,
             end_col: 5,
         };
+
         assert_that!(filter.skip_diagnostic(&buf, &diag), ok(eq(false)));
     }
 

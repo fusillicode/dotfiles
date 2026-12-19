@@ -41,6 +41,7 @@ pub async fn open_session(
     external_layout: Option<&Path>,
 ) -> rootcause::Result<AttachedSession> {
     let paths = SessionPaths::from_home(session)?;
+
     open_session_with_paths(session, &paths, terminal_size, server_executable, external_layout).await
 }
 
@@ -69,6 +70,7 @@ async fn open_session_with_paths(
     }
 
     let spawned_server = start::spawn_server_process(session, paths, server_executable, external_layout)?;
+
     attach_started_server(session, paths, terminal_size, &spawned_server.log_locator).await
 }
 
@@ -112,6 +114,7 @@ async fn attach(
     };
 
     let (reader, writer) = connection.split();
+
     Ok(AttachedSession {
         layout,
         pane_regions,
@@ -170,6 +173,7 @@ fn handle_attach_failure(attach_failure: AttachFailure) -> rootcause::Result<()>
         AttachFailure::Unusable(attach_error) => {
             // Even stale/incompatible servers may still answer Ping; an unusable attach is the compatibility signal.
             drop(attach_error);
+
             Ok(())
         }
     }
@@ -246,6 +250,7 @@ mod tests {
             contains_substring("muxr external layout can only seed a new session")
         );
         assert_that!(error.to_string(), contains_substring("state=persisted-layout"));
+
         Ok(())
     }
 
@@ -256,21 +261,26 @@ mod tests {
         let layout = Path::new("../.config/muxr/layouts/work.json");
         fs::create_dir_all(&paths.root)?;
         let runtime = runtime()?;
+
         let error = runtime.block_on(async {
             let listener = ServerListener::bind(&paths.socket)?;
+
             let handle = tokio::spawn(async move {
                 let mut connection = listener.accept().await?;
                 assert_that!(connection.recv_request().await?, eq(Some(ClientRequest::Ping)));
                 connection.send_event(&ServerEvent::Pong).await?;
+
                 Ok::<(), rootcause::Report>(())
             });
 
             let error = guard_external_start_seed(&paths, &session, layout)
                 .await
                 .expect_err("expected live session to block external layout seed");
+
             handle
                 .await
                 .map_err(|error| report!("muxr live layout guard test task panicked").attach(format!("{error}")))??;
+
             Ok::<_, rootcause::Report>(error)
         })?;
 
@@ -279,6 +289,7 @@ mod tests {
             contains_substring("muxr external layout can only seed a new session")
         );
         assert_that!(error.to_string(), contains_substring("state=live"));
+
         Ok(())
     }
 
@@ -295,6 +306,7 @@ mod tests {
                 err(anything())
             );
             assert_that!(paths.socket.exists(), eq(true));
+
             Ok(())
         })
     }
@@ -306,15 +318,19 @@ mod tests {
             let (session, paths) = session_paths(tempdir.path(), "work")?;
             fs::create_dir_all(&paths.root)?;
             let listener = ServerListener::bind(&paths.socket)?;
+
             let handle = tokio::spawn(async move {
                 let mut connection = listener.accept().await?;
+
                 assert_that!(
                     connection.recv_request().await?,
                     some(matches_pattern!(ClientRequest::Attach(anything())))
                 );
+
                 connection
                     .send_event(&ServerEvent::Error(ServerError::ClientAlreadyAttached))
                     .await?;
+
                 Ok::<(), rootcause::Report>(())
             });
 
@@ -329,9 +345,11 @@ mod tests {
                 attach_error.to_string(),
                 contains_substring("muxr server rejected attach")
             );
+
             handle
                 .await
                 .map_err(|error| report!("muxr rejected attach test task panicked").attach(format!("{error}")))??;
+
             Ok(())
         })
     }
@@ -344,24 +362,31 @@ mod tests {
             let (session, paths) = session_paths(tempdir.path(), "work")?;
             fs::create_dir_all(&paths.root)?;
             let listener = ServerListener::bind(&paths.socket)?;
+
             let handle = tokio::spawn(async move {
                 let mut connection = listener.accept().await?;
+
                 assert_that!(
                     connection.recv_request().await?,
                     some(matches_pattern!(ClientRequest::Attach(anything())))
                 );
+
                 connection.send_event(&attached_event()?).await?;
+
                 Ok::<(), rootcause::Report>(())
             });
+
             let missing_runner = tempdir.path().join("missing-muxr-server");
 
             let attached_session =
                 open_session_with_paths(&session, &paths, TerminalSize::new(80, 24)?, &missing_runner, None).await?;
 
             assert_that!(attached_session.layout.active_tab(), eq(&TabId::new(1)?));
+
             handle
                 .await
                 .map_err(|error| report!("muxr live attach test task panicked").attach(format!("{error}")))??;
+
             Ok(())
         })
     }
@@ -373,15 +398,18 @@ mod tests {
             let (session, paths) = session_paths(tempdir.path(), "work")?;
             let runner = tempdir.path().join("muxr-server");
             fs::write(&runner, "#!/bin/sh\nexit 17\n").context("failed to write fake muxr server")?;
+
             fs::set_permissions(&runner, fs::Permissions::from_mode(0o755))
                 .context("failed to make fake muxr server executable")?;
 
             let open_result =
                 open_session_with_paths(&session, &paths, TerminalSize::new(80, 24)?, &runner, None).await;
+
             assert_that!(
                 open_result.as_ref().map(|_| ()).map_err(ToString::to_string),
                 err(contains_substring("muxr server did not become attachable after start"))
             );
+
             let error = open_result.map_or_else(|error| error.to_string(), |_| String::new());
             assert_that!(error, contains_substring("server_pid="));
             assert_that!(
@@ -391,6 +419,7 @@ mod tests {
             assert_that!(error, contains_substring("log_pattern=work-*-"));
             assert_that!(error, not(contains_substring("server_log=")));
             assert_that!(error, contains_substring(".log"));
+
             Ok(())
         })
     }
@@ -398,6 +427,7 @@ mod tests {
     fn attached_event() -> rootcause::Result<ServerEvent> {
         let pane_id = PaneId::new(1)?;
         let tab_id = TabId::new(1)?;
+
         let pane = PaneSnapshot {
             cmd_label: None,
             cwd: "/tmp".to_string(),
@@ -406,10 +436,12 @@ mod tests {
             title: "shell".to_string(),
             tracked_process_state: TrackedProcessState::None,
         };
+
         let tab = TabSnapshot::new(tab_id, "default", pane_id, vec![pane])?;
         let layout = LayoutSnapshot::new(tab_id, vec![tab])?;
         let region = PaneRegionSnapshot::new(pane_id, 0, 0, 80, 24, PaneMouseMode::None, 0)?;
         let pane_regions = PaneRegionsSnapshot::new(vec![region])?;
+
         Ok(ServerEvent::Attached(AttachAccepted { layout, pane_regions }))
     }
 

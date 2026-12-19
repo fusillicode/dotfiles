@@ -45,9 +45,11 @@ impl Scratch {
             Ok(path) => path,
             Err(err) => return Some(Err(err.into())),
         };
+
         if !path.is_file() {
             return None;
         }
+
         let display_name = match path.file_name().map(|s| s.to_string_lossy()) {
             Some(s) => s.to_string(),
             None => {
@@ -56,6 +58,7 @@ impl Scratch {
                 ));
             }
         };
+
         let base_name = match path.file_stem().map(|s| s.to_string_lossy()) {
             Some(s) => s.to_string(),
             None => {
@@ -64,6 +67,7 @@ impl Scratch {
                 ));
             }
         };
+
         let extension = match path.extension().map(|s| s.to_string_lossy()) {
             Some(s) => s.to_string(),
             None => {
@@ -122,24 +126,30 @@ fn create_scratch_file(_: ()) {
             "cannot create dest dir | dest_dir={} error={err:#?}",
             dest_dir.display()
         ));
+
         return;
     }
 
     let callback = {
         let scratches = scratches.clone();
+
         move |choice_idx| {
             let Some(scratch): Option<&Scratch> = scratches.get(choice_idx) else {
                 return;
             };
+
             let dest = scratch.dest_file_path(&dest_dir, &ZonedDateTime::now());
+
             if let Err(err) = fs::copy(&scratch.path, &dest) {
                 notify::error(format!(
                     "cannot copy file | from={} to={} error={err:#?}",
                     scratch.path.display(),
                     dest.display()
                 ));
+
                 return;
             }
+
             drop(buffer::open(&dest, None, None));
         }
     };
@@ -194,9 +204,11 @@ mod tests {
         let result = Scratch::from(Ok(entry));
 
         assert_that!(result, some(ok(anything())));
+
         let actual = result
             .expect("scratch conversion should return a result")
             .expect("valid file should convert to scratch");
+
         assert_that!(
             actual,
             eq(Scratch {
@@ -236,9 +248,11 @@ mod tests {
             result.as_ref().map(|res| res.as_ref().map(|_| ())),
             some(err(anything()))
         );
+
         let err = result
             .expect("invalid file should return a result")
             .map_or_else(|err| err, |_| panic!("invalid file should fail to convert"));
+
         assert_that!(err.to_string(), contains_substring(expected_error));
     }
 
@@ -252,9 +266,11 @@ mod tests {
             result.as_ref().map(|res| res.as_ref().map(|_| ())),
             some(err(anything()))
         );
+
         let err = result
             .expect("I/O failure should return a result")
             .map_or_else(|err| err, |_| panic!("I/O failure should propagate"));
+
         assert_that!(err.to_string(), contains_substring("test error"));
     }
 
@@ -278,6 +294,7 @@ mod tests {
             .subsec_nanosecond(0)
             .build()
             .unwrap();
+
         let result = scratch.dest_file_path(Path::new("/tmp"), &date_time);
 
         assert_that!(result, eq(PathBuf::from("/tmp/test-20230101-120000.txt")));
@@ -288,6 +305,7 @@ mod tests {
         let file_path = tmp_dir.path().join(file_name);
         std::fs::write(&file_path, "content").unwrap();
         let mut read_dir = std::fs::read_dir(tmp_dir.path()).unwrap();
+
         (tmp_dir, read_dir.next().unwrap().unwrap())
     }
 }

@@ -27,6 +27,7 @@ pub fn handle_scroll_pane_line_client_request(
     state: &ClientSessionState<'_>,
 ) -> rootcause::Result<PaneScrollLineRequestOutcome> {
     let pane_id = crate::screen_render::visible_pane_id_at_position(state, position)?;
+
     let movement = if let Some(pane_id) = pane_id {
         match scroll_pane(pane_id, direction, PaneScrollAmount::Line, state.runtimes)? {
             crate::terminal::TerminalScrollMove::Moved => PaneScrollLineMove::Moved,
@@ -35,6 +36,7 @@ pub fn handle_scroll_pane_line_client_request(
     } else {
         PaneScrollLineMove::Unchanged
     };
+
     Ok(scroll_pane_line_result(position, direction, movement, pane_id))
 }
 
@@ -48,6 +50,7 @@ pub fn handle_scroll_pane_wheel_client_request(
             render_signal: PaneRenderSignal::Unchanged,
         });
     };
+
     if scroll_pane(pane_id, direction, PaneScrollAmount::Wheel, state.runtimes)?
         != crate::terminal::TerminalScrollMove::Moved
     {
@@ -55,6 +58,7 @@ pub fn handle_scroll_pane_wheel_client_request(
             render_signal: PaneRenderSignal::Unchanged,
         });
     }
+
     // Wheel input can arrive much faster than render IO; mark dirty and let the render deadline coalesce.
     Ok(PaneScrollWheelRequestOutcome {
         render_signal: PaneRenderSignal::DirtyAndDeadline(crate::render_state::ClientRenderDmg::region_changed(
@@ -66,9 +70,11 @@ pub fn handle_scroll_pane_wheel_client_request(
 pub fn faux_scroll_input_bytes(direction: PaneScrollDirection, cursor_key_mode: TerminalCursorKeyMode) -> Vec<u8> {
     let sequence = faux_scroll_sequence(direction, cursor_key_mode);
     let mut bytes = Vec::with_capacity(sequence.len().saturating_mul(FAUX_SCROLL_LINES_PER_WHEEL_EVENT));
+
     for _ in 0..FAUX_SCROLL_LINES_PER_WHEEL_EVENT {
         bytes.extend_from_slice(sequence);
     }
+
     bytes
 }
 
@@ -110,6 +116,7 @@ fn scroll_pane(
     runtimes: &PaneRuntimes,
 ) -> rootcause::Result<crate::terminal::TerminalScrollMove> {
     let handle = runtimes.handle(pane_id)?;
+
     Ok(match amount {
         PaneScrollAmount::Line => handle.scroll_one_line(direction),
         PaneScrollAmount::Wheel => handle.scroll(direction),

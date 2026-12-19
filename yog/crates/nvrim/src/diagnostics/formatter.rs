@@ -14,11 +14,13 @@ use ytil_noxi::notify;
 pub fn format(diagnostic: Diagnostic) -> Option<String> {
     let Some(msg) = get_msg(&diagnostic).map(|s| s.trim_end_matches('.').to_string()) else {
         notify::error(format!("error missing diagnostic message | diagnostic={diagnostic:#?}"));
+
         return None;
     };
 
     let Some(src) = get_src(&diagnostic).map(str::to_string) else {
         notify::error(format!("error missing diagnostic source | diagnostic={diagnostic:#?}"));
+
         return None;
     };
 

@@ -75,10 +75,12 @@ pub(super) fn snapshot_rows<U: EventListener>(
         .collect();
 
     let mut hyperlink_cache = HashMap::new();
+
     let rows = (0..terminal.screen_lines())
         .filter(|row| matches!(scope, TerminalSnapshotScope::Full) || terminal.grid[visible_line(terminal, *row)].dirty)
         .map(|row| {
             let line = visible_line(terminal, row);
+
             RenderRowSpan::new(
                 u16::try_from(row).context("muxr terminal snapshot row index overflowed")?,
                 0,
@@ -99,11 +101,13 @@ pub(super) fn snapshot_rows<U: EventListener>(
 pub(super) fn visible_line<U: EventListener>(terminal: &Crosswords<U>, row: usize) -> Line {
     let row = i32::try_from(row).unwrap_or(i32::MAX);
     let offset = i32::try_from(terminal.display_offset()).unwrap_or(i32::MAX);
+
     Line(row.saturating_sub(offset))
 }
 
 pub(super) fn live_tail_text<U: EventListener>(terminal: &Crosswords<U>, row_limit: usize) -> TerminalTextTail {
     let first_row = terminal.screen_lines().saturating_sub(row_limit);
+
     let mut tail = TerminalTextTail {
         screen_mode: if terminal.mode().contains(Mode::ALT_SCREEN) {
             TerminalScreenMode::Alternate
@@ -112,6 +116,7 @@ pub(super) fn live_tail_text<U: EventListener>(terminal: &Crosswords<U>, row_lim
         },
         ..TerminalTextTail::default()
     };
+
     let mut logical_line_start = 0;
 
     for row in first_row..terminal.screen_lines() {
@@ -119,21 +124,25 @@ pub(super) fn live_tail_text<U: EventListener>(terminal: &Crosswords<U>, row_lim
         let line = Line(i32::try_from(row).unwrap_or(i32::MAX));
         let start = tail.text.len();
         let grid_row = &terminal.grid[line];
+
         for (col, square) in grid_row.inner.iter().take(terminal.columns()).enumerate() {
             with_cell_text(&terminal.grid, line, Column(col), *square, |text| {
                 tail.text.push_str(text);
             });
         }
+
         let padding = terminal.columns().saturating_sub(grid_row.inner.len());
         tail.text.extend(iter::repeat_n(' ', padding));
         let end = tail.text.len();
         tail.lines.push(start..end);
+
         if row_wrap(grid_row) != RowWrap::EndsWithSoftWrap || row.saturating_add(1) == terminal.screen_lines() {
             // Cursor painting can leave an earlier WRAPLINE flag intact. Keep each physical start as well as
             // the joined logical line, borrowing all candidates from one text buffer.
             for range in tail.lines.iter_mut().skip(logical_line_start) {
                 range.end = end;
             }
+
             logical_line_start = tail.lines.len();
         }
     }
@@ -148,10 +157,12 @@ pub(super) fn scrollback_grid_dump<U: EventListener>(
 ) -> Vec<u8> {
     let mut dump = Vec::new();
     let mut hyperlink_cache = HashMap::new();
+
     for line in lines {
         let row = render_row(&terminal.grid, Line(line), terminal.columns(), &mut hyperlink_cache);
         append_scrollback_dump_row(&row, style, &mut dump);
     }
+
     dump
 }
 
@@ -174,6 +185,7 @@ fn render_row(
     hyperlink_cache: &mut HashMap<ExtrasId, Option<RenderHyperlink>>,
 ) -> Vec<RenderCell> {
     let row = &grid[line];
+
     (0..columns)
         .map(|col| {
             row.inner.get(col).map_or_else(
@@ -208,11 +220,13 @@ fn render_cell(
             let render_hyperlink = hyperlink_cache
                 .entry(id)
                 .or_insert_with(|| RenderHyperlink::new(hyperlink.uri().to_owned()).ok());
+
             if let Some(render_hyperlink) = render_hyperlink {
                 cell = cell.with_hyperlink(render_hyperlink.clone());
             }
         }
     }
+
     cell
 }
 
@@ -229,23 +243,29 @@ fn with_cell_text<T>(grid: &Grid<Square>, line: Line, col: Column, square: Squar
     if square.wide() == Wide::Spacer {
         return read("");
     }
+
     if square.is_bg_only() {
         return read(" ");
     }
+
     if !square.has_grapheme() {
         let character = normalized_render_character(square.c());
+
         return read(character.encode_utf8(&mut [0; char::MAX_LEN_UTF8]));
     }
 
     let mut text = SmallVec::<[u8; RENDER_CELL_TEXT_INLINE_BYTES]>::new();
+
     for character in grid.cell_text(Pos::new(line, col)) {
         let character = normalized_render_character(character);
         let mut encoded = [0_u8; char::MAX_LEN_UTF8];
         text.extend_from_slice(character.encode_utf8(&mut encoded).as_bytes());
     }
+
     if text.is_empty() {
         text.push(b' ');
     }
+
     read(std::str::from_utf8(&text).unwrap_or(" "))
 }
 
@@ -265,6 +285,7 @@ fn render_style(grid: &Grid<Square>, square: Square) -> RenderStyle {
                 ContentTag::BgPalette => RenderColor::Indexed(square.bg_palette_index()),
                 ContentTag::BgRgb => {
                     let (r, g, b) = square.bg_rgb();
+
                     RenderColor::Rgb { r, g, b }
                 }
                 ContentTag::Codepoint => RenderColor::Default,
@@ -274,6 +295,7 @@ fn render_style(grid: &Grid<Square>, square: Square) -> RenderStyle {
     }
 
     let style = grid.style_of(&square);
+
     RenderStyle {
         attrs: RenderTextStyle::empty()
             .set_bold(style.flags.contains(StyleFlags::BOLD))
@@ -300,6 +322,7 @@ fn render_color(color: AnsiColor) -> RenderColor {
 
 fn render_named_color(color: NamedColor) -> RenderColor {
     let index = color as u16;
+
     u8::try_from(index)
         .ok()
         .filter(|index| *index <= 15)
@@ -326,6 +349,7 @@ fn append_scrollback_dump_row(row: &[RenderCell], style: ScrollbackDumpStyle, by
         ScrollbackDumpStyle::PlainText => encode_plain_scrollback_dump_row(row, bytes),
         ScrollbackDumpStyle::Ansi => encode_ansi_scrollback_dump_row(row, bytes),
     }
+
     bytes.push(b'\n');
 }
 
@@ -334,22 +358,27 @@ fn encode_plain_scrollback_dump_row(row: &[RenderCell], bytes: &mut Vec<u8>) {
         if cell.width() == RenderCellWidth::WideContinuation {
             continue;
         }
+
         bytes.extend_from_slice(cell.text().as_bytes());
     }
 }
 
 fn encode_ansi_scrollback_dump_row(row: &[RenderCell], bytes: &mut Vec<u8>) {
     let mut active_style = RenderStyle::default();
+
     for cell in trimmed_dump_cells(row) {
         if cell.width() == RenderCellWidth::WideContinuation {
             continue;
         }
+
         if cell.style() != active_style {
             push_sgr(cell.style(), bytes);
             active_style = cell.style();
         }
+
         bytes.extend_from_slice(cell.text().as_bytes());
     }
+
     if active_style != RenderStyle::default() {
         bytes.extend_from_slice(b"\x1b[0m");
     }
@@ -357,12 +386,15 @@ fn encode_ansi_scrollback_dump_row(row: &[RenderCell], bytes: &mut Vec<u8>) {
 
 fn trimmed_dump_cells(row: &[RenderCell]) -> &[RenderCell] {
     let mut cells = row;
+
     while let Some((last, rest)) = cells.split_last() {
         if last.width() == RenderCellWidth::WideContinuation || last.text() != " " {
             break;
         }
+
         cells = rest;
     }
+
     cells
 }
 

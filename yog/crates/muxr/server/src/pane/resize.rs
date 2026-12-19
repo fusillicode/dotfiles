@@ -80,6 +80,7 @@ impl PaneTree {
                 } else {
                     return Ok(PaneResizeChange::Unchanged);
                 };
+
                 if child_resize == PaneResizeChange::Changed {
                     return Ok(PaneResizeChange::Changed);
                 }
@@ -87,12 +88,15 @@ impl PaneTree {
                 let Some(resize) = PaneSplitResize::for_direction(*axis, direction) else {
                     return Ok(PaneResizeChange::Unchanged);
                 };
+
                 let resized_ratio = first_ratio.resized(layout_config, resize)?;
+
                 if resized_ratio == *first_ratio {
                     return Ok(PaneResizeChange::Unchanged);
                 }
 
                 *first_ratio = resized_ratio;
+
                 Ok(PaneResizeChange::Changed)
             }
         }
@@ -119,6 +123,7 @@ pub fn handle_resize_pane_cmd_client(
     if handle_resize_pane_cmd(direction, state.config, state.layout)? != PaneResizeChange::Changed {
         return Ok(PaneResizeClientOutcome::Unchanged);
     }
+
     Ok(PaneResizeClientOutcome::Render {
         render: PaneResizeRender::ResizePanesAndRender,
     })
@@ -126,6 +131,7 @@ pub fn handle_resize_pane_cmd_client(
 
 pub fn handle_enter_resize_mode_cmd_client(state: &mut ClientSessionState<'_>) -> PaneResizeClientOutcome {
     fullscreen::clear_active_tab_for_layout_mutation(state);
+
     PaneResizeClientOutcome::Render {
         render: PaneResizeRender::ResizePanesAndRender,
     }
@@ -143,9 +149,11 @@ fn handle_resize_pane_cmd(
     layout: &mut SessionLayout,
 ) -> rootcause::Result<PaneResizeChange> {
     let resize_change = layout.resize_active_pane(config.user_config.layout, direction)?;
+
     if resize_change == PaneResizeChange::Changed {
         persisted::write_metadata(&config.paths, layout)?;
     }
+
     Ok(resize_change)
 }
 
@@ -203,20 +211,24 @@ mod tests {
             state_test_helpers::metadata("sh", 2),
             split_axis,
         )?;
+
         state_test_helpers::force_balanced_test_split_ratio(&mut layout)?;
 
         assert_that!(
             layout.resize_active_pane(MuxrConfig::new()?.layout, direction)?,
             eq(PaneResizeChange::Changed)
         );
+
         let expected_regions = expected_regions
             .into_iter()
             .map(|(id, col, row, cols, rows)| (id.to_owned(), col, row, cols, rows))
             .collect::<Vec<_>>();
+
         assert_that!(
             state_test_helpers::layout_active_tab_pane_regions(&layout, &TerminalSize::new(80, 24)?)?,
             eq(expected_regions)
         );
+
         Ok(())
     }
 
@@ -229,11 +241,13 @@ mod tests {
             state_test_helpers::metadata("sh", 2),
             PaneSplitAxis::Vertical,
         )?;
+
         layout.split_active_pane(
             MuxrConfig::new()?.layout,
             state_test_helpers::metadata("sh", 3),
             PaneSplitAxis::Horizontal,
         )?;
+
         state_test_helpers::force_balanced_test_split_ratio(&mut layout)?;
 
         assert_that!(
@@ -261,6 +275,7 @@ mod tests {
                 ("pane-3".to_owned(), 37, 11, 43, 13),
             ])
         );
+
         Ok(())
     }
 }

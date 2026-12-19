@@ -105,6 +105,7 @@ mod tests {
     #[case::max(950)]
     fn test_split_ratio_new_when_value_is_inside_bounds_returns_ratio(#[case] value: u16) -> rootcause::Result<()> {
         assert_that!(SplitRatio::new(value)?.per_mille(), eq(value));
+
         Ok(())
     }
 

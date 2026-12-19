@@ -14,21 +14,25 @@ fn test_tracked_process_when_codex_finishes_in_hidden_tab_raises_attention_after
     let _damage = fixture.runtimes.take_screen_dirty_panes();
     let mut processes = PaneTrackedProcesses::default();
     let started = Instant::now();
+
     processes.observe_runtime_pane_cmds(
         &fixture.config.user_config,
         &fixture.runtimes,
         &[fixture.pane_id],
         started,
     )?;
+
     fixture.layout.create_tab(metadata("sh", 3))?;
 
     let working_due = instant_after(started, Duration::from_secs(3))?;
+
     processes.guard_quiet_deadlines(
         &fixture.config.user_config,
         &fixture.layout,
         &fixture.runtimes,
         working_due,
     )?;
+
     test_that::assert_that!(
         processes.mark_quiet_deadlines(&fixture.layout, working_due)?,
         eq(TrackedProcessAttention::Unchanged)
@@ -50,13 +54,16 @@ fn test_tracked_process_when_codex_finishes_in_hidden_tab_raises_attention_after
             pane_ids: vec![fixture.pane_id]
         })
     );
+
     fixture.layout.focus_tab_at(0)?;
+
     processes.acknowledge_active_pane_attention(
         &fixture.config.user_config,
         &fixture.layout,
         &fixture.runtimes,
         due,
     )?;
+
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(TrackedProcessState::Seen));
 
     // Idle Codex emits the same cursor redraw on focus gain and loss. EOF flushes cat without adding a newline.
@@ -78,6 +85,7 @@ fn test_tracked_process_when_codex_finishes_in_hidden_tab_raises_attention_after
     let dmg = fixture.runtimes.take_screen_dirty_panes();
     processes.record_screen_dmg(&fixture.runtimes, &dmg, due)?;
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(TrackedProcessState::Busy));
+
     Ok(())
 }
 
@@ -95,26 +103,33 @@ async fn test_codex_when_cancelled_clears_indicator_without_attention(
     #[case] hard_wrapped: bool,
 ) -> rootcause::Result<()> {
     let mut fixture = crate::client::session::tests::tracked_process::tracked_cat_runtime_fixture()?;
+
     if !focused {
         fixture.layout.active_tab_mut()?.focus_pane(PaneId::new(2)?)?;
     }
+
     fixture.write_screen_text("Working (1s • esc to interrupt)")?;
     let now = Instant::now();
     let mut processes = PaneTrackedProcesses::default();
     processes.observe_runtime_pane_cmds(&fixture.config.user_config, &fixture.runtimes, &[fixture.pane_id], now)?;
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(TrackedProcessState::Busy));
+
     fixture.write_screen_text(if hard_wrapped {
         "■ Conversation interrupted - use\n/feedback if something went wrong"
     } else {
         "■ Conversation interrupted - use /feedback if something went wrong"
     })?;
+
     let due = crate::client::session::tests::tracked_process::instant_after(now, Duration::from_secs(3))?;
+
     let changes = if timer_sample {
         let _damage = fixture.runtimes.take_screen_dirty_panes();
+
         processes.guard_quiet_deadlines(&fixture.config.user_config, &fixture.layout, &fixture.runtimes, due)?
     } else {
         processes.record_screen_dmg(&fixture.runtimes, &[fixture.pane_id], now)?
     };
+
     // Nonempty effects have private constructors; compare their complete public state/deadline projection.
     test_that::assert_that!(
         (changes.state_change(), changes.deadline_change()),
@@ -130,6 +145,7 @@ async fn test_codex_when_cancelled_clears_indicator_without_attention(
         eq(TrackedProcessAttention::Unchanged)
     );
     test_that::assert_that!(processes.attention_pane_ids(&fixture.layout), eq(Vec::new()));
+
     Ok(())
 }
 
@@ -157,6 +173,7 @@ fn test_codex_when_discovery_precedes_pending_dmg_applies_each_frame_once(
     fixture.write_screen_text("next turn")?;
     processes.record_screen_dmg(&fixture.runtimes, &[pane], now)?;
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(TrackedProcessState::Busy));
+
     Ok(())
 }
 
@@ -176,20 +193,26 @@ fn test_codex_when_only_mouse_reporting_changes_refreshes_mode_and_keeps_dot_neu
     let set_mode = |input: &[u8], expected| -> rootcause::Result<()> {
         handle.write_input(input)?;
         let start = Instant::now();
+
         loop {
             let generation = handle.output_generation();
+
             if handle.mouse_mode() == expected {
                 return Ok(());
             }
+
             let remaining = TEST_RUNTIME_READY_TIMEOUT.saturating_sub(start.elapsed());
+
             if remaining.is_zero() {
                 return Err(
                     rootcause::report!("timed out waiting for mouse mode").attach(format!("expected={expected:?}"))
                 );
             }
+
             handle.wait_for_output(generation, remaining);
         }
     };
+
     set_mode(b"\x1b[?1000h\x04", muxr_core::PaneMouseMode::PressRelease)?;
     let dmg = fixture.runtimes.take_screen_dirty_panes();
     processes.record_screen_dmg(&fixture.runtimes, &dmg, now)?;
@@ -203,6 +226,7 @@ fn test_codex_when_only_mouse_reporting_changes_refreshes_mode_and_keeps_dot_neu
     let dmg = fixture.runtimes.take_screen_dirty_panes();
     processes.record_screen_dmg(&fixture.runtimes, &dmg, now)?;
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(TrackedProcessState::Busy));
+
     Ok(())
 }
 
@@ -246,6 +270,7 @@ fn test_codex_when_old_interruption_enters_tail_resumes_on_following_output() ->
 
         test_that::assert_that!(fixture.tracked_state(&processes)?, eq(expected));
     }
+
     Ok(())
 }
 
@@ -273,6 +298,7 @@ fn test_codex_when_output_scrolls_past_interruption_rearms_until_next_interrupti
     wait_for_runtime_snapshot_contains(&fixture.runtimes, pane, "second stop")?;
     processes.record_screen_dmg(&fixture.runtimes, &[pane], now)?;
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(TrackedProcessState::Seen));
+
     Ok(())
 }
 
@@ -283,6 +309,7 @@ async fn test_handle_cmd_handoff_sample_when_output_sample_is_pending_removes_st
     timers.schedule_output_activity_samples(&[fixture.pane_id])?;
     timers.schedule_cmd_handoff_sample(fixture.pane_id)?;
     let pane_tracked_processes = PaneTrackedProcesses::default();
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &fixture.config,
         &mut fixture.layout,
@@ -290,12 +317,15 @@ async fn test_handle_cmd_handoff_sample_when_output_sample_is_pending_removes_st
         &pane_tracked_processes,
         &fixture.terminal_size,
     )?;
+
     let (mut event_writer, client_drain) =
         crate::client::session::tests::tracked_process::connect_client_event_drain(&fixture.config, &mut render_worker)
             .await?;
+
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::tracked_process::pty_event_channel();
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &fixture.config,
@@ -311,6 +341,7 @@ async fn test_handle_cmd_handoff_sample_when_output_sample_is_pending_removes_st
         sink_guards: &mut sink_guards,
         terminal_size: fixture.terminal_size,
     };
+
     let mut render_dmg = ClientRenderDmg::Clean;
 
     test_that::assert_that!(
@@ -318,10 +349,12 @@ async fn test_handle_cmd_handoff_sample_when_output_sample_is_pending_removes_st
             .await?,
         eq(ClientSessionFlow::Continue)
     );
+
     tokio::time::advance(Duration::from_millis(500)).await;
     test_that::assert_that!(timers.take_due_output_activity_sample_panes()?, eq(Vec::new()));
 
     crate::client::session::tests::tracked_process::abort_client_drain(client_drain).await;
+
     Ok(())
 }
 
@@ -332,6 +365,7 @@ async fn test_handle_output_activity_sample_when_runtime_process_is_tracked_mark
     let mut timers = ClientTimers::new(&fixture.config)?;
     timers.schedule_output_activity_samples(&[fixture.pane_id])?;
     let pane_tracked_processes = PaneTrackedProcesses::default();
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &fixture.config,
         &mut fixture.layout,
@@ -339,12 +373,15 @@ async fn test_handle_output_activity_sample_when_runtime_process_is_tracked_mark
         &pane_tracked_processes,
         &fixture.terminal_size,
     )?;
+
     let (mut event_writer, client_drain) =
         crate::client::session::tests::tracked_process::connect_client_event_drain(&fixture.config, &mut render_worker)
             .await?;
+
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::tracked_process::pty_event_channel();
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &fixture.config,
@@ -360,9 +397,11 @@ async fn test_handle_output_activity_sample_when_runtime_process_is_tracked_mark
         sink_guards: &mut sink_guards,
         terminal_size: fixture.terminal_size,
     };
+
     let mut render_dmg = ClientRenderDmg::Clean;
 
     tokio::time::advance(Duration::from_millis(500)).await;
+
     test_that::assert_that!(
         crate::screen_render::handle_output_activity_sample(
             &mut timers,
@@ -379,6 +418,7 @@ async fn test_handle_output_activity_sample_when_runtime_process_is_tracked_mark
     );
 
     crate::client::session::tests::tracked_process::abort_client_drain(client_drain).await;
+
     Ok(())
 }
 
@@ -397,21 +437,25 @@ async fn test_codex_when_enter_echoes_preserves_indicator(
 ) -> rootcause::Result<()> {
     let mut fixture = crate::client::session::tests::tracked_process::tracked_cat_runtime_fixture()?;
     let completed = "  Worked for 16m 15s • 14:18";
+
     fixture.write_screen_text(if initial_state == TrackedProcessState::Busy {
         "Working (1s • esc to interrupt)"
     } else {
         completed
     })?;
+
     // Establish the idle/working screen before the next turn's output arrives.
     let _baseline = fixture.runtimes.take_screen_dirty_panes();
     let then = Instant::now();
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
+
     pane_tracked_processes.observe_runtime_pane_cmds(
         &fixture.config.user_config,
         &fixture.runtimes,
         &[fixture.pane_id],
         then,
     )?;
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &fixture.config,
         &mut fixture.layout,
@@ -419,12 +463,15 @@ async fn test_codex_when_enter_echoes_preserves_indicator(
         &pane_tracked_processes,
         &fixture.terminal_size,
     )?;
+
     if pending_reply {
         fixture.write_screen_text("reply before the key")?;
     }
+
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::tracked_process::pty_event_channel();
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &fixture.config,
@@ -440,6 +487,7 @@ async fn test_codex_when_enter_echoes_preserves_indicator(
         sink_guards: &mut sink_guards,
         terminal_size: fixture.terminal_size,
     };
+
     if structured_key {
         crate::pane::input::handle_client_key(
             &ClientKey {
@@ -452,12 +500,15 @@ async fn test_codex_when_enter_echoes_preserves_indicator(
     } else {
         crate::pane::input::handle_client_input(b"\r", &mut state)?;
     }
+
     let delivered_at = instant_after(Instant::now(), Duration::from_millis(600))?;
+
     let expected = if pending_reply {
         TrackedProcessState::Busy
     } else {
         initial_state
     };
+
     assert_codex_enter_echo(&mut state, fixture.pane_id, expected, delivered_at)
 }
 
@@ -474,13 +525,16 @@ fn test_codex_when_first_discovered_on_focus_seeds_visible_status(
     fixture.write_screen_text(text)?;
     let now = Instant::now();
     let mut processes = PaneTrackedProcesses::default();
+
     processes.acknowledge_active_pane_attention(
         &fixture.config.user_config,
         &fixture.layout,
         &fixture.runtimes,
         now,
     )?;
+
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(expected));
+
     let expected_deadline = if has_deadline {
         Some(crate::client::session::tests::tracked_process::instant_after(
             now,
@@ -489,7 +543,9 @@ fn test_codex_when_first_discovered_on_focus_seeds_visible_status(
     } else {
         None
     };
+
     test_that::assert_that!(processes.next_quiet_deadline(&fixture.layout)?, eq(expected_deadline));
+
     Ok(())
 }
 
@@ -501,18 +557,22 @@ fn test_tracked_process_when_working_disappears_settles_based_on_focus(
     #[case] expected_state: TrackedProcessState,
 ) -> rootcause::Result<()> {
     let mut fixture = tracked_cat_runtime_fixture()?;
+
     if unfocused {
         fixture.layout.active_tab_mut()?.focus_pane(PaneId::new(2)?)?;
     }
+
     let mut processes = PaneTrackedProcesses::default();
     let started = Instant::now();
     fixture.write_screen_text("Worked for 8s • 20:58")?;
+
     processes.observe_runtime_pane_cmds(
         &fixture.config.user_config,
         &fixture.runtimes,
         &[fixture.pane_id],
         started,
     )?;
+
     test_that::assert_that!(processes.next_quiet_deadline(&fixture.layout)?, eq(None));
 
     fixture.write_screen_text("Working (1s • esc to interrupt)")?;
@@ -534,9 +594,11 @@ fn test_tracked_process_when_working_disappears_settles_based_on_focus(
     } else {
         TrackedProcessAttention::Seen
     };
+
     test_that::assert_that!(attention, eq(expected_attention));
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(expected_state));
     test_that::assert_that!(processes.next_quiet_deadline(&fixture.layout)?, eq(None));
+
     Ok(())
 }
 
@@ -547,12 +609,14 @@ fn test_tracked_process_when_damage_precedes_wakeup_keeps_busy_and_preserves_dam
     fixture.write_screen_text("Working (0s • esc to interrupt)")?;
     let started = Instant::now();
     let mut processes = PaneTrackedProcesses::default();
+
     processes.observe_runtime_pane_cmds(
         &fixture.config.user_config,
         &fixture.runtimes,
         &[fixture.pane_id],
         started,
     )?;
+
     let _damage = fixture.runtimes.take_screen_dirty_panes();
     fixture.write_screen_text("streamed output")?;
 
@@ -570,6 +634,7 @@ fn test_tracked_process_when_damage_precedes_wakeup_keeps_busy_and_preserves_dam
         eq(Some(instant_after(due, Duration::from_secs(3))?))
     );
     test_that::assert_that!(fixture.runtimes.take_screen_dirty_panes(), eq(vec![fixture.pane_id]));
+
     Ok(())
 }
 
@@ -583,14 +648,17 @@ fn test_tracked_process_screen_when_quiet_deadline_is_not_due_preserves_deadline
     let handle = fixture.runtimes.handle(fixture.pane_id)?;
     let busy = format!("{}Working (6m 35s • ctrl+x to interrupt)\n", "\n".repeat(24));
     handle.write_input(busy.as_bytes())?;
+
     crate::client::session::tests::tracked_process::wait_for_runtime_snapshot_contains(
         &fixture.runtimes,
         fixture.pane_id,
         "to interrupt)",
     )?;
+
     let then = Instant::now();
     let mut processes = PaneTrackedProcesses::default();
     processes.observe_runtime_pane_cmds(&fixture.config.user_config, &fixture.runtimes, &[fixture.pane_id], then)?;
+
     let check_at = if recent_input {
         processes.record_user_interaction(
             &fixture.layout,
@@ -598,11 +666,14 @@ fn test_tracked_process_screen_when_quiet_deadline_is_not_due_preserves_deadline
             TrackedProcessUserInteraction::MayEcho,
             crate::client::session::tests::tracked_process::instant_after(then, Duration::from_secs(2))?,
         )?;
+
         crate::client::session::tests::tracked_process::instant_after(then, Duration::from_secs(3))?
     } else {
         crate::client::session::tests::tracked_process::instant_after(then, Duration::from_secs(1))?
     };
+
     let deadline = processes.next_quiet_deadline(&fixture.layout)?;
+
     test_that::assert_that!(
         processes.guard_quiet_deadlines(
             &fixture.config.user_config,
@@ -617,6 +688,7 @@ fn test_tracked_process_screen_when_quiet_deadline_is_not_due_preserves_deadline
         processes.mark_quiet_deadlines(&fixture.layout, check_at)?,
         eq(TrackedProcessAttention::Unchanged)
     );
+
     Ok(())
 }
 
@@ -637,12 +709,14 @@ fn test_codex_when_output_resumes_without_banner_marks_settled_pane_busy(
     processes.record_screen_dmg(&fixture.runtimes, &dmg, then)?;
     let due = instant_after(then, Duration::from_secs(3))?;
     processes.guard_quiet_deadlines(&fixture.config.user_config, &fixture.layout, &fixture.runtimes, due)?;
+
     test_that::assert_that!(
         processes.mark_quiet_deadlines(&fixture.layout, due)?,
         eq(TrackedProcessAttention::Unseen {
             pane_ids: vec![fixture.pane_id]
         })
     );
+
     if acknowledged {
         processes.acknowledge_attention(fixture.pane_id);
     }
@@ -656,6 +730,7 @@ fn test_codex_when_output_resumes_without_banner_marks_settled_pane_busy(
         processes.next_quiet_deadline(&fixture.layout)?,
         eq(Some(instant_after(due, Duration::from_secs(3))?))
     );
+
     Ok(())
 }
 
@@ -665,11 +740,13 @@ fn test_tracked_process_screen_when_foreground_is_untracked_discards_stale_busy_
     let handle = fixture.runtimes.handle(fixture.pane_id)?;
     let busy = format!("{}Working (6m 35s • ctrl+x to interrupt)\n", "\n".repeat(24));
     handle.write_input(busy.as_bytes())?;
+
     crate::client::session::tests::tracked_process::wait_for_runtime_snapshot_contains(
         &fixture.runtimes,
         fixture.pane_id,
         "to interrupt)",
     )?;
+
     let then = Instant::now();
     let now = crate::client::session::tests::tracked_process::instant_after(then, Duration::from_secs(3))?;
     let mut processes = PaneTrackedProcesses::default();
@@ -683,6 +760,7 @@ fn test_tracked_process_screen_when_foreground_is_untracked_discards_stale_busy_
         eq(PaneTrackedProcessSnapshot::default())
     );
     test_that::assert_that!(processes.next_quiet_deadline(&fixture.layout)?, eq(None));
+
     Ok(())
 }
 
@@ -694,13 +772,16 @@ fn test_tracked_process_screen_when_config_overrides_patterns_and_trimming_drive
 ) -> rootcause::Result<()> {
     let mut fixture = crate::client::session::tests::tracked_process::tracked_cat_runtime_fixture()?;
     fixture.layout.active_tab_mut()?.focus_pane(PaneId::new(2)?)?;
+
     let process = Arc::make_mut(&mut fixture.config.user_config)
         .tracked_processes
         .processes
         .iter_mut()
         .find(|process| process.matches("cat", None))
         .ok_or_else(|| rootcause::report!("missing configured cat process"))?;
+
     process.id = agent;
+
     process.screen_observation = Some(ScreenObservationConfig {
         busy: ObservationPatterns::try_new(vec![Regex::clone(lazy_regex::regex!(r"\ATASK\s+ACTIVE\z"))])?,
         needs_attention: Some(ObservationPatterns::try_new(vec![Regex::clone(lazy_regex::regex!(
@@ -711,20 +792,24 @@ fn test_tracked_process_screen_when_config_overrides_patterns_and_trimming_drive
         ))])?),
         trim_chars: &['#'],
     });
+
     let mut processes = PaneTrackedProcesses::default();
     let then = Instant::now();
     fixture.write_screen_text("# TASK ACTIVE #")?;
+
     processes.observe_runtime_pane_cmds(
         fixture.config.user_config.as_ref(),
         &fixture.runtimes,
         &[fixture.pane_id],
         then,
     )?;
+
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(TrackedProcessState::Busy));
     fixture.write_screen_text("# TASK output #")?;
     let dmg = fixture.runtimes.take_screen_dirty_panes();
     processes.record_screen_dmg(&fixture.runtimes, &dmg, then)?;
     let mut due = instant_after(then, Duration::from_secs(3))?;
+
     if agent == TrackedProcessId::Cursor {
         processes.guard_quiet_deadlines(
             fixture.config.user_config.as_ref(),
@@ -732,25 +817,30 @@ fn test_tracked_process_screen_when_config_overrides_patterns_and_trimming_drive
             &fixture.runtimes,
             due,
         )?;
+
         test_that::assert_that!(
             processes.mark_quiet_deadlines(&fixture.layout, due)?,
             eq(TrackedProcessAttention::Unchanged)
         );
+
         fixture.write_screen_text("# TASK DONE turn 1 #")?;
         due = instant_after(due, Duration::from_secs(3))?;
     }
+
     processes.guard_quiet_deadlines(
         fixture.config.user_config.as_ref(),
         &fixture.layout,
         &fixture.runtimes,
         due,
     )?;
+
     test_that::assert_that!(
         processes.mark_quiet_deadlines(&fixture.layout, due)?,
         eq(TrackedProcessAttention::Unseen {
             pane_ids: vec![fixture.pane_id]
         })
     );
+
     fixture.write_screen_text("# TASK ACTIVE #")?;
     processes.record_screen_dmg(&fixture.runtimes, &[fixture.pane_id], due)?;
     fixture.write_screen_text("# TASK CANCELLED #")?;
@@ -758,5 +848,6 @@ fn test_tracked_process_screen_when_config_overrides_patterns_and_trimming_drive
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(TrackedProcessState::Seen));
     test_that::assert_that!(processes.next_quiet_deadline(&fixture.layout)?, eq(None));
     test_that::assert_that!(processes.attention_pane_ids(&fixture.layout), eq(Vec::new()));
+
     Ok(())
 }

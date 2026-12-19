@@ -52,6 +52,7 @@ pub fn install_npm_tool(
     let target = target_dir.join(bin_name);
     ytil_sys::file::ln_sf(&target, &bin_dir.join(bin_name))?;
     ytil_sys::file::chmod_x(target)?;
+
     Ok(InstallOutcome::ChecksumNotNeeded)
 }
 

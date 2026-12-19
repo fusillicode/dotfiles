@@ -41,13 +41,16 @@ pub struct VaultCreds {
 /// - Token lookup fails for a reason other than permission denied.
 pub fn log_into_vault_if_required() -> rootcause::Result<()> {
     let token_lookup = Command::new("vault").args(["token", "lookup"]).output()?;
+
     if token_lookup.status.success() {
         return Ok(());
     }
+
     let stderr = str::from_utf8(&token_lookup.stderr)
         .context("error invalid utf-8 stderr")
         .attach_with(|| format!("cmd=\"vault token lookup\" stderr={:?}", token_lookup.stderr))?
         .trim();
+
     if !stderr.contains("permission denied") {
         Err(report!("error checking vault token")).attach_with(|| format!("stderr={stderr:?}"))?;
     }
@@ -55,11 +58,13 @@ pub fn log_into_vault_if_required() -> rootcause::Result<()> {
     let login = Command::new("vault")
         .args(["login", "-method=oidc", "-path=okta", "--no-print"])
         .output()?;
+
     if !login.status.success() {
         let stderr = str::from_utf8(&login.stderr)
             .context("error invalid utf-8 stderr")
             .attach_with(|| format!("cmd=\"vault login\" stderr={:?}", login.stderr))?
             .trim();
+
         Err(report!("error logging into vault")).attach_with(|| format!("stderr={stderr:?}"))?;
     }
 

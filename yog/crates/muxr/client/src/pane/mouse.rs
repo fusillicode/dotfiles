@@ -23,13 +23,16 @@ pub async fn handle_mouse_input_action(
     {
         return Ok(ClientInputSend::Accepted);
     }
+
     let Some(position) = pane_position(muxr_config, event.position) else {
         if let Some(request) = renderer.tab_focus_request_for_sidebar_click(event) {
             if input_sender.send(request).await.is_err() {
                 return Ok(ClientInputSend::Closed);
             }
+
             return Ok(ClientInputSend::Accepted);
         }
+
         // Captured app drags can finish over the tab bar; forward them clamped to the captured pane before dropping
         // ordinary tab bar mouse packets.
         if renderer.mouse_capture_state() == crate::renderer::MouseCaptureState::Captured
@@ -38,14 +41,17 @@ pub async fn handle_mouse_input_action(
         {
             return send_mouse_request(input_sender, event).await;
         }
+
         // Local selections can also finish over the tab bar; keep update/end routed so the retained pane drag is
         // clamped and finalized instead of leaving stale drag state behind.
         let tab_bar_position = event.position;
+
         match crate::pane::focus::LocalMouseAction::from_event(event) {
             Some(LocalMouseAction::SelectionUpdate(_)) => {
                 if let Some(position) = pane_position_for_sidebar_drag(muxr_config, tab_bar_position) {
                     let scroll_request = renderer.set_selection_outside_edge_drag(position);
                     renderer.apply_selection_input_logical(SelectionInput::Update(position))?;
+
                     if let Some(request) = scroll_request {
                         return Ok(crate::runtime::send_edge_scroll_request(
                             input_sender,
@@ -62,21 +68,28 @@ pub async fn handle_mouse_input_action(
             }
             Some(LocalMouseAction::FocusAndSelectionStart(_)) | None => {}
         }
+
         return Ok(ClientInputSend::Accepted);
     };
+
     let event = ClientMouseEvent { position, ..event };
+
     if crate::pane::scroll::MouseWheelEvent::from(event) == crate::pane::scroll::MouseWheelEvent::Wheel {
         return send_mouse_request(input_sender, event).await;
     }
+
     if matches!(self::alt_left_click_phase(event), Some(AltLeftClickPhase::Press))
         && let Some(request) = renderer.file_open_request(position)
     {
         if input_sender.send(request).await.is_err() {
             return Ok(ClientInputSend::Closed);
         }
+
         renderer.begin_file_open_capture();
+
         return Ok(ClientInputSend::Accepted);
     }
+
     if let Some(event) = renderer.mouse_request_for_event(event) {
         return send_mouse_request(input_sender, event).await;
     }
@@ -86,12 +99,15 @@ pub async fn handle_mouse_input_action(
             if input_sender.send(ClientRequest::FocusPaneAt(position)).await.is_err() {
                 return Ok(ClientInputSend::Closed);
             }
+
             renderer.apply_selection_input_logical(SelectionInput::Start(position))?;
+
             Ok(ClientInputSend::Accepted)
         }
         Some(LocalMouseAction::SelectionUpdate(position)) => {
             let scroll_request = renderer.set_selection_edge_drag(position, None);
             renderer.apply_selection_input_logical(SelectionInput::Update(position))?;
+
             if let Some(request) = scroll_request {
                 return Ok(crate::runtime::send_edge_scroll_request(
                     input_sender,
@@ -99,10 +115,12 @@ pub async fn handle_mouse_input_action(
                     request,
                 ));
             }
+
             Ok(ClientInputSend::Accepted)
         }
         Some(LocalMouseAction::SelectionEnd(position)) => {
             renderer.apply_selection_input_logical(SelectionInput::End(position))?;
+
             Ok(ClientInputSend::Accepted)
         }
         None => Ok(ClientInputSend::Accepted),
@@ -140,6 +158,7 @@ const fn alt_left_click_phase(event: ClientMouseEvent) -> Option<AltLeftClickPha
     if event.button != 8 {
         return None;
     }
+
     match event.phase {
         ClientMouseEventPhase::Press => Some(AltLeftClickPhase::Press),
         ClientMouseEventPhase::Release => Some(AltLeftClickPhase::Release),
@@ -158,9 +177,11 @@ async fn send_mouse_request(
             },
         );
     }
+
     if input_sender.send(ClientRequest::Mouse(event)).await.is_err() {
         return Ok(ClientInputSend::Closed);
     }
+
     Ok(ClientInputSend::Accepted)
 }
 
@@ -178,6 +199,7 @@ const fn pane_position_for_sidebar_drag(
     if position.col >= config.tab_bar.width {
         return None;
     }
+
     Some(ClientMousePosition {
         row: position.row,
         col: 0,
@@ -207,11 +229,13 @@ mod tests {
         runtime()?.block_on(async {
             let config = MuxrConfig::new()?;
             let (input_sender, mut input_receiver) = tokio::sync::mpsc::channel(1);
+
             let mut renderer = ClientRenderer::with_synchronized_output(
                 layout_snapshot()?,
                 pane_regions_snapshot()?,
                 SynchronizedOutput::Csi,
             );
+
             assert_that!(
                 handle_mouse_input_action(
                     &config,
@@ -234,6 +258,7 @@ mod tests {
                 input_receiver.recv().await,
                 eq(Some(ClientRequest::FocusPaneAt(ClientMousePosition { row: 0, col: 1 })))
             );
+
             Ok(())
         })
     }
@@ -244,12 +269,15 @@ mod tests {
         runtime()?.block_on(async {
             let config = MuxrConfig::new()?;
             let (input_sender, mut input_receiver) = tokio::sync::mpsc::channel(2);
+
             let mut renderer = ClientRenderer::with_synchronized_output(
                 layout_snapshot()?,
                 file_link_pane_regions_snapshot()?,
                 SynchronizedOutput::Csi,
             );
+
             renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(file_link_render_baseline()?))?;
+
             assert_that!(
                 handle_mouse_input_action(
                     &config,
@@ -284,9 +312,11 @@ mod tests {
 
             let mut decoder = crate::input::InputDecoder::new()?;
             let decoded_release = decoder.decode(b"\x1b[<8;10;5m");
+
             let [crate::input::DecodedInput::Mouse(release)] = decoded_release.as_slice() else {
                 return Err(report!("expected decoded Alt-left release"));
             };
+
             assert_that!(
                 handle_mouse_input_action(&config, *release, &input_sender, &mut renderer).await?,
                 eq(ClientInputSend::Accepted)
@@ -295,6 +325,7 @@ mod tests {
                 input_receiver.try_recv(),
                 err(matches_pattern!(tokio::sync::mpsc::error::TryRecvError::Empty))
             );
+
             Ok(())
         })
     }
@@ -319,11 +350,13 @@ mod tests {
         runtime()?.block_on(async {
             let config = MuxrConfig::new()?;
             let (input_sender, mut input_receiver) = tokio::sync::mpsc::channel(1);
+
             let mut renderer = ClientRenderer::with_synchronized_output(
                 two_tab_layout()?,
                 pane_regions_snapshot()?,
                 SynchronizedOutput::Csi,
             );
+
             assert_that!(
                 handle_mouse_input_action(
                     &config,
@@ -343,6 +376,7 @@ mod tests {
                 input_receiver.recv().await,
                 eq(Some(ClientRequest::FocusTab(TabId::new(2)?)))
             );
+
             Ok(())
         })
     }
@@ -353,12 +387,15 @@ mod tests {
         runtime()?.block_on(async {
             let config = MuxrConfig::new()?;
             let (input_sender, mut input_receiver) = tokio::sync::mpsc::channel(1);
+
             let mut renderer = ClientRenderer::with_synchronized_output(
                 layout_snapshot()?,
                 pane_regions_snapshot()?,
                 SynchronizedOutput::Csi,
             );
+
             renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(render_baseline()?))?;
+
             assert_that!(
                 handle_mouse_input_action(
                     &config,
@@ -399,6 +436,7 @@ mod tests {
                 renderer_test_helpers::selected_text(&renderer),
                 eq(Some("ab".to_owned()))
             );
+
             Ok(())
         })
     }
@@ -409,12 +447,15 @@ mod tests {
         runtime()?.block_on(async {
             let config = MuxrConfig::new()?;
             let (input_sender, mut input_receiver) = tokio::sync::mpsc::channel(2);
+
             let mut renderer = ClientRenderer::with_synchronized_output(
                 layout_snapshot()?,
                 pane_regions_snapshot()?,
                 SynchronizedOutput::Csi,
             );
+
             renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(render_baseline()?))?;
+
             assert_that!(
                 handle_mouse_input_action(
                     &config,
@@ -459,6 +500,7 @@ mod tests {
                 renderer_test_helpers::selected_text(&renderer),
                 eq(Some("ab".to_owned()))
             );
+
             Ok(())
         })
     }
@@ -468,11 +510,13 @@ mod tests {
         runtime()?.block_on(async {
             let config = MuxrConfig::new()?;
             let (input_sender, mut input_receiver) = tokio::sync::mpsc::channel(1);
+
             let mut renderer = ClientRenderer::with_synchronized_output(
                 layout_snapshot()?,
                 mouse_tracking_pane_regions_snapshot()?,
                 SynchronizedOutput::Csi,
             );
+
             assert_that!(
                 handle_mouse_input_action(
                     &config,
@@ -499,6 +543,7 @@ mod tests {
                     position: ClientMousePosition { row: 0, col: 1 }
                 })))
             );
+
             Ok(())
         })
     }
@@ -508,11 +553,13 @@ mod tests {
         runtime()?.block_on(async {
             let config = MuxrConfig::new()?;
             let (input_sender, mut input_receiver) = tokio::sync::mpsc::channel(1);
+
             let mut renderer = ClientRenderer::with_synchronized_output(
                 layout_snapshot()?,
                 pane_regions_snapshot()?,
                 SynchronizedOutput::Csi,
             );
+
             let event = ClientMouseEvent {
                 button: 64,
                 phase: ClientMouseEventPhase::Press,
@@ -534,6 +581,7 @@ mod tests {
                     ..event
                 })))
             );
+
             Ok(())
         })
     }
@@ -545,11 +593,13 @@ mod tests {
             let config = MuxrConfig::new()?;
             let (input_sender, mut input_receiver) = tokio::sync::mpsc::channel(1);
             assert_that!(input_sender.try_send(ClientRequest::Pong), ok(eq(())));
+
             let mut renderer = ClientRenderer::with_synchronized_output(
                 layout_snapshot()?,
                 pane_regions_snapshot()?,
                 SynchronizedOutput::Csi,
             );
+
             let event = ClientMouseEvent {
                 button: 64,
                 phase: ClientMouseEventPhase::Press,
@@ -558,6 +608,7 @@ mod tests {
                     col: config.tab_bar.width.saturating_add(1),
                 },
             };
+
             let handle = handle_mouse_input_action(&config, event, &input_sender, &mut renderer);
             tokio::pin!(handle);
 
@@ -574,6 +625,7 @@ mod tests {
                     position: ClientMousePosition { row: 0, col: 1 },
                     ..event
                 }))));
+
             Ok(())
         })
     }
@@ -584,11 +636,13 @@ mod tests {
         runtime()?.block_on(async {
             let config = MuxrConfig::new()?;
             let (input_sender, mut input_receiver) = tokio::sync::mpsc::channel(4);
+
             let mut renderer = ClientRenderer::with_synchronized_output(
                 layout_snapshot()?,
                 split_mouse_tracking_pane_regions_snapshot()?,
                 SynchronizedOutput::Csi,
             );
+
             let events = [
                 ClientMouseEvent {
                     button: 0,
@@ -620,6 +674,7 @@ mod tests {
                     },
                 },
             ];
+
             for event in events {
                 assert_that!(
                     handle_mouse_input_action(&config, event, &input_sender, &mut renderer).await?,
@@ -655,6 +710,7 @@ mod tests {
                 input_receiver.try_recv(),
                 err(matches_pattern!(tokio::sync::mpsc::error::TryRecvError::Empty))
             );
+
             Ok(())
         })
     }
@@ -672,6 +728,7 @@ mod tests {
     fn layout_snapshot() -> rootcause::Result<LayoutSnapshot> {
         let active_tab = TabId::new(1)?;
         let active_pane = PaneId::new(1)?;
+
         let pane = PaneSnapshot {
             tracked_process_state: muxr_core::TrackedProcessState::None,
             cwd: "/tmp".to_owned(),
@@ -680,7 +737,9 @@ mod tests {
             id: active_pane,
             title: "shell".to_owned(),
         };
+
         let tab = TabSnapshot::new(active_tab, "default", active_pane, vec![pane])?;
+
         LayoutSnapshot::new(active_tab, vec![tab])
     }
 
@@ -797,6 +856,7 @@ mod tests {
 
     fn file_link_render_baseline() -> rootcause::Result<muxr_core::RenderBaseline> {
         let text = "/tmp/foo.rs:42:7";
+
         muxr_core::RenderBaseline::new(
             1,
             TerminalSize::new(16, 1)?,

@@ -19,6 +19,7 @@ impl SessionLayout {
                 .attach(format!("expected={VERSION}"))
                 .attach(format!("actual={}", persisted.version)));
         }
+
         if persisted.session != *session {
             return Err(report!("muxr layout metadata session mismatch")
                 .attach(format!("expected={session}"))
@@ -30,8 +31,10 @@ impl SessionLayout {
             entries: persisted.tabs,
             session: persisted.session,
         };
+
         // Persisted layout bypasses constructors; rebuilding a snapshot validates tab and pane invariants.
         layout.snapshot()?;
+
         Ok(layout)
     }
 }
@@ -43,8 +46,10 @@ pub fn write_metadata(paths: &SessionPaths, layout: &SessionLayout) -> rootcause
         active_tab: &layout.active_tab,
         tabs: &layout.entries,
     };
+
     let encoded = serde_json::to_vec_pretty(&layout).context("failed to encode muxr layout metadata")?;
     fs::write(&paths.layout, encoded).context("failed to write muxr layout metadata")?;
+
     Ok(())
 }
 
@@ -56,6 +61,7 @@ pub fn load_metadata(paths: &SessionPaths, session: &SessionName) -> rootcause::
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error).context("failed to read muxr layout metadata")?,
     };
+
     let persisted: PersistedLayoutOwned =
         serde_json::from_slice(&bytes).context("failed to parse muxr layout metadata")?;
 
@@ -103,11 +109,13 @@ mod tests {
             state_test_helpers::metadata("sh", 2),
             PaneSplitAxis::Vertical,
         )?;
+
         layout.split_active_pane(
             MuxrConfig::new()?.layout,
             state_test_helpers::metadata("sh", 3),
             PaneSplitAxis::Horizontal,
         )?;
+
         state_test_helpers::force_balanced_test_split_ratio(&mut layout)?;
         crate::state::persisted::tests::write_metadata(&paths, &layout)?;
 
@@ -123,6 +131,7 @@ mod tests {
                 ("pane-3".to_owned(), 41, 13, 39, 11),
             ])
         );
+
         Ok(())
     }
 
@@ -138,11 +147,14 @@ mod tests {
             state_test_helpers::metadata("sh", 2),
             PaneSplitAxis::Vertical,
         )?;
+
         state_test_helpers::force_balanced_test_split_ratio(&mut layout)?;
+
         assert_that!(
             layout.resize_active_pane(MuxrConfig::new()?.layout, PaneResizeDirection::Left)?,
             eq(crate::pane::resize::PaneResizeChange::Changed)
         );
+
         crate::state::persisted::tests::write_metadata(&paths, &layout)?;
 
         let loaded = crate::state::persisted::tests::load_metadata(&paths, &session)?
@@ -155,6 +167,7 @@ mod tests {
                 ("pane-2".to_owned(), 37, 0, 43, 24),
             ])
         );
+
         Ok(())
     }
 

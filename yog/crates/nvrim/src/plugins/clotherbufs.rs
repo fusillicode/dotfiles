@@ -22,6 +22,7 @@ fn close_other_buffers(force_close: Option<bool>) -> Option<()> {
         if cur_buf == buf.id || buf.is_term() {
             continue;
         }
+
         if let Err(err) = Buffer::from(buf.id).delete(&opts) {
             notify::error(format!("error closing buffer | buffer={buf:?} error={err:?}"));
         }

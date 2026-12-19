@@ -28,13 +28,16 @@ fn main() -> rootcause::Result<()> {
 
     if args.has_help() {
         writeln!(stdout, "{}", include_str!("../help.txt"))?;
+
         return Ok(());
     }
 
     let Some((cooldown_secs, args)) = args.split_first() else {
         writeln!(stderr, "{}", include_str!("../help.txt"))?;
+
         return Err(report!("missing cooldown arg")).attach_with(|| format!("args={args:#?}"));
     };
+
     let cooldown = Duration::from_secs(
         cooldown_secs
             .parse()
@@ -44,25 +47,31 @@ fn main() -> rootcause::Result<()> {
 
     let Some((exit_cond, args)) = args.split_first() else {
         writeln!(stderr, "{}", include_str!("../help.txt"))?;
+
         return Err(report!("missing exit condition arg")).attach_with(|| format!("args={args:#?}"));
     };
+
     let exit_cond = ExitCond::from_str(exit_cond)
         .context("invalid exit condition")
         .attach_with(|| format!("args={args:#?}"))?;
 
     let Some((program, program_args)) = args.split_first() else {
         writeln!(stderr, "{}", include_str!("../help.txt"))?;
+
         return Err(report!("missing command arg")).attach_with(|| format!("args={args:#?}"));
     };
 
     let mut tries = vec![];
+
     loop {
         let now = Instant::now();
+
         let output = Command::new(program)
             .args(program_args)
             .output()
             .context("error running cmd")
             .attach_with(|| format!("program={program:?} args={program_args:?}"))?;
+
         tries.push(now.elapsed());
 
         let terminal_output = if output.status.success() {
@@ -70,23 +79,28 @@ fn main() -> rootcause::Result<()> {
         } else {
             output.stderr
         };
+
         writeln!(stdout, "{}", String::from_utf8_lossy(&terminal_output))?;
 
         if exit_cond.should_break(output.status.exit_ok()) {
             break;
         }
+
         thread::sleep(cooldown);
     }
 
     let tries_count = u32::try_from(tries.len())
         .context("cannot convert tries len to u32")
         .attach_with(|| format!("len={}", tries.len()))?;
+
     let total_time = tries.iter().fold(Duration::ZERO, |acc, &d| acc.saturating_add(d));
+
     let avg_runs_time = if tries_count > 0 {
         total_time.checked_div(tries_count).unwrap_or(Duration::ZERO)
     } else {
         Duration::ZERO
     };
+
     writeln!(
         stdout,
         "Summary:\n - tries {tries_count}\n - avg time {avg_runs_time:#?}"

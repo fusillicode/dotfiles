@@ -62,6 +62,7 @@ fn test_open_file_pane_route_reuses_only_a_running_right_nvim_pane(
 ) -> rootcause::Result<()> {
     let right_pane_id = PaneId::new(2)?;
     let right_pane = has_right_pane.then_some(PaneTreeRightPane::Pane(right_pane_id));
+
     test_that::assert_that!(
         self::open_file_pane_route_for_right_pane(right_pane.unwrap_or(PaneTreeRightPane::Missing), nvim_state),
         eq(if reuses_right_pane {
@@ -70,6 +71,7 @@ fn test_open_file_pane_route_reuses_only_a_running_right_nvim_pane(
             OpenFilePaneRoute::NewRightSplit
         })
     );
+
     Ok(())
 }
 
@@ -78,6 +80,7 @@ async fn test_pty_event_bridge_forwards_events_in_order_and_stops_when_async_rec
     let (pty_event_sender, pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let (async_pty_sender, mut async_pty_receiver) = tokio::sync::mpsc::channel(PANE_OUTPUT_EVENT_CHANNEL_LIMIT);
     let (bridge_done_sender, bridge_done_receiver) = mpsc::channel();
+
     let bridge_handle = thread::spawn(move || {
         crate::client::session::tests::forward_pty_events_to_async(&pty_event_receiver, &async_pty_sender);
         let _sent = bridge_done_sender.send(());
@@ -102,16 +105,20 @@ async fn test_pty_event_bridge_forwards_events_in_order_and_stops_when_async_rec
     );
 
     drop(async_pty_receiver);
+
     test_that::assert_that!(
         pty_event_sender.send_timeout(PtyEvent::OutputReady, Duration::from_secs(1)),
         ok(eq(()))
     );
+
     bridge_done_receiver
         .recv_timeout(Duration::from_secs(1))
         .map_err(|error| report!("muxr pty event bridge did not stop after async receiver drop").attach(error))?;
+
     bridge_handle
         .join()
         .map_err(|_| report!("muxr pty event bridge test thread panicked"))?;
+
     Ok(())
 }
 
@@ -128,18 +135,21 @@ async fn test_handle_pane_output_message_when_active_pane_exits_drops_quiet_dead
     layout.active_tab_mut()?.focus_pane(pane_id)?;
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     let then = Instant::now();
+
     pane_tracked_processes.observe_pane_cmd(
         config.user_config.as_ref(),
         pane_id,
         &fg_tracked_process("claude"),
         then,
     );
+
     pane_tracked_processes.record_user_interaction(
         &layout,
         pane_id,
         TrackedProcessUserInteraction::MayEcho,
         instant_after(then, Duration::from_secs(2))?,
     )?;
+
     let mut timers = ClientTimers::new(&config)?;
     timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
     let focused_deadline = timers.tracked_process_quiet_sleep.deadline();
@@ -153,7 +163,9 @@ async fn test_handle_pane_output_message_when_active_pane_exits_drops_quiet_dead
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -161,12 +173,14 @@ async fn test_handle_pane_output_message_when_active_pane_exits_drops_quiet_dead
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     runtimes.handle(pane_id)?.write_input(b"exit\n")?;
     wait_for_pane_exit(&runtimes, pane_id)?;
     let (mut event_writer, client_drain) = connect_client_event_drain(&config, &mut render_worker).await?;
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -182,6 +196,7 @@ async fn test_handle_pane_output_message_when_active_pane_exits_drops_quiet_dead
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     let mut render_dmg = ClientRenderDmg::Clean;
 
     let keep_attached = crate::pty_output::handle_pane_output_message(
@@ -207,7 +222,9 @@ async fn test_handle_pane_output_message_when_active_pane_exits_drops_quiet_dead
         timers.tracked_process_quiet_sleep.deadline() > focused_deadline,
         eq(true)
     );
+
     abort_client_drain(client_drain).await;
+
     Ok(())
 }
 #[tokio::test(start_paused = true)]
@@ -228,6 +245,7 @@ async fn test_handle_pane_output_message_when_batch_reap_removes_panes_drops_cli
     layout.split_active_pane(config.user_config.layout, metadata("sh", 3), PaneSplitAxis::Horizontal)?;
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     let then = Instant::now();
+
     for pane_id in [first_exited_pane, second_exited_pane, surviving_pane] {
         pane_tracked_processes.observe_pane_cmd(
             config.user_config.as_ref(),
@@ -236,6 +254,7 @@ async fn test_handle_pane_output_message_when_batch_reap_removes_panes_drops_cli
             then,
         );
     }
+
     let mut timers = ClientTimers::new(&config)?;
     timers.schedule_cmd_handoff_sample(first_exited_pane)?;
     timers.schedule_cmd_handoff_sample(second_exited_pane)?;
@@ -251,7 +270,9 @@ async fn test_handle_pane_output_message_when_batch_reap_removes_panes_drops_cli
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -259,6 +280,7 @@ async fn test_handle_pane_output_message_when_batch_reap_removes_panes_drops_cli
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     let (mut event_writer, client_drain) = connect_client_event_drain(&config, &mut render_worker).await?;
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
@@ -267,6 +289,7 @@ async fn test_handle_pane_output_message_when_batch_reap_removes_panes_drops_cli
     runtimes.handle(second_exited_pane)?.write_input(b"exit\n")?;
     wait_for_pane_exit(&runtimes, first_exited_pane)?;
     wait_for_pane_exit(&runtimes, second_exited_pane)?;
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -282,6 +305,7 @@ async fn test_handle_pane_output_message_when_batch_reap_removes_panes_drops_cli
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     let mut render_dmg = ClientRenderDmg::Clean;
 
     let keep_attached = crate::pty_output::handle_pane_output_message(
@@ -296,11 +320,14 @@ async fn test_handle_pane_output_message_when_batch_reap_removes_panes_drops_cli
     let sink_guard_pane_ids = state.sink_guards.iter().map(|sink| sink.pane_id).collect::<Vec<_>>();
     let snapshot = state.pane_tracked_processes.snapshot(state.layout);
     let tracked_process_pane_ids = snapshot.panes().map(|(pane_id, _pane)| pane_id).collect::<Vec<_>>();
+
     let removed_tracked_processes = (
         state.pane_tracked_processes.remove_pane(first_exited_pane),
         state.pane_tracked_processes.remove_pane(second_exited_pane),
     );
+
     tokio::time::advance(Duration::from_millis(500)).await;
+
     // Batch reap returns every removed pane; this end-to-end assertion keeps all related client resources in sync.
     test_that::assert_that!(
         (
@@ -326,7 +353,9 @@ async fn test_handle_pane_output_message_when_batch_reap_removes_panes_drops_cli
             vec![surviving_pane],
         ))
     );
+
     abort_client_drain(client_drain).await;
+
     Ok(())
 }
 
@@ -345,18 +374,21 @@ async fn test_handle_client_message_when_focus_pane_at_changes_active_pane_resyn
     let target_position = pane_position(&layout, &terminal_size, other_pane_id)?;
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     let then = Instant::now();
+
     pane_tracked_processes.observe_pane_cmd(
         config.user_config.as_ref(),
         pane_id,
         &fg_tracked_process("claude"),
         then,
     );
+
     pane_tracked_processes.record_user_interaction(
         &layout,
         pane_id,
         TrackedProcessUserInteraction::MayEcho,
         instant_after(then, Duration::from_secs(2))?,
     )?;
+
     let mut timers = ClientTimers::new(&config)?;
     timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
     let focused_deadline = timers.tracked_process_quiet_sleep.deadline();
@@ -370,7 +402,9 @@ async fn test_handle_client_message_when_focus_pane_at_changes_active_pane_resyn
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -378,10 +412,12 @@ async fn test_handle_client_message_when_focus_pane_at_changes_active_pane_resyn
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     let (mut event_writer, client_drain) = connect_client_event_drain(&config, &mut render_worker).await?;
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -397,8 +433,10 @@ async fn test_handle_client_message_when_focus_pane_at_changes_active_pane_resyn
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     let mut heartbeat_started_at = None;
     let mut render_dmg = ClientRenderDmg::Clean;
+
     let keep_attached = crate::request_router::handle_client_message(
         SessionClientMessage::Request(ClientRequest::FocusPaneAt(target_position)),
         &mut event_writer,
@@ -415,7 +453,9 @@ async fn test_handle_client_message_when_focus_pane_at_changes_active_pane_resyn
         timers.tracked_process_quiet_sleep.deadline() < focused_deadline,
         eq(true)
     );
+
     abort_client_drain(client_drain).await;
+
     Ok(())
 }
 
@@ -436,24 +476,28 @@ async fn test_handle_client_message_when_close_pane_focuses_unseen_fallback_mark
     layout.active_tab_mut()?.focus_pane(active_pane_id)?;
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     let then = Instant::now();
+
     pane_tracked_processes.observe_pane_cmd(
         config.user_config.as_ref(),
         fallback_pane_id,
         &fg_tracked_process("claude"),
         then,
     );
+
     test_that::assert_that!(
         pane_tracked_processes.mark_quiet_deadlines(&layout, self::instant_after(then, Duration::from_secs(3))?,)?,
         eq(TrackedProcessAttention::Unseen {
             pane_ids: vec![fallback_pane_id]
         })
     );
+
     pane_tracked_processes.observe_pane_cmd(
         config.user_config.as_ref(),
         active_pane_id,
         &fg_tracked_process("claude"),
         then,
     );
+
     let mut timers = ClientTimers::new(&config)?;
     timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
     timers.schedule_cmd_handoff_sample(active_pane_id)?;
@@ -468,7 +512,9 @@ async fn test_handle_client_message_when_close_pane_focuses_unseen_fallback_mark
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -476,10 +522,12 @@ async fn test_handle_client_message_when_close_pane_focuses_unseen_fallback_mark
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     let (mut event_writer, client_drain) = connect_client_event_drain(&config, &mut render_worker).await?;
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let mut sink_guards = crate::client::session::attach_pane_sinks(&runtimes, &pty_event_sender)?;
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -495,6 +543,7 @@ async fn test_handle_client_message_when_close_pane_focuses_unseen_fallback_mark
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     let mut heartbeat_started_at = None;
     let mut render_dmg = ClientRenderDmg::Clean;
 
@@ -518,11 +567,13 @@ async fn test_handle_client_message_when_close_pane_focuses_unseen_fallback_mark
     let snapshot = state.pane_tracked_processes.snapshot(state.layout);
     let tracked_process_pane_ids = snapshot.panes().map(|(pane_id, _pane)| pane_id).collect::<Vec<_>>();
     let removed_tracked_process = state.pane_tracked_processes.remove_pane(active_pane_id);
+
     let fallback = snapshot
         .panes()
         .find(|(pane_id, _pane)| *pane_id == fallback_pane_id)
         .map(|(_pane_id, pane)| pane)
         .ok_or_else(|| rootcause::report!("expected fallback pane tracked state"))?;
+
     test_that::assert_that!(
         (
             state.layout.pane_ids(),
@@ -543,7 +594,9 @@ async fn test_handle_client_message_when_close_pane_focuses_unseen_fallback_mark
             vec![fallback_pane_id],
         ))
     );
+
     abort_client_drain(client_drain).await;
+
     Ok(())
 }
 
@@ -589,6 +642,7 @@ async fn test_handle_client_message_when_mouse_forward_precedes_quiet_deadline_e
         "printf '\\033[?1002h\\033[?1006h%s%s\\n' re ady; exec /bin/cat",
         |mode| {
             test_that::assert_that!(mode.mouse_protocol.as_ref(), some(anything()));
+
             Ok(())
         },
     )
@@ -602,6 +656,7 @@ async fn test_handle_client_message_when_faux_scroll_precedes_quiet_deadline_ext
         |mode| {
             test_that::assert_that!(mode.screen_mode, eq(TerminalScreenMode::Alternate));
             test_that::assert_that!(mode.mouse_protocol, eq(None));
+
             Ok(())
         },
     )
@@ -614,6 +669,7 @@ async fn test_handle_client_message_when_split_pane_resyncs_quiet_deadline() -> 
         let mut layout = layout(config)?;
         let tracked_pane = PaneId::new(1)?;
         layout.active_tab_mut()?.focus_pane(tracked_pane)?;
+
         Ok((layout, tracked_pane, shift_alt_key_request('V'), PaneId::new(3)?))
     })
     .await
@@ -625,6 +681,7 @@ async fn test_handle_client_message_when_tab_create_resyncs_quiet_deadline() -> 
         let mut layout = layout(config)?;
         let tracked_pane = PaneId::new(1)?;
         layout.active_tab_mut()?.focus_pane(tracked_pane)?;
+
         Ok((layout, tracked_pane, shift_alt_key_request('E'), PaneId::new(3)?))
     })
     .await
@@ -637,10 +694,12 @@ async fn test_handle_client_message_when_focus_tab_resyncs_quiet_deadline() -> r
         let tracked_pane = PaneId::new(1)?;
         layout.active_tab_mut()?.focus_pane(tracked_pane)?;
         let target_pane = layout.create_tab(metadata("sh", 3))?;
+
         test_that::assert_that!(
             layout.focus_tab(TabId::new(1)?)?,
             eq(crate::tab::focus::TabFocusChange::Changed)
         );
+
         Ok((
             layout,
             tracked_pane,
@@ -661,18 +720,22 @@ async fn test_handle_client_message_when_scrollback_open_and_restore_resync_quie
     let mut config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
     config.shell_cmd = crate::server::test_helpers::shell_cmd("/bin/cat");
     let user_config = Arc::make_mut(&mut config.user_config);
+
     user_config
         .tracked_processes
         .processes
         .push(tracked_cat_process("cl", Duration::from_secs(3)));
+
     user_config.scrollback.editor = ScrollbackEditorConfig {
         program: "/bin/sh",
         args: &["-c", "cat \"$1\"; sleep 30", "muxr-test-scrollback-editor"],
     };
+
     crate::session::files::prepare_session_dirs(&config.paths)?;
     let terminal_size = TerminalSize::new(80, 24)?;
     let mut layout = SessionLayout::initial(&config.session, metadata("sh", 1))?;
     let tracked_pane = PaneId::new(1)?;
+
     let mut runtimes = PaneRuntimes::spawn_for_start_seed(
         &config,
         &SessionStartSeed {
@@ -682,24 +745,29 @@ async fn test_handle_client_message_when_scrollback_open_and_restore_resync_quie
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
     let then = Instant::now();
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
+
     pane_tracked_processes.observe_pane_cmd(
         config.user_config.as_ref(),
         tracked_pane,
         &fg_tracked_process("cat"),
         then,
     );
+
     pane_tracked_processes.record_user_interaction(
         &layout,
         tracked_pane,
         TrackedProcessUserInteraction::MayEcho,
         instant_after(then, Duration::from_millis(1))?,
     )?;
+
     let mut timers = ClientTimers::new(&config)?;
     timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
     let focused_deadline = timers.tracked_process_quiet_sleep.deadline();
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -707,10 +775,12 @@ async fn test_handle_client_message_when_scrollback_open_and_restore_resync_quie
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     let (mut event_writer, client_drain) = connect_client_event_drain(&config, &mut render_worker).await?;
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -726,6 +796,7 @@ async fn test_handle_client_message_when_scrollback_open_and_restore_resync_quie
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     let mut heartbeat_started_at = None;
     let mut render_dmg = ClientRenderDmg::Clean;
 
@@ -745,6 +816,7 @@ async fn test_handle_client_message_when_scrollback_open_and_restore_resync_quie
         timers.tracked_process_quiet_sleep.deadline() > focused_deadline,
         eq(true)
     );
+
     let disabled_deadline = timers.tracked_process_quiet_sleep.deadline();
 
     let keep_attached = crate::request_router::handle_client_message(
@@ -766,6 +838,7 @@ async fn test_handle_client_message_when_scrollback_open_and_restore_resync_quie
     );
     test_that::assert_that!(timers.tracked_process_quiet_deadline(), eq(QuietDeadline::Pending));
     abort_client_drain(client_drain).await;
+
     Ok(())
 }
 
@@ -780,12 +853,15 @@ async fn test_run_client_session_when_request_arrives_near_quiet_deadline_handle
         pane_id,
         mut runtimes,
     } = tracked_cat_runtime_fixture()?;
+
     let working = format!("{}Working (1s • esc to interrupt)\n", "\n".repeat(24));
     runtimes.handle(pane_id)?.write_input(working.as_bytes())?;
     wait_for_runtime_snapshot_contains(&runtimes, pane_id, "Working (1s • esc to interrupt)")?;
+
     let then = Instant::now()
         .checked_sub(Duration::from_millis(2_950))
         .ok_or_else(|| rootcause::report!("test instant underflowed"))?;
+
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     pane_tracked_processes.observe_runtime_pane_cmds(config.user_config.as_ref(), &runtimes, &[pane_id], then)?;
     let completed = format!("{}Worked for 22m 38s • 11:37\n", "\n".repeat(24));
@@ -794,6 +870,7 @@ async fn test_run_client_session_when_request_arrives_near_quiet_deadline_handle
     // This test begins after the output turn has already handled the final frame.
     let dmg = runtimes.take_screen_dirty_panes();
     pane_tracked_processes.record_screen_dmg(&runtimes, &dmg, then)?;
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -801,9 +878,12 @@ async fn test_run_client_session_when_request_arrives_near_quiet_deadline_handle
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     let listener = ServerListener::bind(&config.paths.socket)?;
+
     let (client_connection, server_connection) =
         tokio::try_join!(ClientConnection::connect(&config.paths.socket), listener.accept())?;
+
     let (mut client_reader, mut client_writer) = client_connection.split();
     let (mut request_reader, event_writer) = server_connection.split();
     let mut event_writer = render_worker.attach_writer(event_writer, config.client_write_timeout)?;
@@ -812,6 +892,7 @@ async fn test_run_client_session_when_request_arrives_near_quiet_deadline_handle
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let (_async_pty_sender, mut async_pty_receiver) = tokio::sync::mpsc::channel(PANE_OUTPUT_EVENT_CHANNEL_LIMIT);
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -827,6 +908,7 @@ async fn test_run_client_session_when_request_arrives_near_quiet_deadline_handle
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     let session = crate::client::session::tests::run_test_client_session(
         &mut request_reader,
         &mut event_writer,
@@ -834,10 +916,12 @@ async fn test_run_client_session_when_request_arrives_near_quiet_deadline_handle
         &mut async_pty_receiver,
         ClientSessionSelectBias::Output,
     );
+
     let client = async {
         recv_until_pong_and_sidebar_state(&mut client_reader, pane_id, TrackedProcessState::Seen).await?;
         client_writer.send_request(&ClientRequest::Detach).await?;
         recv_until_detached(&mut client_reader).await?;
+
         Ok::<(), rootcause::Report>(())
     };
 
@@ -845,6 +929,7 @@ async fn test_run_client_session_when_request_arrives_near_quiet_deadline_handle
 
     session_result?;
     client_result?;
+
     Ok(())
 }
 
@@ -852,18 +937,22 @@ async fn test_run_client_session_when_request_arrives_near_quiet_deadline_handle
 async fn test_run_client_session_when_pty_output_arrives_before_quiet_deadline_keeps_busy() -> rootcause::Result<()> {
     let tempdir = tempfile::tempdir()?;
     let mut config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
+
     Arc::make_mut(&mut config.user_config)
         .tracked_processes
         .processes
         .push(tracked_cat_process("cl", Duration::from_secs(3)));
+
     crate::session::files::prepare_session_dirs(&config.paths)?;
     let terminal_size = TerminalSize::new(80, 24)?;
     let mut layout = layout(&config)?;
     let pane_id = PaneId::new(1)?;
     layout.active_tab_mut()?.focus_pane(pane_id)?;
+
     let then = Instant::now()
         .checked_sub(Duration::from_millis(3_050))
         .ok_or_else(|| rootcause::report!("test instant underflowed"))?;
+
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     pane_tracked_processes.observe_pane_cmd(config.user_config.as_ref(), pane_id, &fg_tracked_process("cat"), then);
 
@@ -876,8 +965,10 @@ async fn test_run_client_session_when_pty_output_arrives_before_quiet_deadline_k
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
     wait_for_runtime_fg_cmd(&runtimes, pane_id, "cat")?;
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -885,12 +976,15 @@ async fn test_run_client_session_when_pty_output_arrives_before_quiet_deadline_k
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     let _baseline_dirty_panes = runtimes.take_screen_dirty_panes();
     runtimes.handle(pane_id)?.write_input(b"muxr-loop-boundary\n")?;
     wait_for_runtime_snapshot_contains(&runtimes, pane_id, "muxr-loop-boundary")?;
     let listener = ServerListener::bind(&config.paths.socket)?;
+
     let (client_connection, server_connection) =
         tokio::try_join!(ClientConnection::connect(&config.paths.socket), listener.accept())?;
+
     let (mut client_reader, mut client_writer) = client_connection.split();
     let (mut request_reader, event_writer) = server_connection.split();
     let mut event_writer = render_worker.attach_writer(event_writer, config.client_write_timeout)?;
@@ -898,11 +992,14 @@ async fn test_run_client_session_when_pty_output_arrives_before_quiet_deadline_k
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let (async_pty_sender, mut async_pty_receiver) = tokio::sync::mpsc::channel(PANE_OUTPUT_EVENT_CHANNEL_LIMIT);
+
     async_pty_sender
         .send(SessionPaneOutputMessage::PaneOutputReady)
         .await
         .map_err(|error| rootcause::report!("failed to queue muxr test pty event").attach(format!("{error}")))?;
+
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -918,6 +1015,7 @@ async fn test_run_client_session_when_pty_output_arrives_before_quiet_deadline_k
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     let session = crate::client::session::tests::run_test_client_session(
         &mut request_reader,
         &mut event_writer,
@@ -925,16 +1023,19 @@ async fn test_run_client_session_when_pty_output_arrives_before_quiet_deadline_k
         &mut async_pty_receiver,
         ClientSessionSelectBias::Output,
     );
+
     let client = async { recv_until_detached(&mut client_reader).await };
 
     let (session_result, client_result) = tokio::join!(session, client);
 
     session_result?;
     client_result?;
+
     test_that::assert_that!(
         self::tracked_process_snapshot_state(&state.pane_tracked_processes.snapshot(state.layout), pane_id)?,
         eq(TrackedProcessState::Busy)
     );
+
     Ok(())
 }
 
@@ -946,18 +1047,22 @@ async fn test_run_client_session_when_pty_output_arrives_before_quiet_deadline_k
 async fn test_run_client_session_when_request_defers_quiet_drains_queued_output_first() -> rootcause::Result<()> {
     let tempdir = tempfile::tempdir()?;
     let mut config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
+
     Arc::make_mut(&mut config.user_config)
         .tracked_processes
         .processes
         .push(tracked_cat_process("cl", Duration::from_secs(3)));
+
     crate::session::files::prepare_session_dirs(&config.paths)?;
     let terminal_size = TerminalSize::new(80, 24)?;
     let mut layout = layout(&config)?;
     let pane_id = PaneId::new(1)?;
     layout.active_tab_mut()?.focus_pane(pane_id)?;
+
     let then = Instant::now()
         .checked_sub(Duration::from_millis(3_050))
         .ok_or_else(|| rootcause::report!("test instant underflowed"))?;
+
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     pane_tracked_processes.observe_pane_cmd(config.user_config.as_ref(), pane_id, &fg_tracked_process("cat"), then);
 
@@ -970,8 +1075,10 @@ async fn test_run_client_session_when_request_defers_quiet_drains_queued_output_
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
     wait_for_runtime_fg_cmd(&runtimes, pane_id, "cat")?;
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -979,14 +1086,19 @@ async fn test_run_client_session_when_request_defers_quiet_drains_queued_output_
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     let _baseline_dirty_panes = runtimes.take_screen_dirty_panes();
+
     runtimes
         .handle(pane_id)?
         .write_input(b"muxr-loop-request-deferred-output\n")?;
+
     wait_for_runtime_snapshot_contains(&runtimes, pane_id, "muxr-loop-request-deferred-output")?;
     let listener = ServerListener::bind(&config.paths.socket)?;
+
     let (client_connection, server_connection) =
         tokio::try_join!(ClientConnection::connect(&config.paths.socket), listener.accept())?;
+
     let (mut client_reader, mut client_writer) = client_connection.split();
     let (mut request_reader, event_writer) = server_connection.split();
     let mut event_writer = render_worker.attach_writer(event_writer, config.client_write_timeout)?;
@@ -994,11 +1106,14 @@ async fn test_run_client_session_when_request_defers_quiet_drains_queued_output_
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let (async_pty_sender, mut async_pty_receiver) = tokio::sync::mpsc::channel(PANE_OUTPUT_EVENT_CHANNEL_LIMIT);
+
     async_pty_sender
         .send(SessionPaneOutputMessage::PaneOutputReady)
         .await
         .map_err(|error| rootcause::report!("failed to queue muxr test pty event").attach(format!("{error}")))?;
+
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -1014,6 +1129,7 @@ async fn test_run_client_session_when_request_defers_quiet_drains_queued_output_
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     let session = crate::client::session::tests::run_test_client_session(
         &mut request_reader,
         &mut event_writer,
@@ -1021,9 +1137,11 @@ async fn test_run_client_session_when_request_defers_quiet_drains_queued_output_
         &mut async_pty_receiver,
         ClientSessionSelectBias::Request,
     );
+
     let client = async {
         recv_until_pong_rejecting_sidebar_state(&mut client_reader, pane_id, TrackedProcessState::Seen).await?;
         client_writer.send_request(&ClientRequest::Detach).await?;
+
         loop {
             match recv_test_event(&mut client_reader).await? {
                 Some(ServerEvent::Detached) => break,
@@ -1037,6 +1155,7 @@ async fn test_run_client_session_when_request_defers_quiet_drains_queued_output_
                 None => return Err(rootcause::report!("expected muxr detach event")),
             }
         }
+
         Ok(())
     };
 
@@ -1044,6 +1163,7 @@ async fn test_run_client_session_when_request_defers_quiet_drains_queued_output_
 
     session_result?;
     client_result?;
+
     test_that::assert_that!(
         self::tracked_process_snapshot_state(&state.pane_tracked_processes.snapshot(state.layout), pane_id)?,
         eq(TrackedProcessState::Busy)
@@ -1052,6 +1172,7 @@ async fn test_run_client_session_when_request_defers_quiet_drains_queued_output_
         async_pty_receiver.try_recv(),
         err(matches_pattern!(TryRecvError::Empty))
     );
+
     Ok(())
 }
 
@@ -1060,18 +1181,22 @@ async fn test_run_client_session_when_batch_limit_precedes_queued_output_at_quie
 -> rootcause::Result<()> {
     let tempdir = tempfile::tempdir()?;
     let mut config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
+
     Arc::make_mut(&mut config.user_config)
         .tracked_processes
         .processes
         .push(tracked_cat_process("cl", Duration::from_secs(3)));
+
     crate::session::files::prepare_session_dirs(&config.paths)?;
     let terminal_size = TerminalSize::new(80, 24)?;
     let mut layout = layout(&config)?;
     let pane_id = PaneId::new(1)?;
     layout.active_tab_mut()?.focus_pane(pane_id)?;
+
     let then = Instant::now()
         .checked_sub(Duration::from_millis(3_050))
         .ok_or_else(|| rootcause::report!("test instant underflowed"))?;
+
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     pane_tracked_processes.observe_pane_cmd(config.user_config.as_ref(), pane_id, &fg_tracked_process("cat"), then);
 
@@ -1084,8 +1209,10 @@ async fn test_run_client_session_when_batch_limit_precedes_queued_output_at_quie
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
     wait_for_runtime_fg_cmd(&runtimes, pane_id, "cat")?;
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -1093,12 +1220,15 @@ async fn test_run_client_session_when_batch_limit_precedes_queued_output_at_quie
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     let _baseline_dirty_panes = runtimes.take_screen_dirty_panes();
     runtimes.handle(pane_id)?.write_input(b"muxr-loop-queued-boundary\n")?;
     wait_for_runtime_snapshot_contains(&runtimes, pane_id, "muxr-loop-queued-boundary")?;
     let listener = ServerListener::bind(&config.paths.socket)?;
+
     let (client_connection, server_connection) =
         tokio::try_join!(ClientConnection::connect(&config.paths.socket), listener.accept())?;
+
     let (mut client_reader, mut client_writer) = client_connection.split();
     let (mut request_reader, event_writer) = server_connection.split();
     let mut event_writer = render_worker.attach_writer(event_writer, config.client_write_timeout)?;
@@ -1106,17 +1236,21 @@ async fn test_run_client_session_when_batch_limit_precedes_queued_output_at_quie
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let (async_pty_sender, mut async_pty_receiver) = tokio::sync::mpsc::channel(PANE_OUTPUT_EVENT_CHANNEL_LIMIT);
+
     for _ in 0..=QUIET_OUTPUT_DRAIN_BATCH_LIMIT {
         async_pty_sender
             .send(SessionPaneOutputMessage::PaneExited)
             .await
             .map_err(|error| rootcause::report!("failed to queue muxr test pty event").attach(format!("{error}")))?;
     }
+
     async_pty_sender
         .send(SessionPaneOutputMessage::PaneOutputReady)
         .await
         .map_err(|error| rootcause::report!("failed to queue muxr test pty event").attach(format!("{error}")))?;
+
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -1132,6 +1266,7 @@ async fn test_run_client_session_when_batch_limit_precedes_queued_output_at_quie
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     let session = crate::client::session::tests::run_test_client_session(
         &mut request_reader,
         &mut event_writer,
@@ -1139,11 +1274,13 @@ async fn test_run_client_session_when_batch_limit_precedes_queued_output_at_quie
         &mut async_pty_receiver,
         ClientSessionSelectBias::Output,
     );
+
     let client = async {
         // A full batch yields to requests. Keep the session alive through that turn so the next drain can consume
         // PaneOutputReady before detach, regardless of when the socket request becomes ready.
         recv_until_pong_rejecting_sidebar_state(&mut client_reader, pane_id, TrackedProcessState::Seen).await?;
         client_writer.send_request(&ClientRequest::Detach).await?;
+
         recv_until_detached(&mut client_reader).await
     };
 
@@ -1151,6 +1288,7 @@ async fn test_run_client_session_when_batch_limit_precedes_queued_output_at_quie
 
     session_result?;
     client_result?;
+
     test_that::assert_that!(
         self::tracked_process_snapshot_state(&state.pane_tracked_processes.snapshot(state.layout), pane_id)?,
         eq(TrackedProcessState::Busy)
@@ -1159,6 +1297,7 @@ async fn test_run_client_session_when_batch_limit_precedes_queued_output_at_quie
         async_pty_receiver.try_recv(),
         err(matches_pattern!(TryRecvError::Empty))
     );
+
     Ok(())
 }
 
@@ -1170,23 +1309,28 @@ async fn test_run_client_session_when_batch_limit_precedes_queued_output_at_quie
 async fn test_drain_queued_output_before_quiet_when_batch_limit_precedes_output_keeps_busy() -> rootcause::Result<()> {
     let tempdir = tempfile::tempdir()?;
     let mut config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
+
     Arc::make_mut(&mut config.user_config)
         .tracked_processes
         .processes
         .push(tracked_cat_process("cl", Duration::from_secs(3)));
+
     crate::session::files::prepare_session_dirs(&config.paths)?;
     let terminal_size = TerminalSize::new(80, 24)?;
     let mut layout = layout(&config)?;
     let pane_id = PaneId::new(1)?;
     layout.active_tab_mut()?.focus_pane(pane_id)?;
+
     let then = Instant::now()
         .checked_sub(Duration::from_millis(3_050))
         .ok_or_else(|| rootcause::report!("test instant underflowed"))?;
+
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     pane_tracked_processes.observe_pane_cmd(config.user_config.as_ref(), pane_id, &fg_tracked_process("cat"), then);
     let mut timers = ClientTimers::new(&config)?;
     timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
     test_that::assert_that!(timers.tracked_process_quiet_deadline(), eq(QuietDeadline::Elapsed));
+
     let mut runtimes = PaneRuntimes::spawn_for_start_seed(
         &config,
         &SessionStartSeed {
@@ -1196,8 +1340,10 @@ async fn test_drain_queued_output_before_quiet_when_batch_limit_precedes_output_
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
     wait_for_runtime_fg_cmd(&runtimes, pane_id, "cat")?;
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -1205,6 +1351,7 @@ async fn test_drain_queued_output_before_quiet_when_batch_limit_precedes_output_
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     let _baseline_dirty_panes = runtimes.take_screen_dirty_panes();
     runtimes.handle(pane_id)?.write_input(b"muxr-queued-boundary\n")?;
     wait_for_runtime_snapshot_contains(&runtimes, pane_id, "muxr-queued-boundary")?;
@@ -1212,21 +1359,26 @@ async fn test_drain_queued_output_before_quiet_when_batch_limit_precedes_output_
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let (async_pty_sender, mut async_pty_receiver) = tokio::sync::mpsc::channel(PANE_OUTPUT_EVENT_CHANNEL_LIMIT);
+
     for _ in 0..QUIET_OUTPUT_DRAIN_BATCH_LIMIT {
         async_pty_sender
             .send(SessionPaneOutputMessage::PaneExited)
             .await
             .map_err(|error| rootcause::report!("failed to queue muxr test pty event").attach(format!("{error}")))?;
     }
+
     async_pty_sender
         .send(SessionPaneOutputMessage::PaneExited)
         .await
         .map_err(|error| rootcause::report!("failed to queue muxr test pty event").attach(format!("{error}")))?;
+
     async_pty_sender
         .send(SessionPaneOutputMessage::PaneOutputReady)
         .await
         .map_err(|error| rootcause::report!("failed to queue muxr test pty event").attach(format!("{error}")))?;
+
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -1242,6 +1394,7 @@ async fn test_drain_queued_output_before_quiet_when_batch_limit_precedes_output_
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     let mut render_dmg = ClientRenderDmg::Clean;
 
     test_that::assert_that!(
@@ -1278,7 +1431,9 @@ async fn test_drain_queued_output_before_quiet_when_batch_limit_precedes_output_
         async_pty_receiver.try_recv(),
         err(matches_pattern!(TryRecvError::Empty))
     );
+
     abort_client_drain(client_drain).await;
+
     Ok(())
 }
 
@@ -1287,25 +1442,31 @@ async fn test_handle_pane_output_message_when_output_arrives_after_quiet_deadlin
 {
     let tempdir = tempfile::tempdir()?;
     let mut config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
+
     Arc::make_mut(&mut config.user_config)
         .tracked_processes
         .processes
         .push(tracked_cat_process("ct", Duration::from_secs(3)));
+
     crate::session::files::prepare_session_dirs(&config.paths)?;
     let terminal_size = TerminalSize::new(80, 24)?;
     let mut layout = layout(&config)?;
     let pane_id = PaneId::new(1)?;
     layout.active_tab_mut()?.focus_pane(pane_id)?;
+
     let then = Instant::now()
         .checked_sub(Duration::from_millis(3_050))
         .ok_or_else(|| rootcause::report!("test instant underflowed"))?;
+
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
+
     pane_tracked_processes.observe_pane_cmd(
         config.user_config.as_ref(),
         pane_id,
         &fg_tracked_process("cursor-agent"),
         then,
     );
+
     let mut timers = ClientTimers::new(&config)?;
     timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
     test_that::assert_that!(timers.tracked_process_quiet_deadline(), eq(QuietDeadline::Elapsed));
@@ -1319,8 +1480,10 @@ async fn test_handle_pane_output_message_when_output_arrives_after_quiet_deadlin
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
     wait_for_runtime_fg_cmd(&runtimes, pane_id, "cat")?;
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -1328,6 +1491,7 @@ async fn test_handle_pane_output_message_when_output_arrives_after_quiet_deadlin
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     let _baseline_dirty_panes = runtimes.take_screen_dirty_panes();
     runtimes.handle(pane_id)?.write_input(b"muxr-boundary\n")?;
     wait_for_runtime_snapshot_contains(&runtimes, pane_id, "muxr-boundary")?;
@@ -1335,6 +1499,7 @@ async fn test_handle_pane_output_message_when_output_arrives_after_quiet_deadlin
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -1350,6 +1515,7 @@ async fn test_handle_pane_output_message_when_output_arrives_after_quiet_deadlin
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     let mut render_dmg = ClientRenderDmg::Clean;
 
     let keep_attached = crate::pty_output::handle_pane_output_message(
@@ -1362,6 +1528,7 @@ async fn test_handle_pane_output_message_when_output_arrives_after_quiet_deadlin
     .await?;
 
     test_that::assert_that!(keep_attached, eq(ClientSessionFlow::Continue));
+
     assert_output_sample_defers_runtime_process_discovery(
         &mut timers,
         &mut event_writer,
@@ -1370,6 +1537,7 @@ async fn test_handle_pane_output_message_when_output_arrives_after_quiet_deadlin
         pane_id,
     )
     .await?;
+
     test_that::assert_that!(
         self::tracked_process_snapshot_state(&state.pane_tracked_processes.snapshot(state.layout), pane_id)?,
         eq(TrackedProcessState::Busy)
@@ -1382,7 +1550,9 @@ async fn test_handle_pane_output_message_when_output_arrives_after_quiet_deadlin
         )?,
         eq(TrackedProcessAttention::Seen)
     );
+
     abort_client_drain(client_drain).await;
+
     Ok(())
 }
 
@@ -1393,10 +1563,12 @@ async fn test_open_file_request_when_render_writer_is_closed_in_new_split_return
     let mut config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
     config.shell_cmd = crate::server::test_helpers::shell_cmd("/bin/cat");
     let layout = SessionLayout::initial(&config.session, metadata("cat", 1))?;
+
     test_that::assert_that!(
         self::open_file_request_with_closed_writer(tempdir, config, layout).await?,
         eq(ClientSessionFlow::Disconnect)
     );
+
     Ok(())
 }
 
@@ -1404,6 +1576,7 @@ async fn test_open_file_request_when_render_writer_is_closed_in_new_split_return
 async fn test_open_file_request_without_nvim_creates_vertical_split_and_writes_nvim_command() -> rootcause::Result<()> {
     let tempdir = tempfile::tempdir()?;
     let path = tempdir.path().join("new-nvim-route.rs");
+
     open_file_request_without_nvim(tempdir, path, Some(42), Some(7), " '+call cursor(42,7)'").await
 }
 
@@ -1412,6 +1585,7 @@ async fn test_open_file_request_without_nvim_opens_directory_in_new_split() -> r
     let tempdir = tempfile::tempdir()?;
     let path = tempdir.path().join("new-nvim-directory");
     std::fs::create_dir(&path)?;
+
     open_file_request_without_nvim(tempdir, path, None, None, "").await
 }
 
@@ -1426,14 +1600,17 @@ async fn test_open_file_request_when_right_pane_is_not_nvim_splits_right() -> ro
     let source_pane_id = PaneId::new(1)?;
     let right_pane_id = PaneId::new(2)?;
     layout.active_tab_mut()?.focus_pane(source_pane_id)?;
+
     let _unrelated_pane_id = layout.split_active_pane(
         config.user_config.layout,
         metadata("cat", 3),
         crate::pane::split::PaneSplitAxis::Horizontal,
     )?;
+
     layout.active_tab_mut()?.focus_pane(source_pane_id)?;
     let new_pane_id = PaneId::new(4)?;
     let path = tempdir.path().join("right-pane.rs");
+
     let mut runtimes = PaneRuntimes::spawn_for_start_seed(
         &config,
         &SessionStartSeed {
@@ -1443,8 +1620,10 @@ async fn test_open_file_request_when_right_pane_is_not_nvim_splits_right() -> ro
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
     let pane_tracked_processes = PaneTrackedProcesses::default();
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -1452,10 +1631,12 @@ async fn test_open_file_request_when_right_pane_is_not_nvim_splits_right() -> ro
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     let (mut event_writer, client_drain) = connect_client_event_drain(&config, &mut render_worker).await?;
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -1471,6 +1652,7 @@ async fn test_open_file_request_when_right_pane_is_not_nvim_splits_right() -> ro
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     let mut timers = ClientTimers::new(&config)?;
     let mut heartbeat_started_at = None;
     let mut render_dmg = ClientRenderDmg::Clean;
@@ -1497,13 +1679,16 @@ async fn test_open_file_request_when_right_pane_is_not_nvim_splits_right() -> ro
     test_that::assert_that!(state.layout.active_pane_id()?, eq(new_pane_id));
     test_that::assert_that!(state.layout.active_tab()?.pane_ids().len(), eq(4));
     let right_pane_snapshot = PaneCmdSnapshot::try_from(&runtimes.handle(right_pane_id)?)?;
+
     test_that::assert_that!(
         PaneCmdObservation::from(&right_pane_snapshot).nvim_state(),
         eq(NvimState::NotRunning)
     );
+
     let expected_command = format!("nvim -- {}", self::utf8_path(&path)?);
     wait_for_runtime_snapshot_contains(&runtimes, new_pane_id, expected_command.trim_end())?;
     abort_client_drain(client_drain).await;
+
     Ok(())
 }
 
@@ -1520,6 +1705,7 @@ async fn test_open_file_request_when_source_is_fullscreen_preserves_hidden_sibli
     let editor_pane_id = PaneId::new(2)?;
     layout.active_tab_mut()?.focus_pane(source_pane_id)?;
     let path = tempdir.path().join("fullscreen-route.rs");
+
     let mut runtimes = PaneRuntimes::spawn_for_start_seed(
         &config,
         &SessionStartSeed {
@@ -1529,8 +1715,10 @@ async fn test_open_file_request_when_source_is_fullscreen_preserves_hidden_sibli
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
     let pane_tracked_processes = PaneTrackedProcesses::default();
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -1538,10 +1726,12 @@ async fn test_open_file_request_when_source_is_fullscreen_preserves_hidden_sibli
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     let (mut event_writer, client_drain) = connect_client_event_drain(&config, &mut render_worker).await?;
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -1557,14 +1747,18 @@ async fn test_open_file_request_when_source_is_fullscreen_preserves_hidden_sibli
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     crate::pane::fullscreen::handle_toggle_active_pane_cmd_client(&mut state)?;
+
     test_that::assert_that!(
         state.pane_fullscreen.visible_pane_id(state.layout)?,
         eq(Some(source_pane_id))
     );
+
     let mut timers = ClientTimers::new(&config)?;
     let mut heartbeat_started_at = None;
     let mut render_dmg = ClientRenderDmg::Clean;
+
     let path = path
         .to_str()
         .ok_or_else(|| rootcause::report!("temporary test file path is not UTF-8"))?;
@@ -1593,6 +1787,7 @@ async fn test_open_file_request_when_source_is_fullscreen_preserves_hidden_sibli
     let expected_command = format!("nvim -- {path}");
     wait_for_runtime_snapshot_contains(&runtimes, new_pane_id, expected_command.trim_end())?;
     abort_client_drain(client_drain).await;
+
     Ok(())
 }
 
@@ -1614,10 +1809,12 @@ impl TrackedCatRuntimeFixture {
         // Move old output beyond the observed tail before writing the requested status rows.
         let output = format!("{}{text}\n", "\n".repeat(24));
         self.runtimes.handle(self.pane_id)?.write_input(output.as_bytes())?;
+
         let last_line = text
             .lines()
             .next_back()
             .ok_or_else(|| rootcause::report!("expected status text"))?;
+
         wait_for_runtime_snapshot_contains(&self.runtimes, self.pane_id, last_line)
     }
 }
@@ -1647,12 +1844,14 @@ async fn assert_prompt_submit_marks_seen_tracked_process_busy(request: ClientReq
     layout.active_tab_mut()?.focus_pane(pane_id)?;
     let then = Instant::now();
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
+
     pane_tracked_processes.observe_pane_cmd(
         config.user_config.as_ref(),
         pane_id,
         &fg_tracked_process("claude"),
         then,
     );
+
     test_that::assert_that!(
         pane_tracked_processes.mark_quiet_deadlines(&layout, self::instant_after(then, Duration::from_secs(3))?,)?,
         eq(TrackedProcessAttention::Seen)
@@ -1660,6 +1859,7 @@ async fn assert_prompt_submit_marks_seen_tracked_process_busy(request: ClientReq
 
     let mut timers = ClientTimers::new(&config)?;
     timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
+
     let mut runtimes = PaneRuntimes::spawn_for_start_seed(
         &config,
         &SessionStartSeed {
@@ -1669,7 +1869,9 @@ async fn assert_prompt_submit_marks_seen_tracked_process_busy(request: ClientReq
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -1677,19 +1879,24 @@ async fn assert_prompt_submit_marks_seen_tracked_process_busy(request: ClientReq
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     test_that::assert_that!(
         self::tracked_process_state(&layout_snapshot, pane_id)?,
         eq(TrackedProcessState::Seen)
     );
+
     let listener = ServerListener::bind(&config.paths.socket)?;
+
     let (client_connection, server_connection) =
         tokio::try_join!(ClientConnection::connect(&config.paths.socket), listener.accept())?;
+
     let (mut client_reader, _client_writer) = client_connection.split();
     let (_request_reader, event_writer) = server_connection.split();
     let mut event_writer = render_worker.attach_writer(event_writer, config.client_write_timeout)?;
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -1705,6 +1912,7 @@ async fn assert_prompt_submit_marks_seen_tracked_process_busy(request: ClientReq
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     let mut heartbeat_started_at = None;
     let mut render_dmg = ClientRenderDmg::Clean;
 
@@ -1719,16 +1927,19 @@ async fn assert_prompt_submit_marks_seen_tracked_process_busy(request: ClientReq
     .await?;
 
     test_that::assert_that!(keep_attached, eq(ClientSessionFlow::Continue));
+
     let Some(ServerEvent::SidebarLayout(layout_snapshot)) = recv_test_event(&mut client_reader).await? else {
         return Err(rootcause::report!(
             "expected muxr prompt submit tracked-process layout update"
         ));
     };
+
     test_that::assert_that!(
         self::tracked_process_state(&layout_snapshot, pane_id)?,
         eq(TrackedProcessState::Busy)
     );
     test_that::assert_that!(timers.tracked_process_quiet_deadline(), eq(QuietDeadline::Pending));
+
     Ok(())
 }
 
@@ -1737,15 +1948,18 @@ async fn assert_focused_may_echo_request_precedes_quiet_deadline_extends_busy(
 ) -> rootcause::Result<()> {
     let tempdir = tempfile::tempdir()?;
     let mut config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
+
     Arc::make_mut(&mut config.user_config)
         .tracked_processes
         .processes
         .push(tracked_cat_process("cl", Duration::from_millis(30)));
+
     crate::session::files::prepare_session_dirs(&config.paths)?;
     let terminal_size = TerminalSize::new(80, 24)?;
     let mut layout = layout(&config)?;
     let pane_id = PaneId::new(1)?;
     layout.active_tab_mut()?.focus_pane(pane_id)?;
+
     let mut runtimes = PaneRuntimes::spawn_for_start_seed(
         &config,
         &SessionStartSeed {
@@ -1755,19 +1969,23 @@ async fn assert_focused_may_echo_request_precedes_quiet_deadline_extends_busy(
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
     wait_for_runtime_fg_cmd(&runtimes, pane_id, "cat")?;
     let completed = format!("{}Worked for 22m 38s • 11:37\n", "\n".repeat(24));
     runtimes.handle(pane_id)?.write_input(completed.as_bytes())?;
     wait_for_runtime_snapshot_contains(&runtimes, pane_id, "Worked for 22m 38s • 11:37")?;
+
     let then = Instant::now()
         .checked_sub(Duration::from_millis(60))
         .ok_or_else(|| rootcause::report!("test instant underflowed"))?;
+
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     pane_tracked_processes.observe_pane_cmd(config.user_config.as_ref(), pane_id, &fg_tracked_process("cat"), then);
     let mut timers = ClientTimers::new(&config)?;
     timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
     test_that::assert_that!(timers.tracked_process_quiet_deadline(), eq(QuietDeadline::Elapsed));
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -1775,10 +1993,12 @@ async fn assert_focused_may_echo_request_precedes_quiet_deadline_extends_busy(
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     let (mut event_writer, client_drain) = connect_client_event_drain(&config, &mut render_worker).await?;
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -1794,6 +2014,7 @@ async fn assert_focused_may_echo_request_precedes_quiet_deadline_extends_busy(
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     let mut heartbeat_started_at = None;
     let mut render_dmg = ClientRenderDmg::Clean;
 
@@ -1815,6 +2036,7 @@ async fn assert_focused_may_echo_request_precedes_quiet_deadline_extends_busy(
     test_that::assert_that!(timers.tracked_process_quiet_deadline(), eq(QuietDeadline::Pending));
 
     tokio::time::sleep(Duration::from_millis(45)).await;
+
     let keep_attached = crate::client::session::tests::handle_session_runtime_timer_message(
         SessionRuntimeTimerMessage::TrackedProcessQuietDeadlineReached,
         &mut event_writer,
@@ -1824,12 +2046,15 @@ async fn assert_focused_may_echo_request_precedes_quiet_deadline_extends_busy(
         &mut render_dmg,
     )
     .await?;
+
     test_that::assert_that!(keep_attached, eq(ClientSessionFlow::Continue));
     test_that::assert_that!(
         self::tracked_process_snapshot_state(&state.pane_tracked_processes.snapshot(state.layout), pane_id)?,
         eq(TrackedProcessState::Seen)
     );
+
     abort_client_drain(client_drain).await;
+
     Ok(())
 }
 
@@ -1843,25 +2068,31 @@ fn assert_codex_enter_echo(
         self::tracked_process_snapshot_state(&state.pane_tracked_processes.snapshot(state.layout), pane_id)?,
         eq(initial_state)
     );
+
     let output = format!("{}Worked for 2s • 14:19\n", "\n".repeat(24));
     state.runtimes.handle(pane_id)?.write_input(output.as_bytes())?;
     wait_for_runtime_snapshot_contains(state.runtimes, pane_id, "Worked for 2s • 14:19")?;
     let dmg = state.runtimes.take_screen_dirty_panes();
+
     state
         .pane_tracked_processes
         .record_screen_dmg(state.runtimes, &dmg, delivered_at)?;
+
     let later = instant_after(delivered_at, Duration::from_secs(30))?;
+
     state.pane_tracked_processes.guard_quiet_deadlines(
         &state.config.user_config,
         state.layout,
         state.runtimes,
         later,
     )?;
+
     let expected = if initial_state == TrackedProcessState::Busy {
         TrackedProcessAttention::Seen
     } else {
         TrackedProcessAttention::Unchanged
     };
+
     test_that::assert_that!(
         state.pane_tracked_processes.mark_quiet_deadlines(state.layout, later)?,
         eq(expected)
@@ -1874,6 +2105,7 @@ fn assert_codex_enter_echo(
         state.pane_tracked_processes.next_quiet_deadline(state.layout)?,
         eq(None)
     );
+
     Ok(())
 }
 
@@ -1888,7 +2120,9 @@ async fn assert_output_sample_defers_runtime_process_discovery(
         self::tracked_process_snapshot_label(&state.pane_tracked_processes.snapshot(state.layout), pane_id)?,
         eq("cu")
     );
+
     tokio::time::advance(Duration::from_millis(500)).await;
+
     test_that::assert_that!(
         crate::screen_render::handle_output_activity_sample(timers, event_writer, state, render_dmg).await?,
         eq(ClientSessionFlow::Continue)
@@ -1897,6 +2131,7 @@ async fn assert_output_sample_defers_runtime_process_discovery(
         self::tracked_process_snapshot_label(&state.pane_tracked_processes.snapshot(state.layout), pane_id)?,
         eq("ct")
     );
+
     Ok(())
 }
 
@@ -1906,15 +2141,18 @@ async fn assert_mouse_request_precedes_quiet_deadline_extends_busy(
 ) -> rootcause::Result<()> {
     let tempdir = tempfile::tempdir()?;
     let mut config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
+
     Arc::make_mut(&mut config.user_config)
         .tracked_processes
         .processes
         .push(tracked_cat_process("cl", Duration::from_millis(30)));
+
     crate::session::files::prepare_session_dirs(&config.paths)?;
     let terminal_size = TerminalSize::new(80, 24)?;
     let mut layout = layout(&config)?;
     let pane_id = PaneId::new(1)?;
     layout.active_tab_mut()?.focus_pane(pane_id)?;
+
     let mut runtimes = PaneRuntimes::spawn_for_start_seed(
         &config,
         &SessionStartSeed {
@@ -1924,18 +2162,22 @@ async fn assert_mouse_request_precedes_quiet_deadline_extends_busy(
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
     wait_for_runtime_snapshot_contains(&runtimes, pane_id, "ready")?;
     wait_for_runtime_fg_cmd(&runtimes, pane_id, "cat")?;
     assert_mode(runtimes.handle(pane_id)?.application_mode())?;
+
     let then = Instant::now()
         .checked_sub(Duration::from_millis(60))
         .ok_or_else(|| rootcause::report!("test instant underflowed"))?;
+
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     pane_tracked_processes.observe_pane_cmd(config.user_config.as_ref(), pane_id, &fg_tracked_process("cat"), then);
     let mut timers = ClientTimers::new(&config)?;
     timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
     test_that::assert_that!(timers.tracked_process_quiet_deadline(), eq(QuietDeadline::Elapsed));
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -1943,15 +2185,19 @@ async fn assert_mouse_request_precedes_quiet_deadline_extends_busy(
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     let position = pane_position(&layout, &terminal_size, pane_id)?;
     let listener = ServerListener::bind(&config.paths.socket)?;
+
     let (_client_connection, server_connection) =
         tokio::try_join!(ClientConnection::connect(&config.paths.socket), listener.accept())?;
+
     let (_request_reader, event_writer) = server_connection.split();
     let mut event_writer = render_worker.attach_writer(event_writer, config.client_write_timeout)?;
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -1967,6 +2213,7 @@ async fn assert_mouse_request_precedes_quiet_deadline_extends_busy(
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     let mut heartbeat_started_at = None;
     let mut render_dmg = ClientRenderDmg::Clean;
 
@@ -1990,6 +2237,7 @@ async fn assert_mouse_request_precedes_quiet_deadline_extends_busy(
         eq(TrackedProcessState::Busy)
     );
     test_that::assert_that!(timers.tracked_process_quiet_deadline(), eq(QuietDeadline::Pending));
+
     Ok(())
 }
 
@@ -2005,21 +2253,25 @@ async fn assert_layout_request_resyncs_quiet_deadline(
     test_that::assert_that!(layout.active_pane_id()?, eq(tracked_pane_id));
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     let then = Instant::now();
+
     pane_tracked_processes.observe_pane_cmd(
         config.user_config.as_ref(),
         tracked_pane_id,
         &fg_tracked_process("cursor-agent"),
         then,
     );
+
     pane_tracked_processes.record_user_interaction(
         &layout,
         tracked_pane_id,
         TrackedProcessUserInteraction::MayEcho,
         instant_after(then, Duration::from_secs(2))?,
     )?;
+
     let mut timers = ClientTimers::new(&config)?;
     timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
     let focused_deadline = timers.tracked_process_quiet_sleep.deadline();
+
     let mut runtimes = PaneRuntimes::spawn_for_start_seed(
         &config,
         &SessionStartSeed {
@@ -2029,7 +2281,9 @@ async fn assert_layout_request_resyncs_quiet_deadline(
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -2037,10 +2291,12 @@ async fn assert_layout_request_resyncs_quiet_deadline(
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     let (mut event_writer, client_drain) = connect_client_event_drain(&config, &mut render_worker).await?;
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -2056,6 +2312,7 @@ async fn assert_layout_request_resyncs_quiet_deadline(
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     let mut heartbeat_started_at = None;
     let mut render_dmg = ClientRenderDmg::Clean;
 
@@ -2075,7 +2332,9 @@ async fn assert_layout_request_resyncs_quiet_deadline(
         timers.tracked_process_quiet_sleep.deadline() < focused_deadline,
         eq(true)
     );
+
     abort_client_drain(client_drain).await;
+
     Ok(())
 }
 
@@ -2087,6 +2346,7 @@ async fn open_file_request_with_closed_writer(
     crate::session::files::prepare_session_dirs(&config.paths)?;
     let terminal_size = TerminalSize::new(80, 24)?;
     let source_pane_id = PaneId::new(1)?;
+
     let mut runtimes = PaneRuntimes::spawn_for_start_seed(
         &config,
         &SessionStartSeed {
@@ -2096,8 +2356,10 @@ async fn open_file_request_with_closed_writer(
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
     let pane_tracked_processes = PaneTrackedProcesses::default();
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -2105,12 +2367,14 @@ async fn open_file_request_with_closed_writer(
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     let (mut event_writer, client_drain) = connect_client_event_drain(&config, &mut render_worker).await?;
     abort_client_drain(client_drain).await;
     render_worker.shutdown().await?;
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -2126,6 +2390,7 @@ async fn open_file_request_with_closed_writer(
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     let mut timers = ClientTimers::new(&config)?;
     let mut heartbeat_started_at = None;
     let mut render_dmg = ClientRenderDmg::Clean;
@@ -2160,6 +2425,7 @@ async fn open_file_request_without_nvim(
     let mut layout = SessionLayout::initial(&config.session, metadata("cat", 1))?;
     let source_pane_id = PaneId::new(1)?;
     let new_pane_id = PaneId::new(2)?;
+
     let mut runtimes = PaneRuntimes::spawn_for_start_seed(
         &config,
         &SessionStartSeed {
@@ -2169,8 +2435,10 @@ async fn open_file_request_without_nvim(
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
     let pane_tracked_processes = PaneTrackedProcesses::default();
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &config,
         &mut layout,
@@ -2178,10 +2446,12 @@ async fn open_file_request_without_nvim(
         &pane_tracked_processes,
         &terminal_size,
     )?;
+
     let (mut event_writer, client_drain) = connect_client_event_drain(&config, &mut render_worker).await?;
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
     let mut sink_guards = Vec::new();
+
     let mut state = ClientSessionState {
         pane_tracked_processes,
         config: &config,
@@ -2197,6 +2467,7 @@ async fn open_file_request_without_nvim(
         sink_guards: &mut sink_guards,
         terminal_size,
     };
+
     let mut timers = ClientTimers::new(&config)?;
     let mut heartbeat_started_at = None;
     let mut render_dmg = ClientRenderDmg::Clean;
@@ -2225,12 +2496,14 @@ async fn open_file_request_without_nvim(
     let expected_command = format!("nvim{expected_location} -- {}", self::utf8_path(&path)?);
     wait_for_runtime_snapshot_contains(&runtimes, new_pane_id, expected_command.trim_end())?;
     abort_client_drain(client_drain).await;
+
     Ok(())
 }
 
 fn layout(config: &ServerConfig) -> rootcause::Result<SessionLayout> {
     let mut layout = SessionLayout::initial(&config.session, metadata("sh", 1))?;
     layout.split_active_pane(config.user_config.layout, metadata("sh", 2), PaneSplitAxis::Vertical)?;
+
     Ok(layout)
 }
 
@@ -2247,6 +2520,7 @@ fn tracked_cat_process(label: &'static str, quiet_threshold: Duration) -> Tracke
 fn tracked_cat_runtime_fixture() -> rootcause::Result<TrackedCatRuntimeFixture> {
     let tempdir = tempfile::tempdir()?;
     let mut config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
+
     Arc::make_mut(&mut config.user_config)
         .tracked_processes
         .processes
@@ -2259,11 +2533,13 @@ fn tracked_cat_runtime_fixture() -> rootcause::Result<TrackedCatRuntimeFixture> 
                 .tracked_process_for_cmd("codex", None)
                 .and_then(|process| process.screen_observation.clone()),
         });
+
     crate::session::files::prepare_session_dirs(&config.paths)?;
     let terminal_size = TerminalSize::new(80, 24)?;
     let mut layout = layout(&config)?;
     let pane_id = PaneId::new(1)?;
     layout.active_tab_mut()?.focus_pane(pane_id)?;
+
     let runtimes = PaneRuntimes::spawn_for_start_seed(
         &config,
         &SessionStartSeed {
@@ -2278,8 +2554,10 @@ fn tracked_cat_runtime_fixture() -> rootcause::Result<TrackedCatRuntimeFixture> 
         &terminal_size,
         Arc::new(tokio::sync::Notify::new()),
     )?;
+
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
     wait_for_runtime_fg_cmd(&runtimes, pane_id, "cat")?;
+
     Ok(TrackedCatRuntimeFixture {
         _tempdir: tempdir,
         config,
@@ -2305,6 +2583,7 @@ fn pane_position(
         .into_iter()
         .find(|region| region.id == pane_id)
         .ok_or_else(|| rootcause::report!("muxr test pane region is missing").attach(format!("pane_id={pane_id}")))?;
+
     Ok(ClientMousePosition {
         row: region.area.origin.row,
         col: region.area.origin.col,
@@ -2350,6 +2629,7 @@ async fn recv_until_pong_and_sidebar_state(
 ) -> rootcause::Result<()> {
     let mut pong = false;
     let mut sidebar = false;
+
     while !pong || !sidebar {
         match recv_test_event(reader).await? {
             Some(ServerEvent::Pong) => {
@@ -2360,6 +2640,7 @@ async fn recv_until_pong_and_sidebar_state(
                     self::tracked_process_state(&layout_snapshot, pane_id)?,
                     eq(expected_state)
                 );
+
                 sidebar = true;
             }
             Some(_event) => {}
@@ -2370,6 +2651,7 @@ async fn recv_until_pong_and_sidebar_state(
             }
         }
     }
+
     Ok(())
 }
 
@@ -2383,6 +2665,7 @@ async fn recv_until_pong_rejecting_sidebar_state(
             Some(ServerEvent::Pong) => return Ok(()),
             Some(ServerEvent::SidebarLayout(layout_snapshot)) => {
                 let state = tracked_process_state(&layout_snapshot, pane_id)?;
+
                 if state == rejected_state {
                     return Err(
                         rootcause::report!("unexpected muxr tracked-process sidebar state before pong")
@@ -2411,11 +2694,14 @@ async fn connect_client_event_drain(
     render_worker: &mut RenderWorker,
 ) -> rootcause::Result<(crate::render_worker::RenderWorkerSender, tokio::task::JoinHandle<()>)> {
     let listener = ServerListener::bind(&config.paths.socket)?;
+
     let (client_connection, server_connection) =
         tokio::try_join!(ClientConnection::connect(&config.paths.socket), listener.accept())?;
+
     let (mut client_reader, _client_writer) = client_connection.split();
     let client_drain = tokio::spawn(async move { while let Ok(Some(_event)) = client_reader.recv_event().await {} });
     let (_request_reader, event_writer) = server_connection.split();
+
     Ok((
         render_worker.attach_writer(event_writer, config.client_write_timeout)?,
         client_drain,
@@ -2468,53 +2754,66 @@ fn instant_after(instant: Instant, duration: Duration) -> rootcause::Result<Inst
 
 fn wait_for_pane_exit(runtimes: &PaneRuntimes, pane_id: PaneId) -> rootcause::Result<()> {
     let started_at = Instant::now();
+
     while runtimes.handle(pane_id)?.exit_state() == crate::pty::PtyExitState::Running {
         if started_at.elapsed() > Duration::from_secs(2) {
             return Err(
                 rootcause::report!("timed out waiting for muxr test pane exit").attach(format!("pane_id={pane_id}"))
             );
         }
+
         thread::sleep(Duration::from_millis(10));
     }
+
     Ok(())
 }
 
 fn wait_for_runtime_fg_cmd(runtimes: &PaneRuntimes, pane_id: PaneId, expected: &str) -> rootcause::Result<()> {
     let started_at = Instant::now();
+
     loop {
         let handle = runtimes.handle(pane_id)?;
         let output_generation = handle.output_generation();
         let snapshot = PaneCmdSnapshot::try_from(&handle)?;
+
         if let PaneCmdObservation::FgCmd(fg_cmd) = PaneCmdObservation::from(&snapshot)
             && fg_cmd.leader_cmd().is_some_and(|cmd| cmd.executable == expected)
         {
             return Ok(());
         }
+
         let remaining = TEST_RUNTIME_READY_TIMEOUT.saturating_sub(started_at.elapsed());
+
         if remaining.is_zero() {
             return Err(
                 rootcause::report!("timed out waiting for muxr runtime fg cmd").attach(format!("expected={expected}"))
             );
         }
+
         handle.wait_for_output(output_generation, remaining);
     }
 }
 
 fn wait_for_runtime_snapshot_contains(runtimes: &PaneRuntimes, pane_id: PaneId, needle: &str) -> rootcause::Result<()> {
     let started_at = Instant::now();
+
     loop {
         let handle = runtimes.handle(pane_id)?;
         let output_generation = handle.output_generation();
         let snapshot = handle.pane_render_snapshot(crate::terminal::TerminalSnapshotScope::Full)?;
+
         if snapshot_text(snapshot.terminal()).contains(needle) {
             return Ok(());
         }
+
         let remaining = TEST_RUNTIME_READY_TIMEOUT.saturating_sub(started_at.elapsed());
+
         if remaining.is_zero() {
             return Err(
                 rootcause::report!("timed out waiting for muxr runtime snapshot").attach(format!("needle={needle}"))
             );
         }
+
         handle.wait_for_output(output_generation, remaining);
     }
 }

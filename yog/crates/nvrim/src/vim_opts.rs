@@ -45,6 +45,7 @@ pub fn get<Opt: FromObject + Debug>(name: &str, opts: &OptionOpts) -> Option<Opt
             notify::error(format!(
                 "error getting option | name={name:?} opts={opts:#?} error={err:#?}"
             ));
+
             None
         }
     }
@@ -64,13 +65,16 @@ pub fn append(name: &str, value: &str, opts: &OptionOpts) {
     }) else {
         return;
     };
+
     // This shenanigan with `comma` and `write!` is to avoid additional allocations
     let comma = if cur_value.is_empty() { "" } else { "," };
+
     if let Err(err) = write!(cur_value, "{comma}{value}") {
         notify::error(format!(
             "error appending option value | name={name:?} cur_value={cur_value} append_value={value} opts={opts:#?} error={err:#?}"
         ));
     }
+
     set(name, &*cur_value, opts);
 }
 
@@ -111,11 +115,13 @@ fn set_all(_: ()) {
     let statuscolumn = r#"%{%v:lua.require("statuscolumn").draw(v:lnum)%}"#;
     set("statuscolumn", statuscolumn, &global_scope);
     set("statuscolumn", statuscolumn, &local_scope);
+
     set(
         "statusline",
         r#"%{%v:lua.require("statusline").draw()%}"#,
         &global_scope,
     );
+
     set("swapfile", false, &global_scope);
     set("tabstop", 2, &global_scope);
     set("undofile", true, &global_scope);

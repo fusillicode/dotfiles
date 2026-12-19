@@ -36,6 +36,7 @@ impl Tab {
                 )
             })
             .collect();
+
         TabSnapshot::new(self.id, self.title.clone(), self.active_pane, panes)
     }
 
@@ -59,12 +60,14 @@ impl Tab {
     pub fn pane_ids(&self) -> Vec<PaneId> {
         let mut ids = Vec::new();
         self.pane_tree.append_pane_ids(&mut ids);
+
         ids
     }
 
     pub fn panes(&self) -> Vec<&Pane> {
         let mut panes = Vec::new();
         self.pane_tree.append_panes(&mut panes);
+
         panes
     }
 

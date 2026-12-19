@@ -7,9 +7,12 @@ fn test_terminal_state_scroll_when_output_exceeds_viewport_shows_history() -> ro
     let _ = terminal.process(b"one\ntwo\nthree");
 
     test_that::assert_that!(terminal.scroll(PaneScrollDirection::Up), eq(TerminalScrollMove::Moved));
+
     let rendered =
         crate::terminal::tests::scrollback::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?);
+
     test_that::assert_that!(rendered, contains_substring("one"));
+
     Ok(())
 }
 
@@ -19,6 +22,7 @@ fn test_terminal_state_scroll_when_large_normal_output_finishes_shows_capped_his
     scrollback.rows = 6;
     let mut terminal = TerminalState::with_scrollback(&TerminalSize::new(8, 4)?, scrollback);
     let mut output = String::new();
+
     for row in 0..20 {
         write!(output, "row-{row:02}\r\n").context("failed to format test output")?;
     }
@@ -29,10 +33,12 @@ fn test_terminal_state_scroll_when_large_normal_output_finishes_shows_capped_his
         terminal.scroll_one_line(PaneScrollDirection::Up),
         eq(TerminalScrollMove::Moved)
     );
+
     let rendered =
         crate::terminal::tests::scrollback::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?);
 
     test_that::assert_that!(rendered, contains_substring("row-16"));
+
     Ok(())
 }
 
@@ -41,19 +47,23 @@ fn test_terminal_state_scroll_when_layout_pane_grows_before_output_captures_full
     let mut terminal = crate::terminal::tests::scrollback::terminal_state(&TerminalSize::new(8, 2)?);
     terminal.resize(&TerminalSize::new(8, 4)?);
     let mut output = String::new();
+
     for row in 0..20 {
         write!(output, "row-{row:02}\r\n").context("failed to format test output")?;
     }
 
     let _ = terminal.process(output.as_bytes());
+
     for _ in 0..20 {
         let _movement = terminal.scroll_one_line(PaneScrollDirection::Up);
     }
+
     let rendered =
         crate::terminal::tests::scrollback::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?);
 
     test_that::assert_that!(rendered, contains_substring("row-00"));
     test_that::assert_that!(rendered, contains_substring("row-03"));
+
     Ok(())
 }
 
@@ -65,20 +75,24 @@ fn test_terminal_state_scroll_when_output_wraps_preserves_all_visual_rows() -> r
     let _ = terminal.process(b"|abcdefghij|\r\n|klmnopqrst|\r\npsql> ");
 
     let mut rendered = Vec::new();
+
     rendered.push(crate::terminal::tests::scrollback::snapshot_text(
         &terminal.render_snapshot(TerminalSnapshotScope::Full)?,
     ));
+
     while terminal.scroll_one_line(PaneScrollDirection::Up) == TerminalScrollMove::Moved {
         rendered.push(crate::terminal::tests::scrollback::snapshot_text(
             &terminal.render_snapshot(TerminalSnapshotScope::Full)?,
         ));
     }
+
     let rendered = rendered.join("\n");
 
     test_that::assert_that!(rendered, contains_substring("|abcdefg"));
     test_that::assert_that!(rendered, contains_substring("hij|"));
     test_that::assert_that!(rendered, contains_substring("|klmnopq"));
     test_that::assert_that!(rendered, contains_substring("rst|"));
+
     Ok(())
 }
 
@@ -101,9 +115,12 @@ fn test_terminal_state_scroll_when_bottom_right_cell_is_filled_waits_for_next_pr
         terminal.scroll_one_line(PaneScrollDirection::Up),
         eq(TerminalScrollMove::Moved)
     );
+
     let rendered =
         crate::terminal::tests::scrollback::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?);
+
     test_that::assert_that!(rendered, contains_substring("top"));
+
     Ok(())
 }
 
@@ -118,9 +135,12 @@ fn test_terminal_state_scroll_when_wide_printable_wraps_preserves_scrolled_row()
         terminal.scroll_one_line(PaneScrollDirection::Up),
         eq(TerminalScrollMove::Moved)
     );
+
     let rendered =
         crate::terminal::tests::scrollback::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?);
+
     test_that::assert_that!(rendered, contains_substring("top"));
+
     Ok(())
 }
 
@@ -136,9 +156,12 @@ fn test_terminal_state_scroll_when_alternate_screen_sets_partial_region_preserve
         terminal.scroll_one_line(PaneScrollDirection::Up),
         eq(TerminalScrollMove::Moved)
     );
+
     let rendered =
         crate::terminal::tests::scrollback::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?);
+
     test_that::assert_that!(rendered, contains_substring("one"));
+
     Ok(())
 }
 
@@ -163,6 +186,7 @@ fn test_terminal_state_scrollback_dump_when_partial_history_precedes_normal_outp
         }),
         eq(true)
     );
+
     Ok(())
 }
 
@@ -180,6 +204,7 @@ fn test_terminal_state_scrollback_dump_when_output_exceeds_viewport_returns_hist
         ))?,
         eq("one\ntwo\nthree\n")
     );
+
     Ok(())
 }
 
@@ -200,6 +225,7 @@ fn test_terminal_state_scrollback_dump_when_alternate_screen_is_active_includes_
     test_that::assert_that!(dump.as_str(), contains_substring("alt"));
     test_that::assert_that!(terminal.render_snapshot(TerminalSnapshotScope::Full)?, eq(before));
     test_that::assert_that!(terminal.application_mode(), eq(mode_before));
+
     Ok(())
 }
 
@@ -214,6 +240,7 @@ fn test_terminal_state_scrollback_dump_when_viewport_is_scrolled_preserves_viewp
     let after = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
 
     test_that::assert_that!(after, eq(before));
+
     Ok(())
 }
 
@@ -232,6 +259,7 @@ fn test_terminal_state_scrollback_dump_when_top_partial_scroll_region_moves_rows
         ))?,
         eq("one\ntwo\nthree\n\n\nprompt\n")
     );
+
     Ok(())
 }
 
@@ -245,6 +273,7 @@ fn test_terminal_state_scrollback_dump_when_ansi_style_requested_preserves_rende
         String::from_utf8(self::test_scrollback_dump(&mut terminal, ScrollbackDumpStyle::Ansi))?,
         eq("\x1b[0;38;5;1mred\x1b[0m\n\n")
     );
+
     Ok(())
 }
 
@@ -256,11 +285,13 @@ fn test_terminal_state_scroll_to_bottom_when_scrolled_shows_live_viewport() -> r
     test_that::assert_that!(terminal.scroll(PaneScrollDirection::Up), eq(TerminalScrollMove::Moved));
 
     test_that::assert_that!(terminal.scroll_to_bottom(), eq(TerminalScrollMove::Moved));
+
     let rendered =
         crate::terminal::tests::scrollback::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?);
 
     test_that::assert_that!(rendered, contains_substring("three"));
     test_that::assert_that!(terminal.scroll_to_bottom(), eq(TerminalScrollMove::Unchanged));
+
     Ok(())
 }
 
@@ -272,11 +303,13 @@ fn test_terminal_state_scroll_when_top_partial_scroll_region_moves_rows_preserve
     let _ = terminal.process(b"\x1b[1;3r\x1b[2S\x1b[r");
 
     test_that::assert_that!(terminal.scroll(PaneScrollDirection::Up), eq(TerminalScrollMove::Moved));
+
     let rendered =
         crate::terminal::tests::scrollback::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?);
 
     test_that::assert_that!(rendered, contains_substring("one"));
     test_that::assert_that!(rendered, contains_substring("two"));
+
     Ok(())
 }
 
@@ -297,6 +330,7 @@ fn test_terminal_state_when_partial_rows_exceed_configured_limit_keeps_recent_ro
     test_that::assert_that!(retained_text.as_str(), not(contains_substring("row-1")));
     test_that::assert_that!(retained_text.as_str(), contains_substring("row-2"));
     test_that::assert_that!(retained_text.as_str(), contains_substring("row-3"));
+
     Ok(())
 }
 
@@ -309,11 +343,13 @@ fn test_terminal_state_scroll_when_partial_scroll_sequence_is_split_preserves_hi
     let _ = terminal.process(b"2S\x1b[r");
 
     test_that::assert_that!(terminal.scroll(PaneScrollDirection::Up), eq(TerminalScrollMove::Moved));
+
     let rendered =
         crate::terminal::tests::scrollback::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?);
 
     test_that::assert_that!(rendered, contains_substring("one"));
     test_that::assert_that!(rendered, contains_substring("two"));
+
     Ok(())
 }
 
@@ -330,11 +366,13 @@ fn test_terminal_state_scroll_when_top_partial_scroll_region_linefeed_moves_rows
         terminal.scroll_one_line(PaneScrollDirection::Up),
         eq(TerminalScrollMove::Moved)
     );
+
     let rendered =
         crate::terminal::tests::scrollback::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?);
 
     test_that::assert_that!(rendered, contains_substring("cod-0"));
     test_that::assert_that!(rendered, not(contains_substring("old-")));
+
     Ok(())
 }
 
@@ -350,6 +388,7 @@ fn test_terminal_state_scroll_when_alternate_screen_linefeed_moves_rows_does_not
         terminal.scroll(PaneScrollDirection::Up),
         eq(TerminalScrollMove::Unchanged)
     );
+
     Ok(())
 }
 
@@ -362,11 +401,13 @@ fn test_terminal_state_scroll_when_top_partial_scroll_region_delete_lines_moves_
     let _ = terminal.process(b"\x1b[1;3r\x1b[1;1H\x1b[2M\x1b[r");
 
     test_that::assert_that!(terminal.scroll(PaneScrollDirection::Up), eq(TerminalScrollMove::Moved));
+
     let rendered =
         crate::terminal::tests::scrollback::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?);
 
     test_that::assert_that!(rendered, contains_substring("one"));
     test_that::assert_that!(rendered, contains_substring("two"));
+
     Ok(())
 }
 
@@ -379,11 +420,13 @@ fn test_terminal_state_scroll_when_full_scroll_region_delete_lines_moves_rows_pr
     let _ = terminal.process(b"\x1b[1;4r\x1b[1;1H\x1b[2M\x1b[r");
 
     test_that::assert_that!(terminal.scroll(PaneScrollDirection::Up), eq(TerminalScrollMove::Moved));
+
     let rendered =
         crate::terminal::tests::scrollback::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?);
 
     test_that::assert_that!(rendered, contains_substring("one"));
     test_that::assert_that!(rendered, contains_substring("two"));
+
     Ok(())
 }
 
@@ -399,6 +442,7 @@ fn test_terminal_state_scroll_when_mid_partial_scroll_region_delete_lines_moves_
         terminal.scroll(PaneScrollDirection::Up),
         eq(TerminalScrollMove::Unchanged)
     );
+
     Ok(())
 }
 
@@ -414,6 +458,7 @@ fn test_terminal_state_scroll_when_alternate_screen_delete_lines_moves_rows_does
         terminal.scroll(PaneScrollDirection::Up),
         eq(TerminalScrollMove::Unchanged)
     );
+
     Ok(())
 }
 
@@ -429,6 +474,7 @@ fn test_terminal_state_scroll_when_alternate_screen_partial_scroll_region_moves_
         terminal.scroll(PaneScrollDirection::Up),
         eq(TerminalScrollMove::Unchanged)
     );
+
     Ok(())
 }
 
@@ -444,6 +490,7 @@ fn test_terminal_state_scroll_when_alternate_screen_full_scroll_region_moves_row
         terminal.scroll(PaneScrollDirection::Up),
         eq(TerminalScrollMove::Unchanged)
     );
+
     Ok(())
 }
 
@@ -457,11 +504,13 @@ fn test_terminal_state_scroll_when_normal_screen_full_scroll_region_moves_rows_p
 
     test_that::assert_that!(terminal.rio.terminal().grid.history_size(), eq(2));
     test_that::assert_that!(terminal.scroll(PaneScrollDirection::Up), eq(TerminalScrollMove::Moved));
+
     let rendered =
         crate::terminal::tests::scrollback::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?);
 
     test_that::assert_that!(rendered, contains_substring("one"));
     test_that::assert_that!(rendered, contains_substring("two"));
+
     Ok(())
 }
 
@@ -472,6 +521,7 @@ fn test_terminal_state_visible_top_row_when_scrolled_tracks_current_viewport() -
     let _ = terminal.process(b"one\ntwo\nthree");
     let bottom_top_row = terminal.visible_top_row()?;
     test_that::assert_that!(terminal.scroll(PaneScrollDirection::Up), eq(TerminalScrollMove::Moved));
+
     let scrolled_snapshot =
         crate::terminal::tests::scrollback::snapshot_text(&terminal.render_snapshot(TerminalSnapshotScope::Full)?);
 
@@ -482,6 +532,7 @@ fn test_terminal_state_visible_top_row_when_scrolled_tracks_current_viewport() -
         eq(scrolled_snapshot)
     );
     test_that::assert_that!(scrolled_top_row, lt(bottom_top_row));
+
     Ok(())
 }
 
@@ -495,5 +546,6 @@ fn test_terminal_state_visible_row_wraps_when_live_row_wraps_reports_flag() -> r
         terminal.visible_row_wraps(),
         eq(vec![RowWrap::EndsWithSoftWrap, RowWrap::EndsBeforeSoftWrap])
     );
+
     Ok(())
 }

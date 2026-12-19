@@ -47,21 +47,26 @@ impl ScreenObserver {
         let literal = cancellation_literal(patterns);
         let mut lowest = ScreenObservation::Unknown;
         let mut interruptions = 0_usize;
+
         for mut span in spans.rev() {
             let Some(line) = span.next() else { continue };
+
             if matches_cancellation(patterns, literal, line, span) {
                 interruptions = interruptions.saturating_add(1);
+
                 if matches!(lowest, ScreenObservation::Unknown) {
                     lowest = ScreenObservation::Cancelled;
                 }
             } else if matches!(lowest, ScreenObservation::Unknown) {
                 let status = patterns.normalize_line(line);
+
                 if patterns.matches_busy(status) {
                     lowest = ScreenObservation::Busy;
                 } else if busy_start == BusyStart::Activity && patterns.matches_needs_attention(status) {
                     lowest = ScreenObservation::NeedsAttention(status);
                 }
             }
+
             if busy_start == BusyStart::Activity && !matches!(lowest, ScreenObservation::Unknown) {
                 return lowest;
             }
@@ -72,15 +77,18 @@ impl ScreenObserver {
                 TerminalScreenMode::Normal => &mut self.primary_interruptions,
                 TerminalScreenMode::Alternate => &mut self.alternate_interruptions,
             };
+
             // A banner can persist across replies. Counting only the bottom 12 rows keeps sampling cheap.
             // A resize or redraw can bring an old banner back into the tail and briefly clear the green dot.
             // The next reply update outside the input-echo window restores it.
             let new_interruption = interruptions > *previous;
             *previous = interruptions;
+
             if matches!(lowest, ScreenObservation::Cancelled) && !new_interruption {
                 return ScreenObservation::Unknown;
             }
         }
+
         lowest
     }
 }
@@ -106,10 +114,13 @@ fn cancellation_literal(patterns: &ScreenObservationConfig) -> Option<&str> {
     let [pattern] = patterns.cancelled.as_ref()?.as_ref().as_slice() else {
         return None;
     };
+
     let literal = pattern.as_str().strip_prefix(r"(?u-ix)\A■\s+")?.strip_suffix(r"\z")?;
+
     let is_literal = literal
         .bytes()
         .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b' ' | b'-' | b'/'));
+
     (is_literal && !literal.is_empty() && !literal.starts_with(' ')).then_some(literal)
 }
 
@@ -122,26 +133,34 @@ fn matches_cancellation<'a>(
     if let Some(literal) = literal {
         return matches_wrapped_literal(patterns, literal, line, continuations);
     }
+
     if patterns.cancelled.is_none() {
         return false;
     }
+
     let status = patterns.normalize_line(line);
+
     if patterns.matches_cancelled(status) {
         return true;
     }
+
     if status.is_empty() {
         return false;
     }
+
     let mut continuations = continuations
         .take_while(|line| !patterns.normalize_line(line).is_empty())
         .peekable();
+
     if continuations.peek().is_none() {
         return false;
     }
+
     // Preserve padding so full-width hard rows can be joined within a word as well as between words. Limit the
     // ambiguous search to the same 12-row window and reuse one buffer; completion strings remain unchanged.
     let rows: Vec<_> = iter::once(line).chain(continuations).take(SCREEN_TAIL_ROWS).collect();
     let mut candidate = status.to_owned();
+
     matches_continuations(patterns, &mut candidate, &rows)
 }
 
@@ -154,34 +173,45 @@ fn matches_wrapped_literal<'a>(
     let Some(first) = patterns.normalize_line(line).strip_prefix('■') else {
         return false;
     };
+
     if !first.is_empty() && !first.starts_with(char::is_whitespace) {
         return false;
     }
+
     let first = first.trim_start();
+
     let Some(mut remaining) = literal.strip_prefix(first) else {
         return false;
     };
+
     let mut padded = !first.is_empty() && line.ends_with(char::is_whitespace);
+
     for row in continuations.take(SCREEN_TAIL_ROWS - 1) {
         if remaining.is_empty() {
             return true;
         }
+
         let fragment = patterns.normalize_line(row);
+
         if fragment.is_empty() {
             return false;
         }
+
         // A hard wrap splits at a space or inside a word. The literal determines which join can match.
         if let Some(rest) = remaining.strip_prefix(' ') {
             remaining = rest;
         } else if padded {
             return false;
         }
+
         let Some(rest) = remaining.strip_prefix(fragment) else {
             return false;
         };
+
         remaining = rest;
         padded = row.ends_with(char::is_whitespace);
     }
+
     remaining.is_empty()
 }
 
@@ -189,25 +219,31 @@ fn matches_continuations(patterns: &ScreenObservationConfig, candidate: &mut Str
     let Some((previous, remaining)) = rows.split_first() else {
         return false;
     };
+
     let Some((continuation, _)) = remaining.split_first() else {
         return false;
     };
+
     let continuation = patterns.normalize_line(continuation);
     let original_length = candidate.len();
     candidate.push(' ');
     candidate.push_str(continuation);
     let spaced_match = patterns.matches_cancelled(candidate) || matches_continuations(patterns, candidate, remaining);
     candidate.truncate(original_length);
+
     if spaced_match {
         return true;
     }
+
     if previous.ends_with(char::is_whitespace) {
         // Padding rules out a margin-induced word split.
         return false;
     }
+
     candidate.push_str(continuation);
     let adjacent_match = patterns.matches_cancelled(candidate) || matches_continuations(patterns, candidate, remaining);
     candidate.truncate(original_length);
+
     adjacent_match
 }
 
@@ -226,6 +262,7 @@ mod tests {
     fn test_observer_when_working_hides_an_old_interruption_recognizes_only_a_new_interruption() {
         let patterns = patterns(TrackedProcessId::Codex).unwrap();
         let mut observer = ScreenObserver::new();
+
         let mut sample = |text: &str| {
             matches!(
                 observer.observe(
@@ -237,6 +274,7 @@ mod tests {
                 ScreenObservation::Cancelled
             )
         };
+
         let interrupted = "■ Conversation interrupted - use /feedback if something went wrong";
         let working = format!("{interrupted}\nWorking (1s • esc to interrupt)");
 
@@ -257,8 +295,10 @@ mod tests {
         let patterns = patterns(TrackedProcessId::Codex).ok_or_else(|| rootcause::report!("missing Codex patterns"))?;
         let mut observer = ScreenObserver::new();
         let interrupted = "■ Conversation interrupted - use /feedback if something went wrong";
+
         let observe = |observer: &mut ScreenObserver, terminal: &TerminalState| {
             let tail = terminal.live_tail_text(SCREEN_TAIL_ROWS);
+
             matches!(
                 observer.observe(
                     &patterns,
@@ -269,6 +309,7 @@ mod tests {
                 ScreenObservation::Cancelled
             )
         };
+
         let _ = terminal.process(format!("one\r\ntwo\r\n{interrupted}\r\nreply").as_bytes());
         test_that::assert_that!(observe(&mut observer, &terminal), eq(true));
 
@@ -280,6 +321,7 @@ mod tests {
         } else {
             let _ = terminal.process(b"\x1b[2;1H\x1b[Lmore");
         }
+
         test_that::assert_that!(observe(&mut observer, &terminal), eq(false));
         let _ = terminal.process(b"\x1b[?1049hviewer");
         test_that::assert_that!(observe(&mut observer, &terminal), eq(false));
@@ -288,6 +330,7 @@ mod tests {
 
         let _ = terminal.process(format!("\x1b[7;1H{interrupted}").as_bytes());
         test_that::assert_that!(observe(&mut observer, &terminal), eq(true));
+
         Ok(())
     }
 
@@ -318,6 +361,7 @@ mod tests {
             cancelled: None,
             trim_chars: &['#'],
         };
+
         test_that::assert_that!(
             ScreenObserver::new().observe(
                 &patterns,
@@ -327,6 +371,7 @@ mod tests {
             ),
             eq(expected)
         );
+
         Ok(())
     }
 
@@ -389,6 +434,7 @@ mod tests {
         #[case] expected: ScreenObservation<'_>,
     ) {
         let patterns = patterns(TrackedProcessId::Codex).unwrap();
+
         assert_eq!(
             ScreenObserver::new().observe(
                 &patterns,
@@ -425,11 +471,14 @@ mod tests {
     ) -> rootcause::Result<()> {
         let mut terminal =
             TerminalState::with_scrollback(&TerminalSize::new(columns, 5)?, MuxrConfig::new()?.scrollback);
+
         if stale_wrap {
             let _output = terminal.process(format!("{}\x1b[2;1H", "x".repeat(81)).as_bytes());
         }
+
         let _output = terminal.process(format!("  {status}").as_bytes());
         let patterns = patterns(TrackedProcessId::Codex).ok_or_else(|| rootcause::report!("missing Codex patterns"))?;
+
         test_that::assert_that!(
             ScreenObserver::new().observe(
                 &patterns,
@@ -439,6 +488,7 @@ mod tests {
             ),
             eq(expected)
         );
+
         Ok(())
     }
 
@@ -450,6 +500,7 @@ mod tests {
         let mut terminal = TerminalState::with_scrollback(&TerminalSize::new(40, 5)?, MuxrConfig::new()?.scrollback);
         let _output = terminal.process(output.as_bytes());
         let patterns = patterns(TrackedProcessId::Codex).ok_or_else(|| rootcause::report!("missing Codex patterns"))?;
+
         test_that::assert_that!(
             ScreenObserver::new().observe(
                 &patterns,
@@ -459,6 +510,7 @@ mod tests {
             ),
             eq(ScreenObservation::Cancelled)
         );
+
         Ok(())
     }
 
@@ -481,8 +533,10 @@ mod tests {
     ) -> rootcause::Result<()> {
         let mut terminal =
             TerminalState::with_scrollback(&TerminalSize::new(columns, 12)?, MuxrConfig::new()?.scrollback);
+
         let _output = terminal.process(output.as_bytes());
         let patterns = patterns(TrackedProcessId::Codex).ok_or_else(|| rootcause::report!("missing Codex patterns"))?;
+
         test_that::assert_that!(
             ScreenObserver::new().observe(
                 &patterns,
@@ -492,6 +546,7 @@ mod tests {
             ),
             eq(ScreenObservation::Cancelled)
         );
+
         Ok(())
     }
 
@@ -505,11 +560,14 @@ mod tests {
     ) -> rootcause::Result<()> {
         let mut terminal = TerminalState::with_scrollback(&TerminalSize::new(4, 4)?, MuxrConfig::new()?.scrollback);
         let _output = terminal.process(output.as_bytes());
+
         let mut patterns =
             patterns(TrackedProcessId::Codex).ok_or_else(|| rootcause::report!("missing Codex patterns"))?;
+
         patterns.cancelled = Some(ObservationPatterns::try_new(vec![Regex::clone(lazy_regex::regex!(
             r"\A■\s+STOP\z|\ACANCEL(?:LED|ED)\z"
         ))])?);
+
         test_that::assert_that!(
             ScreenObserver::new().observe(
                 &patterns,
@@ -519,6 +577,7 @@ mod tests {
             ),
             eq(expected)
         );
+
         Ok(())
     }
 
@@ -533,13 +592,16 @@ mod tests {
         #[case] expected: ScreenObservation<'_>,
     ) -> rootcause::Result<()> {
         let mut terminal = TerminalState::with_scrollback(&TerminalSize::new(80, 13)?, MuxrConfig::new()?.scrollback);
+
         let message = if hard_wrapped {
             "■ Conversation interrupted - use\r\n/feedback if something went wrong"
         } else {
             "■ Conversation interrupted - use /feedback if something went wrong"
         };
+
         let _output = terminal.process(format!("\x1b[{row};1H{message}").as_bytes());
         let patterns = patterns(TrackedProcessId::Codex).ok_or_else(|| rootcause::report!("missing Codex patterns"))?;
+
         test_that::assert_that!(
             ScreenObserver::new().observe(
                 &patterns,
@@ -549,6 +611,7 @@ mod tests {
             ),
             eq(expected)
         );
+
         Ok(())
     }
 
@@ -561,14 +624,17 @@ mod tests {
         let mut rows = ["ordinary output"; SCREEN_TAIL_ROWS];
         rows[0] = first_row;
         rows[SCREEN_TAIL_ROWS - 1] = "Working (1s • esc to interrupt)";
+
         let spans = rows.iter().enumerate().map(|(index, &line)| {
             let continuations = rows
                 .iter()
                 .skip(index.saturating_add(1))
                 .copied()
                 .inspect(|_| joined_rows.set(true));
+
             iter::once(line).chain(continuations)
         });
+
         assert_eq!(
             ScreenObserver::new().observe(&patterns, spans, BusyStart::ScreenOutput, TerminalScreenMode::Normal),
             ScreenObservation::Busy
@@ -581,6 +647,7 @@ mod tests {
         let mut patterns = patterns(TrackedProcessId::Codex).unwrap();
         patterns.cancelled = None;
         let text = "■ Conversation interrupted - use\n/feedback if something went wrong";
+
         assert_eq!(
             ScreenObserver::new().observe(
                 &patterns,

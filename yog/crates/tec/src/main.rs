@@ -218,10 +218,13 @@ fn main() -> rootcause::Result<()> {
     let stdout = io::stdout();
     let stderr = io::stderr();
     let args = cli::get();
+
     if args.has_help() {
         writeln!(&stdout, "{}", include_str!("../help.txt"))?;
+
         return Ok(());
     }
+
     let fix_mode = args.iter().any(|s| matches!(s.as_str(), "--fix" | "fix"));
     let workspace_root = dir::get_workspace_root()?;
 
@@ -229,6 +232,7 @@ fn main() -> rootcause::Result<()> {
         LintScope::Full
     } else {
         let repo = repo::discover(&workspace_root)?;
+
         LintScope::Changed(
             repo.statuses(None)?
                 .iter()
@@ -261,12 +265,14 @@ fn main() -> rootcause::Result<()> {
                 let ctx = &ctx;
                 let mut stdout = &stdout;
                 let mut stderr = &stderr;
+
                 scope.spawn(move || run_and_report(lint_name, path, lint_builder(ctx), &mut stdout, &mut stderr))
             })
             .collect();
 
         let mut failed = false;
         let mut write_error = None;
+
         for handle in handles {
             match handle.join() {
                 Ok(Ok(outcome)) => failed |= outcome.is_err(),
@@ -275,6 +281,7 @@ fn main() -> rootcause::Result<()> {
                 }
                 Err(join_err) => {
                     failed = true;
+
                     if let Err(error) = writeln!(
                         &stderr,
                         "{} error={}",
@@ -286,6 +293,7 @@ fn main() -> rootcause::Result<()> {
                 }
             }
         }
+
         write_error.map_or(Ok(failed), Err)
     })?;
 
@@ -376,6 +384,7 @@ fn run_and_report(
     let start = Instant::now();
     let lint_res = run(path);
     report(lint_name, &lint_res, start.elapsed(), stdout, stderr)?;
+
     Ok(lint_res)
 }
 
@@ -460,6 +469,7 @@ mod tests {
         let lint_result = result_lint(Path::new("/tmp"));
 
         let lint_result = lint_result.0;
+
         assert_that!(
             lint_result.as_ref().map(|success| match success {
                 LintFnSuccess::CmdOutput(_) => "cmd output",
@@ -467,10 +477,12 @@ mod tests {
             }),
             ok(eq("plain message"))
         );
+
         let msg = match lint_result.expect("lint should return a plain message") {
             LintFnSuccess::PlainMsg(msg) => msg,
             LintFnSuccess::CmdOutput(_) => panic!("asserted plain message lint result"),
         };
+
         // Using contains instead of exact match because [`NO_OP`] [`Lint`] returns a colorized [`String`].
         assert_that!(msg, contains_substring(expected));
     }
@@ -482,6 +494,7 @@ mod tests {
         let lint_result = result_lint(Path::new("/tmp"));
 
         let lint_result = lint_result.0;
+
         assert_that!(
             lint_result.as_ref().map(|success| match success {
                 LintFnSuccess::CmdOutput(_) => "cmd output",
@@ -489,10 +502,12 @@ mod tests {
             }),
             ok(eq("plain message"))
         );
+
         let msg = match lint_result.expect("lint should return a plain message") {
             LintFnSuccess::PlainMsg(msg) => msg,
             LintFnSuccess::CmdOutput(_) => panic!("asserted plain message lint result"),
         };
+
         assert_that!(msg, contains_substring("dummy success"));
     }
 

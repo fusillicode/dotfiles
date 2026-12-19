@@ -101,6 +101,7 @@ mod tests {
         SplitRatio::new(config.layout.horizontal_split_ratio.per_mille())?;
         SplitRatio::new(config.layout.vertical_split_ratio.per_mille())?;
         SplitResizeStep::new(config.layout.resize_step.per_mille())?;
+
         Ok(())
     }
 

@@ -109,10 +109,12 @@ impl FromStr for FileToOpen {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let mut parts = s.split(':');
+
         let path = parts
             .next()
             .ok_or_else(|| report!("file path missing"))
             .attach_with(|| format!("str={s}"))?;
+
         let line_nbr = parts
             .next()
             .map(str::parse::<FileCoordinate>)
@@ -120,6 +122,7 @@ impl FromStr for FileToOpen {
             .context("invalid line number")
             .attach_with(|| format!("str={s:?}"))?
             .unwrap_or_default();
+
         let column = parts
             .next()
             .map(str::parse::<FileCoordinate>)
@@ -127,6 +130,7 @@ impl FromStr for FileToOpen {
             .context("invalid column number")
             .attach_with(|| format!("str={s:?}"))?
             .unwrap_or_default();
+
         if !Path::new(path)
             .try_exists()
             .context("error checking if file exists")
@@ -189,6 +193,7 @@ mod tests {
             line_nbr: FileCoordinate::try_new(12).expect("test coordinate should be valid"),
             column: FileCoordinate::try_new(5).expect("test coordinate should be valid"),
         };
+
         assert_eq!(Editor::Hx.open_file_cmd(&file), "':o src/main.rs:12'");
         assert_eq!(
             Editor::Nvim.open_file_cmd(&file),
@@ -247,6 +252,7 @@ mod tests {
             line_nbr: FileCoordinate::default(),
             column: FileCoordinate::default(),
         };
+
         assert_that!(FileToOpen::from_str(&dummy_path), ok(eq(expected)));
 
         let expected = FileToOpen {
@@ -254,20 +260,24 @@ mod tests {
             line_nbr: FileCoordinate::try_new(3).expect("test coordinate should be valid"),
             column: FileCoordinate::default(),
         };
+
         assert_that!(FileToOpen::from_str(&format!("{dummy_path}:3")), ok(eq(expected)));
 
         let input = format!("{dummy_path}:3:7");
+
         let expected = FileToOpen {
             path: dummy_path,
             line_nbr: FileCoordinate::try_new(3).expect("test coordinate should be valid"),
             column: FileCoordinate::try_new(7).expect("test coordinate should be valid"),
         };
+
         assert_that!(FileToOpen::from_str(&input), ok(eq(expected)));
     }
 
     #[test]
     fn test_try_from_errors_when_pane_is_missing() {
         let panes: Vec<WeztermPane> = vec![];
+
         assert_that!(
             (FileToOpen::try_from(("README.md", 999, panes.as_slice()))).map(|_| ()),
             err(displays_as(contains_substring("missing pane")))
@@ -278,6 +288,7 @@ mod tests {
     fn test_try_from_errors_when_relative_file_is_missing() {
         let dir = std::env::current_dir().unwrap();
         let panes = vec![pane_with(1, 1, &dir)];
+
         assert_that!(
             (FileToOpen::try_from(("definitely_missing_12345__file.rs", 1, panes.as_slice()))).map(|_| ()),
             err(displays_as(contains_substring("error parsing file to open")))
@@ -288,11 +299,13 @@ mod tests {
     fn test_try_from_resolves_relative_existing_file() {
         let dir = std::env::current_dir().unwrap();
         let panes = vec![pane_with(7, 1, &dir)];
+
         let expected = FileToOpen {
             path: dir.join("Cargo.toml").to_string_lossy().into_owned(),
             line_nbr: FileCoordinate::default(),
             column: FileCoordinate::default(),
         };
+
         assert_that!(
             FileToOpen::try_from(("Cargo.toml", 7, panes.as_slice())),
             ok(eq(expected))

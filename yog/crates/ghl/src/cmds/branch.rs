@@ -22,6 +22,7 @@ pub fn run(stdout: &mut impl Write) -> rootcause::Result<()> {
     };
 
     let develop_output = issue::develop(&issue.number.to_string(), checkout_branch)?;
+
     writeln!(
         stdout,
         "{} with name={:?}",

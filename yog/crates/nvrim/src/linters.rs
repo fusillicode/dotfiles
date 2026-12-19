@@ -23,12 +23,15 @@ pub fn dict() -> Dictionary {
 fn parser(maybe_output: Option<nvim_oxi::String>) -> Vec<Dictionary> {
     let Some(output) = &maybe_output else {
         notify::warn(format!("sqruff output missing output={maybe_output:?}"));
+
         return vec![];
     };
+
     let output = output.to_string_lossy();
 
     if output.trim().is_empty() {
         notify::warn(format!("sqruff output is an empty string output={maybe_output:?}"));
+
         return vec![];
     }
 
@@ -38,6 +41,7 @@ fn parser(maybe_output: Option<nvim_oxi::String>) -> Vec<Dictionary> {
             notify::error(format!(
                 "error parsing sqruff output | output={output:?} error={err:#?}"
             ));
+
             return vec![];
         }
     };
@@ -130,6 +134,7 @@ mod tests {
             "source": "sqruff".to_string(),
             "severity": DiagnosticSeverity::Warn.to_number(),
         };
+
         assert_that!(res, eq(expected));
     }
 

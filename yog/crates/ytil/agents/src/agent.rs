@@ -151,6 +151,7 @@ impl Agent {
 
     pub fn detect(name: &str) -> Option<Self> {
         let lower = name.to_ascii_lowercase();
+
         if lower.contains("claude") {
             Some(Self::Claude)
         } else if lower.contains("cursor") {
@@ -176,6 +177,7 @@ impl Display for Agent {
             Self::Gemini => "Gemini",
             Self::Opencode => "Opencode",
         };
+
         write!(f, "{repr}")
     }
 }

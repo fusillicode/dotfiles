@@ -33,9 +33,11 @@ pub fn load_sessions() -> rootcause::Result<Vec<Session>> {
 /// Returns an error when the Cursor session store cannot be enumerated.
 pub fn load_sessions_by_key(keys: &[SessionKey]) -> rootcause::Result<Vec<Session>> {
     let requested_ids = session_loader::requested_ids(keys, Agent::Cursor);
+
     if requested_ids.is_empty() {
         return Ok(Vec::new());
     }
+
     let chats_root = dir::build_home_path(Agent::Cursor.sessions_root_path())?;
     let session_paths = session_loader::find_session_paths(&chats_root, is_session_file, |_| false)?;
 
@@ -57,13 +59,16 @@ fn load_session_from_meta_json(meta_path: &Path, requested_ids: Option<&HashSet<
     let session_dir = meta_path
         .parent()
         .map_or_else(|| meta_path.to_path_buf(), Path::to_path_buf);
+
     let session_id = session_dir.file_name().and_then(|name| name.to_str())?;
+
     if requested_ids.is_some_and(|ids| !ids.contains(session_id)) {
         return None;
     }
 
     let json = fs::read_to_string(meta_path).ok()?;
     let mut cursor_session = cursor::parse_chat_meta(&json, session_id.to_owned()).ok()?;
+
     if !cursor_session.has_conversation || !cursor_session.workspace.is_dir() {
         return None;
     }
@@ -73,14 +78,17 @@ fn load_session_from_meta_json(meta_path: &Path, requested_ids: Option<&HashSet<
     let mut session = cursor_session.into_session(session_dir);
     // Cursor writes `prompt_history.json` newest-first.
     session.last_user_prompt = prompts.iter().find(|prompt| !prompt.trim().is_empty()).cloned();
+
     Some(session)
 }
 
 fn read_prompt_history(session_dir: &Path) -> Vec<String> {
     let path = session_dir.join("prompt_history.json");
+
     let Ok(content) = fs::read_to_string(path) else {
         return Vec::new();
     };
+
     serde_json::from_str(&content).unwrap_or_default()
 }
 
@@ -115,13 +123,16 @@ mod tests {
         let dir = tempdir().expect("tempdir should be created");
         let workspace = dir.path().join("work").join("example-project");
         std::fs::create_dir_all(&workspace).expect("workspace should be created");
+
         let meta_path = dir
             .path()
             .join("chats")
             .join("hash")
             .join("session-id")
             .join("meta.json");
+
         write_meta_json(&meta_path, &workspace, true, "Status Line");
+
         std::fs::write(
             meta_path
                 .parent()
@@ -147,6 +158,7 @@ mod tests {
         std::fs::create_dir_all(&workspace).expect("workspace should be created");
         let meta_path = dir.path().join("session-id").join("meta.json");
         write_meta_json(&meta_path, &workspace, true, "Status Line");
+
         std::fs::write(
             meta_path
                 .parent()
@@ -167,12 +179,14 @@ mod tests {
         let dir = tempdir().expect("tempdir should be created");
         let workspace = dir.path().join("work").join("example-project");
         std::fs::create_dir_all(&workspace).expect("workspace should be created");
+
         let meta_path = dir
             .path()
             .join("chats")
             .join("hash")
             .join("session-id")
             .join("meta.json");
+
         write_meta_json(&meta_path, &workspace, false, "Empty");
 
         let sessions = load_sessions_from_paths(&[meta_path], None);
@@ -202,6 +216,7 @@ mod tests {
     fn write_meta_json(path: &Path, workspace: &Path, has_conversation: bool, title: &str) {
         let parent = path.parent().expect("meta.json should have a parent");
         std::fs::create_dir_all(parent).expect("session dir should be created");
+
         std::fs::write(
             path,
             format!(

@@ -241,6 +241,28 @@ pub(super) fn byte_offset(source: &str, position: LineColumn) -> usize {
     line_start.saturating_add(column)
 }
 
+pub(super) fn attached_end_offset(source: &str, ast_end_offset: usize, next_item_start: usize) -> usize {
+    let gap = source.get(ast_end_offset..next_item_start).unwrap_or_default();
+    let mut cursor = 0_usize;
+
+    loop {
+        let rest = gap.get(cursor..).unwrap_or_default();
+
+        let comment = rest
+            .trim_start_matches(|character: char| character.is_whitespace() && character != '\n' && character != '\r');
+
+        let spaces = rest.len().saturating_sub(comment.len());
+
+        let Some(length) = comment_length(comment) else {
+            break;
+        };
+
+        cursor = cursor.saturating_add(spaces).saturating_add(length);
+    }
+
+    ast_end_offset.saturating_add(cursor)
+}
+
 struct Edit {
     range: Range<usize>,
     replacement: String,
@@ -324,28 +346,6 @@ fn attached_start_offset(
     }
 
     attached.unwrap_or(ast_start_offset)
-}
-
-pub(super) fn attached_end_offset(source: &str, ast_end_offset: usize, next_item_start: usize) -> usize {
-    let gap = source.get(ast_end_offset..next_item_start).unwrap_or_default();
-    let mut cursor = 0_usize;
-
-    loop {
-        let rest = gap.get(cursor..).unwrap_or_default();
-
-        let comment = rest
-            .trim_start_matches(|character: char| character.is_whitespace() && character != '\n' && character != '\r');
-
-        let spaces = rest.len().saturating_sub(comment.len());
-
-        let Some(length) = comment_length(comment) else {
-            break;
-        };
-
-        cursor = cursor.saturating_add(spaces).saturating_add(length);
-    }
-
-    ast_end_offset.saturating_add(cursor)
 }
 
 fn comment_length(text: &str) -> Option<usize> {

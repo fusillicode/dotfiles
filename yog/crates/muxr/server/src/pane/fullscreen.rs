@@ -25,9 +25,11 @@ impl PaneFullscreen {
         let Some(pane_id) = self.panes.get(&layout.active_tab).copied() else {
             return layout.pane_layout(size);
         };
+
         if layout.active_pane_id()? != pane_id {
             return layout.pane_layout(size);
         }
+
         let Some(pane) = layout.pane(pane_id) else {
             return layout.pane_layout(size);
         };
@@ -39,20 +41,24 @@ impl PaneFullscreen {
         let Some(pane_id) = self.panes.get(&layout.active_tab).copied() else {
             return Ok(None);
         };
+
         if layout.active_pane_id()? != pane_id || layout.pane(pane_id).is_none() {
             return Ok(None);
         }
+
         Ok(Some(pane_id))
     }
 
     fn toggle_active_pane(&mut self, layout: &SessionLayout) -> rootcause::Result<()> {
         let active_tab = layout.active_tab;
         let active_pane = layout.active_pane_id()?;
+
         if self.panes.get(&active_tab).copied() == Some(active_pane) {
             self.panes.remove(&active_tab);
         } else {
             self.panes.insert(active_tab, active_pane);
         }
+
         Ok(())
     }
 
@@ -78,6 +84,7 @@ pub fn clear_active_tab_for_layout_mutation(state: &mut ClientSessionState<'_>) 
 
 pub fn handle_toggle_active_pane_cmd_client(state: &mut ClientSessionState<'_>) -> rootcause::Result<()> {
     state.pane_fullscreen.toggle_active_pane(state.layout)?;
+
     Ok(())
 }
 
@@ -96,11 +103,13 @@ mod tests {
     #[test]
     fn test_pane_fullscreen_toggle_active_pane_when_inactive_enters_fullscreen_layout() -> rootcause::Result<()> {
         let mut layout = crate::state::test_helpers::layout("default")?;
+
         let pane_id = layout.split_active_pane(
             MuxrConfig::new()?.layout,
             crate::state::test_helpers::metadata("sh", 2),
             crate::pane::split::PaneSplitAxis::Vertical,
         )?;
+
         let mut fullscreen = PaneFullscreen::default();
 
         fullscreen.toggle_active_pane(&layout)?;
@@ -119,6 +128,7 @@ mod tests {
                 id: pane_id,
             }])
         );
+
         Ok(())
     }
 
@@ -131,17 +141,20 @@ mod tests {
         fullscreen.toggle_active_pane(&layout)?;
 
         assert_that!(fullscreen.visible_pane_id(&layout)?, eq(None));
+
         Ok(())
     }
 
     #[test]
     fn test_pane_fullscreen_visible_pane_id_when_focus_changed_returns_none() -> rootcause::Result<()> {
         let mut layout = crate::state::test_helpers::layout("default")?;
+
         layout.split_active_pane(
             MuxrConfig::new()?.layout,
             crate::state::test_helpers::metadata("sh", 2),
             crate::pane::split::PaneSplitAxis::Vertical,
         )?;
+
         let mut fullscreen = PaneFullscreen::default();
         fullscreen.toggle_active_pane(&layout)?;
 
@@ -151,6 +164,7 @@ mod tests {
         )?;
 
         assert_that!(fullscreen.visible_pane_id(&layout)?, eq(None));
+
         Ok(())
     }
 
@@ -159,14 +173,17 @@ mod tests {
     {
         let mut layout = crate::state::test_helpers::layout("default")?;
         let tab_a = layout.active_tab;
+
         let pane_a = layout.split_active_pane(
             MuxrConfig::new()?.layout,
             crate::state::test_helpers::metadata("sh", 2),
             crate::pane::split::PaneSplitAxis::Vertical,
         )?;
+
         let mut fullscreen = PaneFullscreen::default();
         fullscreen.toggle_active_pane(&layout)?;
         let _pane_b = layout.create_tab(crate::state::test_helpers::metadata("sh", 3))?;
+
         layout.split_active_pane(
             MuxrConfig::new()?.layout,
             crate::state::test_helpers::metadata("sh", 4),
@@ -182,12 +199,14 @@ mod tests {
         assert_that!(focused_tab_layout.borders().len(), eq(1));
         assert_that!(restored_fullscreen_layout.regions()[0].id, eq(pane_a));
         assert_that!(restored_fullscreen_layout.borders(), eq(&[]));
+
         Ok(())
     }
 
     #[test]
     fn test_pane_fullscreen_pane_layout_when_inactive_uses_real_layout() -> rootcause::Result<()> {
         let mut layout = crate::state::test_helpers::layout("default")?;
+
         layout.split_active_pane(
             MuxrConfig::new()?.layout,
             crate::state::test_helpers::metadata("sh", 2),
@@ -198,6 +217,7 @@ mod tests {
 
         assert_that!(pane_layout.regions().len(), eq(2));
         assert_that!(pane_layout.borders().len(), eq(1));
+
         Ok(())
     }
 
@@ -206,11 +226,13 @@ mod tests {
     -> rootcause::Result<()> {
         let mut layout = crate::state::test_helpers::layout("default")?;
         let tab_a = layout.active_tab;
+
         let pane_a = layout.split_active_pane(
             MuxrConfig::new()?.layout,
             crate::state::test_helpers::metadata("sh", 2),
             crate::pane::split::PaneSplitAxis::Vertical,
         )?;
+
         let mut fullscreen = PaneFullscreen::default();
         fullscreen.toggle_active_pane(&layout)?;
         layout.create_tab(crate::state::test_helpers::metadata("sh", 3))?;
@@ -221,9 +243,11 @@ mod tests {
             fullscreen.clear_active_tab(&layout),
             eq(PaneFullscreenChange::Unchanged)
         );
+
         layout.focus_tab(tab_a)?;
 
         assert_that!(fullscreen.visible_pane_id(&layout)?, eq(Some(pane_a)));
+
         Ok(())
     }
 
@@ -231,11 +255,13 @@ mod tests {
     fn test_pane_ids_include_visible_when_pane_is_hidden_by_fullscreen_returns_false() -> rootcause::Result<()> {
         let mut layout = crate::state::test_helpers::layout("default")?;
         let hidden_pane = PaneId::new(1)?;
+
         let visible_pane = layout.split_active_pane(
             MuxrConfig::new()?.layout,
             crate::state::test_helpers::metadata("sh", 2),
             crate::pane::split::PaneSplitAxis::Vertical,
         )?;
+
         let mut fullscreen = PaneFullscreen::default();
         fullscreen.toggle_active_pane(&layout)?;
         let terminal_size = TerminalSize::new(80, 24)?;
@@ -257,6 +283,7 @@ mod tests {
             )?,
             eq(ClientRenderDmg::pane(visible_pane))
         );
+
         Ok(())
     }
 }

@@ -28,6 +28,7 @@ impl PaneBorder {
         second_regions: &[PaneRegion],
     ) -> rootcause::Result<Self> {
         let mut owner_cells = Vec::new();
+
         for offset in 0..len {
             let cell_position = match axis {
                 PaneBorderAxis::Horizontal => PanePosition {
@@ -45,6 +46,7 @@ impl PaneBorder {
                     col: position.col,
                 },
             };
+
             let pane_ids = first_regions
                 .iter()
                 .chain(second_regions)
@@ -53,6 +55,7 @@ impl PaneBorder {
                 })
                 .map(|region| region.id)
                 .collect::<Vec<_>>();
+
             if !pane_ids.is_empty() {
                 owner_cells.push(PaneBorderCellOwners { offset, pane_ids });
             }
@@ -102,10 +105,12 @@ impl PaneBorder {
         match self.axis {
             PaneBorderAxis::Horizontal if position.row == self.position.row => {
                 let offset = position.col.checked_sub(self.position.col)?;
+
                 (offset < self.len).then_some(offset)
             }
             PaneBorderAxis::Vertical if position.col == self.position.col => {
                 let offset = position.row.checked_sub(self.position.row)?;
+
                 (offset < self.len).then_some(offset)
             }
             PaneBorderAxis::Horizontal | PaneBorderAxis::Vertical => None,
@@ -169,21 +174,26 @@ pub fn paste_borders_in_rows(
         config.attention_panes,
         config.border_mode,
     )?;
+
     for ((row, col), cell) in border_cells {
         if !include_row(row) {
             continue;
         }
+
         let target_row = rows
             .get_mut(usize::from(row))
             .ok_or_else(|| report!("muxr pane border row outside composite frame"))?;
+
         let target = target_row
             .get_mut(usize::from(col))
             .ok_or_else(|| report!("muxr pane border col outside composite frame"))?;
+
         *target = RenderCell::narrow(
             cell.shape.glyph(),
             cell.visual.style(config.styles, config.pane_attention),
         );
     }
+
     Ok(())
 }
 
@@ -205,6 +215,7 @@ impl BorderCellOwner {
                 let contains_col = col >= start_col && col <= end_col;
                 let touches_top = position.row.checked_add(1) == Some(region.area.origin.row) && contains_col;
                 let touches_bottom = region.area.end_row() == Some(position.row) && contains_col;
+
                 if touches_top || touches_bottom {
                     Self::Owned
                 } else {
@@ -218,6 +229,7 @@ impl BorderCellOwner {
                 let contains_row = row >= start_row && row <= end_row;
                 let touches_left = position.col.checked_add(1) == Some(region.area.origin.col) && contains_row;
                 let touches_right = region.area.end_col() == Some(position.col) && contains_row;
+
                 if touches_left || touches_right {
                     Self::Owned
                 } else {
@@ -241,6 +253,7 @@ fn compose_border_cells(
     border_mode: BorderRenderMode,
 ) -> rootcause::Result<BBTreeMap<(u16, u16), BorderCell>> {
     let mut cells = BBTreeMap::new();
+
     for border in borders {
         match border.axis() {
             PaneBorderAxis::Horizontal => {
@@ -249,8 +262,10 @@ fn compose_border_cells(
                         .col()
                         .checked_add(offset)
                         .ok_or_else(|| report!("muxr horizontal pane border col overflowed"))?;
+
                     let visual =
                         border_visual_for_cell(border, border.row(), col, active_pane, attention_panes, border_mode);
+
                     add_border_cell(&mut cells, border.row(), col, border.axis(), visual);
                 }
             }
@@ -259,15 +274,19 @@ fn compose_border_cells(
                     .row()
                     .checked_add(border.len())
                     .ok_or_else(|| report!("muxr vertical pane border end overflowed"))?;
+
                 for row in border.row()..end_row {
                     let visual =
                         border_visual_for_cell(border, row, border.col(), active_pane, attention_panes, border_mode);
+
                     add_border_cell(&mut cells, row, border.col(), border.axis(), visual);
                 }
             }
         }
     }
+
     add_adjacent_border_junctions(&mut cells);
+
     Ok(cells)
 }
 
@@ -294,6 +313,7 @@ fn add_adjacent_border_junctions(cells: &mut BBTreeMap<(u16, u16), BorderCell>) 
     // Nested splits place child borders next to parent borders, not always on the same cell; compose those
     // neighbor edges so the rendered frame uses connected junction glyphs instead of detached line segments.
     let base_cells = cells.clone();
+
     for ((row, col), cell) in &base_cells {
         if cell.shape.horizontal_state() == BorderAxisEdgeState::Present {
             if let Some(left_col) = col.checked_sub(1)
@@ -303,6 +323,7 @@ fn add_adjacent_border_junctions(cells: &mut BBTreeMap<(u16, u16), BorderCell>) 
             {
                 merge_border_edge(cells, (*row, left_col), BorderCellEdge::Right, cell.visual);
             }
+
             if let Some(right_col) = col.checked_add(1)
                 && base_cells
                     .get(&(*row, right_col))
@@ -311,6 +332,7 @@ fn add_adjacent_border_junctions(cells: &mut BBTreeMap<(u16, u16), BorderCell>) 
                 merge_border_edge(cells, (*row, right_col), BorderCellEdge::Left, cell.visual);
             }
         }
+
         if cell.shape.vertical_state() == BorderAxisEdgeState::Present {
             if let Some(up_row) = row.checked_sub(1)
                 && base_cells
@@ -319,6 +341,7 @@ fn add_adjacent_border_junctions(cells: &mut BBTreeMap<(u16, u16), BorderCell>) 
             {
                 merge_border_edge(cells, (up_row, *col), BorderCellEdge::Down, cell.visual);
             }
+
             if let Some(down_row) = row.checked_add(1)
                 && base_cells
                     .get(&(down_row, *col))
@@ -351,8 +374,10 @@ fn border_visual_for_cell(
     border_mode: BorderRenderMode,
 ) -> BorderVisual {
     let position = PanePosition { row, col };
+
     let owned_by_active_pane =
         active_pane.is_some_and(|pane_id| border.ownership(position, *pane_id) == BorderCellOwner::Owned);
+
     let owned_by_attention_pane = attention_panes
         .iter()
         .any(|pane_id| active_pane != Some(pane_id) && border.ownership(position, *pane_id) == BorderCellOwner::Owned);
@@ -474,6 +499,7 @@ impl BorderCellShape {
     const fn from_edges(edges: (BorderEdgeState, BorderEdgeState, BorderEdgeState, BorderEdgeState)) -> Self {
         use BorderEdgeState::Absent as A;
         use BorderEdgeState::Present as P;
+
         match edges {
             (A, A, A, A) => Self::Empty,
             (P, A, A, A) => Self::Up,
@@ -721,6 +747,7 @@ mod tests {
     ) -> rootcause::Result<()> {
         let active_pane = PaneId::new(1)?;
         let active_region = pane_region(active_pane, 2, 2, 1, 1, 1);
+
         let border = PaneBorder::with_adjacent_regions(
             axis,
             PanePosition {
@@ -742,6 +769,7 @@ mod tests {
             ),
             eq(BorderCellOwner::Owned)
         );
+
         Ok(())
     }
 
@@ -758,6 +786,7 @@ mod tests {
     ) -> rootcause::Result<()> {
         let active_pane = PaneId::new(1)?;
         let active_region = pane_region(active_pane, 2, 2, 1, 1, 1);
+
         let border = PaneBorder::with_adjacent_regions(
             axis,
             PanePosition {
@@ -779,6 +808,7 @@ mod tests {
             ),
             eq(BorderCellOwner::Unowned)
         );
+
         Ok(())
     }
 
@@ -857,6 +887,7 @@ mod tests {
         let size = TerminalSize::new(80, 24)?;
         let borders = fixture.borders()?;
         let mut rows = empty_render_rows(&size);
+
         crate::pane::borders::tests::paste_borders(
             &mut rows,
             MuxrConfig::new()?.pane_borders,
@@ -866,6 +897,7 @@ mod tests {
             &[],
             BorderRenderMode::Focus,
         )?;
+
         let border_cells = crate::pane::borders::tests::compose_border_cells(
             &borders,
             Some(&active_pane),
@@ -874,21 +906,25 @@ mod tests {
         )?;
 
         let (row, col, glyph) = expected_focused_cell;
+
         let cell = rows
             .get(usize::from(row))
             .and_then(|row| row.get(usize::from(col)))
             .ok_or_else(|| report!("expected focused border cell").attach(format!("row={row} col={col}")))?;
+
         assert_that!(cell.text(), eq(glyph));
         assert_that!(
             self::border_cell_at(&border_cells, row, col)?.visual,
             eq(BorderVisual::Focused)
         );
+
         Ok(())
     }
 
     #[test]
     fn test_paste_borders_when_borders_are_rendered_uses_box_drawing_style() -> rootcause::Result<()> {
         let mut rows = empty_render_rows(&TerminalSize::new(3, 3)?);
+
         let borders = vec![
             PaneBorder::with_adjacent_regions(PaneBorderAxis::Vertical, PanePosition { row: 0, col: 1 }, 3, &[], &[])?,
             PaneBorder::with_adjacent_regions(
@@ -909,6 +945,7 @@ mod tests {
             &[],
             BorderRenderMode::Focus,
         )?;
+
         let border_cells =
             crate::pane::borders::tests::compose_border_cells(&borders, None, &[], BorderRenderMode::Focus)?;
 
@@ -916,10 +953,12 @@ mod tests {
             .first()
             .and_then(|row| row.get(1))
             .ok_or_else(|| report!("expected vertical border cell"))?;
+
         let horizontal_cell = rows
             .get(1)
             .and_then(|row| row.first())
             .ok_or_else(|| report!("expected horizontal border cell"))?;
+
         let junction_cell = rows
             .get(1)
             .and_then(|row| row.get(1))
@@ -932,6 +971,7 @@ mod tests {
             self::border_cell_at(&border_cells, 0, 1)?.visual,
             eq(BorderVisual::Default)
         );
+
         Ok(())
     }
 
@@ -945,6 +985,7 @@ mod tests {
         let mut rows = empty_render_rows(&TerminalSize::new(3, 3)?);
         let active_pane = PaneId::new(1)?;
         let active_region = pane_region(active_pane, 0, 0, 3, 1, 1);
+
         let border = PaneBorder::with_adjacent_regions(
             PaneBorderAxis::Vertical,
             PanePosition { row: 0, col: 1 },
@@ -959,6 +1000,7 @@ mod tests {
             &[],
             mode,
         )?;
+
         crate::pane::borders::tests::paste_borders(
             &mut rows,
             MuxrConfig::new()?.pane_borders,
@@ -976,6 +1018,7 @@ mod tests {
 
         assert_that!(border_cell.text(), eq("│"));
         assert_that!(self::border_cell_at(&border_cells, 0, 1)?.visual, eq(expected_visual));
+
         Ok(())
     }
 
@@ -985,6 +1028,7 @@ mod tests {
         let active_pane = PaneId::new(1)?;
         let attention_pane = PaneId::new(2)?;
         let attention_region = pane_region(attention_pane, 0, 0, 3, 1, 1);
+
         let border = PaneBorder::with_adjacent_regions(
             PaneBorderAxis::Vertical,
             PanePosition { row: 0, col: 1 },
@@ -999,6 +1043,7 @@ mod tests {
             std::slice::from_ref(&attention_pane),
             BorderRenderMode::Focus,
         )?;
+
         crate::pane::borders::tests::paste_borders(
             &mut rows,
             MuxrConfig::new()?.pane_borders,
@@ -1019,6 +1064,7 @@ mod tests {
             self::border_cell_at(&border_cells, 0, 1)?.visual,
             eq(BorderVisual::Attention)
         );
+
         Ok(())
     }
 
@@ -1034,6 +1080,7 @@ mod tests {
         let attention_pane = PaneId::new(2)?;
         let active_region = pane_region(active_pane, 0, 0, 3, 1, 1);
         let attention_region = pane_region(attention_pane, 0, 2, 3, 1, 1);
+
         let border = PaneBorder::with_adjacent_regions(
             PaneBorderAxis::Vertical,
             PanePosition { row: 0, col: 1 },
@@ -1048,6 +1095,7 @@ mod tests {
             std::slice::from_ref(&attention_pane),
             mode,
         )?;
+
         crate::pane::borders::tests::paste_borders(
             &mut rows,
             MuxrConfig::new()?.pane_borders,
@@ -1065,6 +1113,7 @@ mod tests {
 
         assert_that!(border_cell.text(), eq("│"));
         assert_that!(self::border_cell_at(&border_cells, 0, 1)?.visual, eq(expected_visual));
+
         Ok(())
     }
 
@@ -1078,6 +1127,7 @@ mod tests {
         let mut rows = empty_render_rows(&TerminalSize::new(3, 3)?);
         let active_pane = PaneId::new(1)?;
         let active_region = pane_region(active_pane, 0, 0, 3, 1, 1);
+
         let border = PaneBorder::with_adjacent_regions(
             PaneBorderAxis::Vertical,
             PanePosition { row: 0, col: 1 },
@@ -1092,6 +1142,7 @@ mod tests {
             std::slice::from_ref(&active_pane),
             mode,
         )?;
+
         crate::pane::borders::tests::paste_borders(
             &mut rows,
             MuxrConfig::new()?.pane_borders,
@@ -1109,6 +1160,7 @@ mod tests {
 
         assert_that!(border_cell.text(), eq("│"));
         assert_that!(self::border_cell_at(&border_cells, 0, 1)?.visual, eq(expected_visual));
+
         Ok(())
     }
 
@@ -1122,6 +1174,7 @@ mod tests {
         let mut rows = empty_render_rows(&TerminalSize::new(3, 3)?);
         let active_pane = PaneId::new(1)?;
         let active_region = pane_region(active_pane, 1, 0, 1, 3, 1);
+
         let horizontal_border = PaneBorder::with_adjacent_regions(
             PaneBorderAxis::Horizontal,
             PanePosition { row: 0, col: 0 },
@@ -1134,7 +1187,9 @@ mod tests {
             PaneBorder::with_adjacent_regions(PaneBorderAxis::Vertical, PanePosition { row: 0, col: 0 }, 3, &[], &[])?,
             horizontal_border,
         ];
+
         let border_cells = crate::pane::borders::tests::compose_border_cells(&borders, Some(&active_pane), &[], mode)?;
+
         crate::pane::borders::tests::paste_borders(
             &mut rows,
             MuxrConfig::new()?.pane_borders,
@@ -1152,6 +1207,7 @@ mod tests {
 
         assert_that!(border_cell.text(), eq("┼"));
         assert_that!(self::border_cell_at(&border_cells, 0, 0)?.visual, eq(expected_visual));
+
         Ok(())
     }
 
@@ -1167,6 +1223,7 @@ mod tests {
         let active_pane = PaneId::new(2)?;
         let top_right_region = pane_region(top_right_pane, 0, 2, 1, 1, 1);
         let active_region = pane_region(active_pane, 2, 2, 1, 1, 2);
+
         let border = PaneBorder::with_adjacent_regions(
             PaneBorderAxis::Vertical,
             PanePosition { row: 0, col: 1 },
@@ -1181,6 +1238,7 @@ mod tests {
             &[],
             mode,
         )?;
+
         crate::pane::borders::tests::paste_borders(
             &mut rows,
             MuxrConfig::new()?.pane_borders,
@@ -1195,10 +1253,12 @@ mod tests {
             .first()
             .and_then(|row| row.get(1))
             .ok_or_else(|| report!("expected top vertical border segment"))?;
+
         let corner_segment = rows
             .get(1)
             .and_then(|row| row.get(1))
             .ok_or_else(|| report!("expected active corner border segment"))?;
+
         let active_segment = rows
             .get(2)
             .and_then(|row| row.get(1))
@@ -1213,6 +1273,7 @@ mod tests {
         );
         assert_that!(self::border_cell_at(&border_cells, 1, 1)?.visual, eq(expected_visual));
         assert_that!(self::border_cell_at(&border_cells, 2, 1)?.visual, eq(expected_visual));
+
         Ok(())
     }
 
@@ -1229,6 +1290,7 @@ mod tests {
 
     fn empty_render_rows(size: &TerminalSize) -> Vec<Vec<RenderCell>> {
         let blank = RenderCell::narrow(" ", RenderStyle::default());
+
         (0..size.rows())
             .map(|_| vec![blank.clone(); usize::from(size.cols())])
             .collect()

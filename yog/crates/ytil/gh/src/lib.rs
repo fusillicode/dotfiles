@@ -123,21 +123,27 @@ pub fn get_repo_urls(repo_path: &Path) -> rootcause::Result<Vec<Url>> {
     let repo = ytil_git::repo::discover(repo_path)
         .context("error opening repo")
         .attach_with(|| format!("path={}", repo_path.display()))?;
+
     let mut repo_urls = vec![];
+
     for remote_name in repo.remotes()?.iter().filter_map(Result::ok).flatten() {
         let remote = repo
             .find_remote(remote_name)
             .context("error finding remote")
             .attach_with(|| format!("remote={remote_name:?}"))?;
+
         let remote_url = remote
             .url()
             .context("error invalid remote URL UTF-8")
             .attach_with(|| format!("remote={remote_name:?}"))?;
+
         let repo_url = parse_github_url_from_git_remote_url(remote_url)
             .context("error parsing remote URL")
             .attach_with(|| format!("remote={remote_name:?}"))?;
+
         repo_urls.push(repo_url);
     }
+
     Ok(repo_urls)
 }
 
@@ -152,6 +158,7 @@ pub fn get_repo_urls(repo_path: &Path) -> rootcause::Result<Vec<Url>> {
 fn parse_github_url_from_git_remote_url(git_remote_url: &str) -> rootcause::Result<Url> {
     if let Ok(mut url) = Url::parse(git_remote_url) {
         url.set_path(url.clone().path().trim_end_matches(".git"));
+
         return Ok(url);
     }
 
@@ -181,6 +188,7 @@ fn extract_pr_id_form_url(url: &Url) -> rootcause::Result<String> {
         .host_str()
         .ok_or_else(|| report!("error extracting host from URL"))
         .attach_with(|| format!("url={url}"))?;
+
     if host != GITHUB_HOST {
         Err(report!("error host mismatch"))
             .attach_with(|| format!("host={host:?} expected={GITHUB_HOST:?} URL={url}"))?;
@@ -220,6 +228,7 @@ fn extract_pr_id_form_url(url: &Url) -> rootcause::Result<String> {
                         report!("error empty PR ID").attach(format!("url={url} path_segments={path_segments:#?}"))
                     );
                 }
+
                 Ok((*pr_id).to_string())
             })?),
         [] => Err(report!("error missing PR ID prefix").attach(format!(
@@ -241,6 +250,7 @@ mod tests {
     #[test]
     fn test_extract_pr_id_form_url_returns_the_expected_error_when_host_cannot_be_extracted() {
         let url = Url::parse("mailto:foo@bar.com").unwrap();
+
         assert_that!(
             (extract_pr_id_form_url(&url)).map(|_| ()),
             err(result_of!(
@@ -253,6 +263,7 @@ mod tests {
     #[test]
     fn test_extract_pr_id_form_url_returns_the_expected_error_when_url_is_not_from_github() {
         let url = Url::parse("https://foo.bar").unwrap();
+
         assert_that!(
             (extract_pr_id_form_url(&url)).map(|_| ()),
             err(result_of!(
@@ -265,6 +276,7 @@ mod tests {
     #[test]
     fn test_extract_pr_id_form_url_returns_the_expected_error_when_url_doesnt_have_path_segments() {
         let url = Url::parse(&format!("https://{GITHUB_HOST}")).unwrap();
+
         assert_that!(
             (extract_pr_id_form_url(&url)).map(|_| ()),
             err(result_of!(
@@ -277,6 +289,7 @@ mod tests {
     #[test]
     fn test_extract_pr_id_form_url_returns_the_expected_error_when_url_doesnt_have_pr_id() {
         let url = Url::parse(&format!("https://{GITHUB_HOST}/pull")).unwrap();
+
         assert_that!(
             (extract_pr_id_form_url(&url)).map(|_| ()),
             err(result_of!(
@@ -289,6 +302,7 @@ mod tests {
     #[test]
     fn test_extract_pr_id_form_url_returns_the_expected_error_when_url_doenst_have_the_expected_pr_id_prefix() {
         let url = Url::parse(&format!("https://{GITHUB_HOST}/foo")).unwrap();
+
         assert_that!(
             (extract_pr_id_form_url(&url)).map(|_| ()),
             err(result_of!(
@@ -301,6 +315,7 @@ mod tests {
     #[test]
     fn test_extract_pr_id_form_url_returns_the_expected_error_when_url_has_multiple_pr_id_prefixes() {
         let url = Url::parse(&format!("https://{GITHUB_HOST}/pull/42/pull/43")).unwrap();
+
         assert_that!(
             (extract_pr_id_form_url(&url)).map(|_| ()),
             err(result_of!(
@@ -335,12 +350,14 @@ mod tests {
             "https://{GITHUB_HOST}/<OWNER>/<REPO>/actions/runs/<RUN_ID>?pr=42"
         ))
         .unwrap();
+
         assert_eq!(extract_pr_id_form_url(&url).unwrap(), "42");
 
         let url = Url::parse(&format!(
             "https://{GITHUB_HOST}/<OWNER>/<REPO>/actions/runs/<RUN_ID>/job/<JOB_ID>?pr=42"
         ))
         .unwrap();
+
         assert_eq!(extract_pr_id_form_url(&url).unwrap(), "42");
     }
 
