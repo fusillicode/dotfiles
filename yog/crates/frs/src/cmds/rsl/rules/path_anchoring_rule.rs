@@ -25,7 +25,6 @@ use crate::cmds::rsl::engine::FileContext;
 use crate::cmds::rsl::mod_resolution::ResolutionError;
 use crate::cmds::rsl::rules::Rule;
 use crate::cmds::rsl::rules::common;
-use crate::cmds::rsl::source::SourceEditor;
 
 pub(super) struct PathAnchoringRule;
 
@@ -39,10 +38,7 @@ impl Rule for PathAnchoringRule {
     }
 
     fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {
-        let mut plan = RulePlan {
-            edits: SourceEditor::new(ctx.source),
-            findings: Vec::new(),
-        };
+        let mut plan = RulePlan::new(ctx.source);
 
         let mut visitor = RelativeModuleReferences {
             test_module: false,
@@ -68,10 +64,7 @@ impl Rule for PathAnchoringRule {
             let path = ctx.path;
 
             match ctx.modules()?.anchor(path, &prefix.inline_modules, prefix.parents) {
-                Ok(replacement) => {
-                    plan.edits.replace_span(prefix.span, replacement)?;
-                    plan.record_fixable(&change);
-                }
+                Ok(replacement) => plan.replace(&change, replacement)?,
                 Err(reason) => plan.record_blocked(&change, module_context_reason(&reason)),
             }
         }

@@ -27,7 +27,6 @@ use crate::cmds::rsl::analysis::RulePlan;
 use crate::cmds::rsl::engine::FileContext;
 use crate::cmds::rsl::rules::Rule;
 use crate::cmds::rsl::source;
-use crate::cmds::rsl::source::SourceEditor;
 
 pub(super) struct BlankLinesRule;
 
@@ -37,10 +36,7 @@ impl Rule for BlankLinesRule {
     }
 
     fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {
-        let mut plan = RulePlan {
-            edits: SourceEditor::new(ctx.source),
-            findings: Vec::new(),
-        };
+        let mut plan = RulePlan::new(ctx.source);
 
         let mut visitor = Spacing::default();
 

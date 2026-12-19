@@ -1,0 +1,28 @@
+---
+source: crates/frs/tests/rsl_rewrite.rs
+expression: "&rewritten"
+input_file: crates/frs/tests/snapshots/log_message_case.rs
+---
+fn run() {
+    info!("Starting"; "id" => id);
+    tracing::warn!(user_id = %id, "Payment failed");
+
+    tracing::error!(
+        kind = "server_error",
+        summary = "unchanged",
+        "Server stopped"
+    );
+
+    debug!(target: "worker", "Loading {}", "config");
+    trace!(?id, r#"Reading {path}"#);
+    log::info!(format!("Received {count}"));
+    warn!("{} failed", "unchanged");
+    debug!("Ready");
+    error!(kind = "no message");
+    warn!(message);
+    warn!(concat!("bad ", "{}"), "argument");
+    info!(key = "value"; "Log message");
+    info!(target: "worker", ?id);
+    unrelated!("unchanged");
+    report!("unrelated error");
+}

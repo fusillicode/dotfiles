@@ -98,10 +98,7 @@ impl Rule for ItemOrderingRule {
     }
 
     fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {
-        let mut plan = RulePlan {
-            edits: SourceEditor::new(ctx.source),
-            findings: Vec::new(),
-        };
+        let mut plan = RulePlan::new(ctx.source);
 
         let test_ordering = TestOrdering::from(ctx.path);
 

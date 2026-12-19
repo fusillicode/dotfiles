@@ -43,7 +43,6 @@ use crate::cmds::rsl::rules::common::import_resolution;
 use crate::cmds::rsl::rules::common::module_idx;
 use crate::cmds::rsl::rules::common::module_idx::ModuleIdx;
 use crate::cmds::rsl::rules::common::module_idx::ModuleScope;
-use crate::cmds::rsl::source::SourceEditor;
 
 pub(super) struct ImportAliasingRule;
 
@@ -53,10 +52,7 @@ impl Rule for ImportAliasingRule {
     }
 
     fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {
-        let mut plan = RulePlan {
-            edits: SourceEditor::new(ctx.source),
-            findings: Vec::new(),
-        };
+        let mut plan = RulePlan::new(ctx.source);
 
         let idx = common::module_idx(ctx.file);
 

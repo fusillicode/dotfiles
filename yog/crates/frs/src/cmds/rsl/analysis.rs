@@ -26,7 +26,25 @@ pub(super) struct RulePlan<'source> {
     pub(super) findings: Vec<Finding>,
 }
 
-impl RulePlan<'_> {
+impl<'source> RulePlan<'source> {
+    pub(super) const fn new(source: &'source str) -> Self {
+        Self {
+            edits: SourceEditor::new(source),
+            findings: Vec::new(),
+        }
+    }
+
+    pub(super) fn replace(
+        &mut self,
+        change: &impl RuleChange,
+        replacement: impl Into<String>,
+    ) -> rootcause::Result<()> {
+        self.edits.replace_span(change.span(), replacement)?;
+        self.record_fixable(change);
+
+        Ok(())
+    }
+
     pub(super) fn record_fixable(&mut self, change: &impl RuleChange) {
         self.record(change, FixStatus::Fixable);
     }
@@ -114,10 +132,7 @@ mod tests {
             replacement: "new",
         };
 
-        let mut plan = RulePlan {
-            edits: SourceEditor::new("old"),
-            findings: Vec::new(),
-        };
+        let mut plan = RulePlan::new("old");
 
         plan.record_blocked(&change, CustomReason);
 

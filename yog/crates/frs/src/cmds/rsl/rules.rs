@@ -10,6 +10,7 @@ use call_qualification_rule::CallQualificationRule;
 use import_aliasing_rule::ImportAliasingRule;
 use item_ordering_rule::ItemOrderingRule;
 use item_qualification_rule::ItemQualificationRule;
+use message_case_rule::MessageCaseRule;
 use path_anchoring_rule::PathAnchoringRule;
 use rootcause::Report;
 use rootcause::report;
@@ -23,6 +24,7 @@ mod common;
 mod import_aliasing_rule;
 mod item_ordering_rule;
 mod item_qualification_rule;
+mod message_case_rule;
 mod path_anchoring_rule;
 
 pub(super) static BLANK_LINES_RULE: &dyn Rule = &BlankLinesRule;
@@ -34,6 +36,8 @@ static RULES: &[&dyn Rule] = &[
     &CallQualificationRule::Standalone,
     &ItemQualificationRule,
     &ItemOrderingRule,
+    &MessageCaseRule::Error,
+    &MessageCaseRule::Log,
     BLANK_LINES_RULE,
 ];
 

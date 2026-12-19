@@ -38,7 +38,6 @@ use crate::cmds::rsl::rules::common::module_idx::ScopeInfo;
 use crate::cmds::rsl::rules::common::path_resolution;
 use crate::cmds::rsl::rules::import_aliasing_rule;
 use crate::cmds::rsl::rules::import_aliasing_rule::CallEffects;
-use crate::cmds::rsl::source::SourceEditor;
 
 pub(super) enum CallQualificationRule {
     Standalone,
@@ -55,10 +54,7 @@ impl Rule for CallQualificationRule {
     }
 
     fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {
-        let mut plan = RulePlan {
-            edits: SourceEditor::new(ctx.source),
-            findings: Vec::new(),
-        };
+        let mut plan = RulePlan::new(ctx.source);
 
         let idx = common::module_idx(ctx.file);
 
@@ -141,10 +137,7 @@ impl CallPlan {
         plan: &mut RulePlan<'_>,
     ) -> rootcause::Result<()> {
         for rewrite in self.rewrites {
-            plan.edits
-                .replace_span(rewrite.change.span, &rewrite.change.expected_path)?;
-
-            plan.record_fixable(&rewrite.change);
+            plan.replace(&rewrite.change, &rewrite.change.expected_path)?;
         }
 
         let removed_ranges = self

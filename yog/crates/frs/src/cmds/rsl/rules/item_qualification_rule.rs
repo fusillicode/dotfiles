@@ -100,10 +100,7 @@ impl Rule for ItemQualificationRule {
     }
 
     fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {
-        let mut plan = RulePlan {
-            edits: SourceEditor::new(ctx.source),
-            findings: Vec::new(),
-        };
+        let mut plan = RulePlan::new(ctx.source);
 
         let idx = common::module_idx(ctx.file);
 
@@ -119,15 +116,6 @@ struct Change<'path> {
     span: Span,
     path: &'path str,
     name: &'path str,
-}
-
-impl Change<'_> {
-    fn add_to_plan(&self, plan: &mut RulePlan<'_>) -> rootcause::Result<()> {
-        plan.edits.replace_span(self.span, self.name)?;
-        plan.record_fixable(self);
-
-        Ok(())
-    }
 }
 
 impl RuleChange for Change<'_> {
@@ -284,7 +272,7 @@ fn analyze_scope(
             continue;
         }
 
-        change.add_to_plan(plan)?;
+        plan.replace(&change, change.name)?;
 
         if needs_import {
             planned_imports.insert(target, name.clone());

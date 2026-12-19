@@ -12,6 +12,8 @@ enum Pipeline {
 }
 
 #[rstest::rstest]
+#[case::error_message_case("error-message-case")]
+#[case::log_message_case("log-message-case")]
 #[case::blank_lines("blank-lines")]
 #[case::item_ordering("item-ordering")]
 #[case::call_qualification("call-qualification")]
@@ -128,6 +130,8 @@ fn test_rsl_when_rewriting_applies_edits_then_formats_and_spaces_once(#[case] op
 }
 
 #[rstest::rstest]
+#[case::error_message_case("error-message-case")]
+#[case::log_message_case("log-message-case")]
 #[case::blank_lines("blank-lines")]
 #[case::item_ordering("item-ordering")]
 #[case::call_qualification("call-qualification")]
@@ -151,6 +155,30 @@ fn test_rsl_when_reporting_each_rule_preserves_the_source(#[case] rule: &str) {
     assert_eq!(fs::read(&path).unwrap(), original);
     assert!(!output.stdout.is_empty(), "{output:?}");
     assert!(String::from_utf8(output.stdout).unwrap().contains(&format!("[{rule}")));
+}
+
+#[test]
+fn test_rsl_when_using_default_rules_capitalizes_errors_and_logs() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("input.rs");
+
+    fs::write(
+        &path,
+        "fn run() { report!(\"bad input\"); warn!(id = %id, \"try again\"); }",
+    )
+    .unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .arg("rsl")
+        .arg(&path)
+        .output()
+        .unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(path).unwrap(),
+        "fn run() {\n    report!(\"Bad input\");\n    warn!(id = %id, \"Try again\");\n}\n"
+    );
 }
 
 #[test]

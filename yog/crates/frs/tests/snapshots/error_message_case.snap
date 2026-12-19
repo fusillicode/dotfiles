@@ -1,0 +1,32 @@
+---
+source: crates/frs/tests/rsl_rewrite.rs
+expression: "&rewritten"
+input_file: crates/frs/tests/snapshots/error_message_case.rs
+---
+#[error("Could not load {path}")]
+struct LoadError;
+
+enum Failure {
+    #[error(r#"Échec {}"#, .0)]
+    Failed(String),
+    #[error(transparent)]
+    Other(Other),
+    #[error("{0} failed")]
+    Dynamic(String),
+}
+
+fn run() {
+    report!("Rustfmt failed");
+    rootcause::bail!("Missing {}", "field");
+    anyhow::anyhow!(format!("Invalid {id}"));
+    call().context("unexpected error");
+    call().with_context(|| format!("failed to load {path}"));
+    parser.expect("let");
+    report!("Failed");
+    report!("Already uppercase");
+    report!("123 failed");
+    report!("!failed");
+    report!("");
+    report!(dynamic);
+    warn!("unrelated log");
+}
