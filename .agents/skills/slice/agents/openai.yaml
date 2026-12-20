@@ -1,0 +1,4 @@
+interface:
+  display_name: "Slice"
+  short_description: "Turn an approved dive into reviewed Markdown tickets"
+  default_prompt: "Use $slice to expand the approved dive breakdown into local tickets and verify the set."
