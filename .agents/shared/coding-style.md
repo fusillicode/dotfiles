@@ -17,4 +17,4 @@ Choose the clearest correct form for an unfamiliar reader.
 
 ## Tests
 
-Use Arrange, Act, Assert even for simple tests. Separate phases with blank lines. Keep the operation under test outside assertions.
+Use Arrange, Act, Assert even for simple tests. Separate phases with blank lines. Execute the operation under test before assertions. Keep observations and matchers inside assertions.

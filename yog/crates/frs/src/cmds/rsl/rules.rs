@@ -53,7 +53,11 @@ pub(super) trait Rule: Send + Sync {
     fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>>;
 }
 
-pub(super) struct SelectedRules(Vec<&'static dyn Rule>);
+pub(super) enum SelectedRules {
+    All,
+    Only(Vec<&'static dyn Rule>),
+    RustfmtOnly,
+}
 
 impl SelectedRules {
     pub(super) fn before_rustfmt(&self) -> impl Iterator<Item = &'static dyn Rule> + '_ {
@@ -76,7 +80,13 @@ impl SelectedRules {
     }
 
     pub(super) fn iter(&self) -> impl Iterator<Item = &'static dyn Rule> + '_ {
-        self.0.iter().copied()
+        let rules: &[_] = match self {
+            Self::All => RULES,
+            Self::Only(rules) => rules,
+            Self::RustfmtOnly => &[],
+        };
+
+        rules.iter().copied()
     }
 }
 
@@ -84,6 +94,10 @@ impl TryFrom<Vec<String>> for SelectedRules {
     type Error = Report;
 
     fn try_from(ids: Vec<String>) -> Result<Self, Self::Error> {
+        if ids.is_empty() {
+            return Ok(Self::All);
+        }
+
         for id in &ids {
             if !RULES.iter().any(|rule| rule.id() == id) {
                 let available: Vec<_> = RULES.iter().map(|rule| rule.id()).collect();
@@ -94,11 +108,11 @@ impl TryFrom<Vec<String>> for SelectedRules {
             }
         }
 
-        Ok(Self(
+        Ok(Self::Only(
             RULES
                 .iter()
                 .copied()
-                .filter(|rule| ids.is_empty() || ids.iter().any(|id| id == rule.id()))
+                .filter(|rule| ids.iter().any(|id| id == rule.id()))
                 .collect(),
         ))
     }

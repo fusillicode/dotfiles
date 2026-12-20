@@ -1,4 +1,5 @@
-//! Select explicit inputs or uncommitted Rust files from the enclosing Git worktree.
+//! Resolve the formatting policy once, before any writes can change Git's rename detection.
+//! Explicit paths and explicit rules override the default for existing files.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -11,27 +12,34 @@ use git2::StatusOptions;
 use rootcause::prelude::ResultExt;
 use rootcause::report;
 
+use crate::cmds::rsl::rules::SelectedRules;
+
+pub(super) struct InputFile<'a> {
+    pub(super) path: PathBuf,
+    pub(super) rules: &'a SelectedRules,
+}
+
 pub(super) enum InputFiles {
     Explicit(Vec<PathBuf>),
     Git(GitScope),
 }
 
 impl InputFiles {
-    pub(super) fn resolve(self) -> rootcause::Result<Vec<PathBuf>> {
+    pub(super) fn resolve(self, rules: &SelectedRules) -> rootcause::Result<Vec<InputFile<'_>>> {
         match self {
-            Self::Explicit(paths) => Ok(paths),
-            Self::Git(scope) => git_paths(scope),
+            Self::Explicit(paths) => Ok(paths.into_iter().map(|path| InputFile { path, rules }).collect()),
+            Self::Git(scope) => git_files(scope, rules),
         }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum GitScope {
     All,
     New,
 }
 
-fn git_paths(scope: GitScope) -> rootcause::Result<Vec<PathBuf>> {
+fn git_files(scope: GitScope, rules: &SelectedRules) -> rootcause::Result<Vec<InputFile<'_>>> {
     let repository = Repository::discover(".").context("could not discover Git repository")?;
 
     let root = repository
@@ -44,15 +52,15 @@ fn git_paths(scope: GitScope) -> rootcause::Result<Vec<PathBuf>> {
         .include_untracked(true)
         .recurse_untracked_dirs(true)
         .include_ignored(false)
-        .renames_head_to_index(scope == GitScope::New)
-        .renames_index_to_workdir(scope == GitScope::New)
+        .renames_head_to_index(true)
+        .renames_index_to_workdir(true)
         .update_index(false);
 
     let statuses = repository
         .statuses(Some(&mut options))
         .context("could not read Git status")?;
 
-    let mut paths = Vec::new();
+    let mut files = Vec::new();
 
     for entry in &statuses {
         let status = entry.status();
@@ -61,9 +69,10 @@ fn git_paths(scope: GitScope) -> rootcause::Result<Vec<PathBuf>> {
             continue;
         }
 
-        if scope == GitScope::New
-            && (!status.intersects(Status::INDEX_NEW | Status::WT_NEW) || status.contains(Status::INDEX_DELETED))
-        {
+        let is_new = status.intersects(Status::INDEX_NEW | Status::WT_NEW)
+            && !status.intersects(Status::INDEX_DELETED | Status::INDEX_RENAMED | Status::WT_RENAMED);
+
+        if scope == GitScope::New && !is_new {
             continue;
         }
 
@@ -84,15 +93,23 @@ fn git_paths(scope: GitScope) -> rootcause::Result<Vec<PathBuf>> {
 
         let path = root.join(relative);
 
-        if is_regular_file(&path)? {
-            paths.push(path);
+        if !is_regular_file(&path)? {
+            continue;
         }
+
+        let rules = if !is_new && matches!(rules, SelectedRules::All) {
+            &SelectedRules::RustfmtOnly
+        } else {
+            rules
+        };
+
+        files.push(InputFile { path, rules });
     }
 
-    paths.sort();
-    paths.dedup();
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    files.dedup_by(|a, b| a.path == b.path);
 
-    Ok(paths)
+    Ok(files)
 }
 
 fn is_regular_file(path: &Path) -> rootcause::Result<bool> {

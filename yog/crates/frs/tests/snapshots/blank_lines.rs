@@ -28,6 +28,18 @@ fn assertions() {
     assert!(ready())
 }
 
+fn assertion_groups() {
+    let actual = read();
+    let expected = 42; // Keep attached.
+    // Check the result.
+    assert_eq!(actual, expected);
+    assert_that!(actual, eq(expected));
+    update();
+    debug_assert!(ready());
+    record();
+    insta::assert_snapshot!(actual);
+}
+
 fn after_assertion() {
     assert!(
         ready() // Check readiness.

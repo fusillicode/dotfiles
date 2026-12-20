@@ -92,6 +92,7 @@ pub mod source_visible_macros {
 
     fn assertions() {
         test_that::assert_that!(true, eq(true));
+
         helper();
         helper();
     }

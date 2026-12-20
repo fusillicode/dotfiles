@@ -90,10 +90,66 @@ fn test_rsl_when_new_selects_only_added_paths_and_keeps_staged_content() {
     assert_eq!(fs::read(repository.path().join("index")).unwrap(), index_before);
 }
 
+#[test]
+fn test_rsl_when_a_rename_becomes_an_addition_reclassifies_the_destination() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    repository_with_files(root, &[("old.rs", ORIGINAL)]).unwrap();
+    let original = root.join("old.rs");
+    let destination = root.join("new.rs");
+    fs::rename(&original, &destination).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
+    command.current_dir(root).arg("rsl");
+
+    let first = command.output().unwrap();
+
+    assert!(first.status.success(), "{first:?}");
+    assert_eq!(fs::read_to_string(&destination).unwrap(), ORIGINAL);
+
+    // Restoring the source makes the addition unambiguous without relying on a similarity threshold.
+    fs::write(original, ORIGINAL).unwrap();
+
+    let second = command.output().unwrap();
+
+    assert!(second.status.success(), "{second:?}");
+    assert_eq!(fs::read_to_string(destination).unwrap(), REWRITTEN);
+}
+
+#[test]
+fn test_rsl_when_selecting_fixtures_applies_the_usual_git_rules() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let fixtures = root.join("tests/snapshots");
+    fs::create_dir_all(&fixtures).unwrap();
+    repository_with_files(root, &[("tests/snapshots/existing.rs", "fn old() {}\n")]).unwrap();
+    let existing = fixtures.join("existing.rs");
+    let added = fixtures.join("new.rs");
+    let data = fixtures.join("input.rs.in");
+    let input = "fn  run(_: std::path::PathBuf) {}\n";
+
+    for path in [&existing, &added, &data] {
+        fs::write(path, input).unwrap();
+    }
+
+    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .current_dir(root)
+        .arg("rsl")
+        .output()
+        .unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fs::read_to_string(existing).unwrap(), ORIGINAL);
+    assert_eq!(fs::read_to_string(added).unwrap(), REWRITTEN);
+    assert_eq!(fs::read_to_string(data).unwrap(), input);
+}
+
 #[rstest::rstest]
-#[case::default_rules(&[])]
-#[case::selected_rule(&["--rules", "item-qualification"])]
-fn test_rsl_when_git_selects_all_uncommitted_files_and_preserves_the_index(#[case] options: &[&str]) {
+#[case::default_rules(&[], ORIGINAL)]
+#[case::selected_rule(&["--rules", "item-qualification"], REWRITTEN)]
+fn test_rsl_when_git_selects_all_uncommitted_files_and_preserves_the_index(
+    #[case] options: &[&str],
+    #[case] existing: &str,
+) {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
 
@@ -104,10 +160,10 @@ fn test_rsl_when_git_selects_all_uncommitted_files_and_preserves_the_index(#[cas
             ("staged.rs", "fn old() {}\n"),
             ("partial.rs", "fn old() {}\n"),
             ("clean.rs", ORIGINAL),
-            ("deleted.rs", ORIGINAL),
-            ("renamed.rs", ORIGINAL),
-            ("staged-rename.rs", ORIGINAL),
-            ("staged-delete.rs", ORIGINAL),
+            ("deleted.rs", "fn deleted() {}\n"),
+            ("renamed.rs", "fn  moved(_: std::path::PathBuf) {}\n"),
+            ("staged-rename.rs", "fn  staged_move(_: std::path::PathBuf) {}\n"),
+            ("staged-delete.rs", "fn staged_delete() {}\n"),
             (".gitignore", "ignored.rs\nignored-dir/\n"),
         ],
     )
@@ -149,15 +205,16 @@ fn test_rsl_when_git_selects_all_uncommitted_files_and_preserves_the_index(#[cas
     assert_eq!(output.stdout, Vec::<u8>::new());
     assert_eq!(output.stderr, Vec::<u8>::new());
 
-    for file in [
-        "modified.rs",
-        "staged.rs",
-        "partial.rs",
-        "added.rs",
-        "staged-new-name.rs",
-        "new name.rs",
-        "nested/untracked.rs",
-    ] {
+    for file in ["modified.rs", "staged.rs", "partial.rs"] {
+        assert_eq!(fs::read_to_string(root.join(file)).unwrap(), existing, "{file}");
+    }
+
+    for (file, name) in [("staged-new-name.rs", "staged_move"), ("new name.rs", "moved")] {
+        let expected = existing.replace("fn run", &format!("fn {name}"));
+        assert_eq!(fs::read_to_string(root.join(file)).unwrap(), expected, "{file}");
+    }
+
+    for file in ["added.rs", "nested/untracked.rs"] {
         assert_eq!(fs::read_to_string(root.join(file)).unwrap(), REWRITTEN, "{file}");
     }
 
@@ -172,6 +229,80 @@ fn test_rsl_when_git_selects_all_uncommitted_files_and_preserves_the_index(#[cas
     assert!(!root.join("staged-rename.rs").exists());
     assert!(!root.join("staged-delete.rs").exists());
     assert_eq!(fs::read(repository.path().join("index")).unwrap(), index_before);
+}
+
+#[test]
+fn test_rsl_when_git_mixes_modified_and_new_files_only_additions_get_custom_rules() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    repository_with_files(root, &[("existing.rs", "fn old() {}\n")]).unwrap();
+    let existing = root.join("existing.rs");
+    let added = root.join("new.rs");
+    let source = "fn run(p:std::path::PathBuf)->bool{let exists=p.exists();exists}\n";
+    fs::write(&existing, source).unwrap();
+    fs::write(&added, source).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
+    command.current_dir(root).arg("rsl");
+
+    let output = command.output().unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+    let formatted = "fn run(p: std::path::PathBuf) -> bool {\n    let exists = p.exists();\n    exists\n}\n";
+
+    let rewritten =
+        "use std::path::PathBuf;\nfn run(p: PathBuf) -> bool {\n    let exists = p.exists();\n\n    exists\n}\n";
+
+    assert_eq!(fs::read_to_string(&existing).unwrap(), formatted);
+    assert_eq!(fs::read_to_string(&added).unwrap(), rewritten);
+
+    let repeated = command.output().unwrap();
+
+    assert!(repeated.status.success(), "{repeated:?}");
+    assert_eq!(fs::read_to_string(existing).unwrap(), formatted);
+    assert_eq!(fs::read_to_string(added).unwrap(), rewritten);
+}
+
+#[test]
+fn test_rsl_when_reporting_git_defaults_only_reports_new_files() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    repository_with_files(root, &[("existing.rs", "fn old() {}\n")]).unwrap();
+    let existing = root.join("existing.rs");
+    let added = root.join("new.rs");
+    fs::write(&existing, ORIGINAL).unwrap();
+    fs::write(&added, ORIGINAL).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .current_dir(root)
+        .args(["rsl", "--mode", "report", "--verbose"])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("new.rs:"), "{stdout}");
+    assert!(!stdout.contains("existing.rs:"), "{stdout}");
+    assert_eq!(fs::read_to_string(existing).unwrap(), ORIGINAL);
+    assert_eq!(fs::read_to_string(added).unwrap(), ORIGINAL);
+}
+
+#[test]
+fn test_rsl_when_given_an_existing_path_applies_all_rules_only_to_that_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    repository_with_files(root, &[("existing.rs", "fn old() {}\n")]).unwrap();
+    fs::write(root.join("existing.rs"), ORIGINAL).unwrap();
+    fs::write(root.join("new.rs"), ORIGINAL).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .current_dir(root)
+        .args(["rsl", "--", "existing.rs"])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fs::read_to_string(root.join("existing.rs")).unwrap(), REWRITTEN);
+    assert_eq!(fs::read_to_string(root.join("new.rs")).unwrap(), ORIGINAL);
 }
 
 #[rstest::rstest]

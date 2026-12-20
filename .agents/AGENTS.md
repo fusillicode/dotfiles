@@ -17,7 +17,7 @@ Resolve instruction and skill files with `realpath` before following relative li
 Find `shared/` beside the resolved `AGENTS.md` or in the generator’s source directory.
 Report missing guides. Never substitute repo guidance.
 
-Before each activity, read and apply only the relevant guides under `shared/`.
+Apply only relevant `shared/` guides. Read before first use, then only if changed or missing from context.
 
 - Repo edits, selecting or running checks, linked worktree setup or reuse → repo-work.md
 - Standalone artifacts → artifacts.md

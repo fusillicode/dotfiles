@@ -11,16 +11,30 @@ Options:
   --mode write|report      Write fixes, or inspect selected rules without running rustfmt (default: write).
   --new                    Select untracked and newly staged Rust files only. Excludes detected renames.
   --verbose                Print findings for changes that were not applied.
-  --rules ID[,ID...]       Select rules by comma-separated ID. Write mode always finishes with rustfmt and blank-lines.
+  --rules ID[,ID...]       Apply selected rules to every selected file, including existing files.
                            May be repeated to select more rules.
   --help                   Show this help text.
   --                       Treat remaining arguments as file paths.
 
 With no file paths, rsl reads Git status for the whole enclosing repository, even when invoked from a subdirectory. It selects existing regular .rs files with uncommitted changes: staged, unstaged, and untracked.
 Files in untracked directories are included. Unchanged, deleted, ignored, conflicted, and symbolic-link files are skipped.
-Writes leave the Git index unchanged. For each batch, rsl saves edits, runs rustfmt without following
-child modules, then applies blank-lines. After changes, rsl rechecks the selection and reformats only
-files with new edits. If rustfmt fails, the whole batch may retain unfinished edits.
+By default, Git additions and untracked files get all custom rules. Modified files and detected
+renames get rustfmt only. Explicit file paths bypass Git selection and get all rules by default.
+Report mode inspects only the applicable custom rules and never runs rustfmt.
+
+Git selection trade-offs:
+  Renames are detected once per invocation. RSL keeps no history. Formatting can change an
+  unstaged move enough that the next run sees a new file and applies all custom rules.
+  Staging the rename before formatting keeps the original move visible in the index.
+
+  Git selection treats .rs test fixtures like any other Rust file. Formatting can erase
+  deliberately unusual input. To preserve exact bytes, store the fixture as .rs.in and
+  copy it to a temporary .rs file in the test.
+
+Writes leave the Git index unchanged. Each batch runs rustfmt without following child modules.
+Files with custom rules finish with blank-lines, including when --rules is supplied.
+After changes, rsl rechecks the selection and reformats only files with new edits.
+If rustfmt fails, the whole batch may retain unfinished edits.
 Rustfmt uses the Cargo target or package edition when available. Otherwise it chooses the edition.
 rsl loads workspace modules only when resolving paths or determining editions.
 If discovery fails, earlier writes remain on disk.
@@ -34,7 +48,8 @@ Rules:
   item-ordering            Group related declarations and place helpers after callers.
   error-message-case       Capitalize messages in #[error], report!, bail! and anyhow!.
   log-message-case         Capitalize trace!, debug!, info!, warn! and error! messages, preserving structured fields.
-  blank-lines              Separate multiline statements, final expressions and imports followed by modules.
+  blank-lines              Surround groups of assertion macros and assert_* calls with blank lines.
+                           Separate multiline statements, final expressions and imports followed by modules.
 
 Exit status:
   0                        Completed, including when findings remain or changes were skipped.

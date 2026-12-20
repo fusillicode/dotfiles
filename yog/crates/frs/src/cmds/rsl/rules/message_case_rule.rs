@@ -1,5 +1,5 @@
 //! Capitalize the first letter of literal error and log messages, including format! templates.
-//! Only #[error] and error macros identify errors. Methods like expect can also match parser tokens.
+//! Only '#[error]' and error macros identify errors. Methods like expect can also match parser tokens.
 //! Leave dynamic messages, leading placeholders, structured fields and format arguments alone.
 
 use proc_macro2::Span;

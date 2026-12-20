@@ -187,7 +187,9 @@ pub mod exceptions {
         #[case(attribute())]
         fn caller() {
             self::direct();
+
             assert!(assertion());
+
             custom!(nested => [self::nested_tokens()]);
             stringify!(stringified());
             custom!(identifier);

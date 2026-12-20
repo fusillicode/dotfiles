@@ -1,4 +1,5 @@
-//! Write mode applies selected rules except `blank-lines` in memory, then runs `rustfmt` and `blank-lines` on disk.
+//! Write mode runs rustfmt on every file. Files with custom rules also get rewrites before
+//! rustfmt and blank-line spacing afterwards.
 //! Plan aliases and calls together because qualifying a call can free an alias.
 //! Report mode inspects the input without writing. Write mode reports on the final output.
 //!
@@ -6,7 +7,7 @@
 //! relative path. A child rewrite can free a parent alias. See `tests/rsl_rewrite.rs`.
 //!
 //! After changes, recheck the rules that run before `rustfmt` across all selected files in memory.
-//! Reformat only files with new edits. Assume `rustfmt` and `blank-lines` are stable together.
+//! Reformat only files with new edits, including spacing changes made after rustfmt.
 //!
 //! Stop when output is unchanged. To bound cycles, fail if rules still produce edits after
 //! three formatting passes. Earlier writes stay on disk.
@@ -22,6 +23,7 @@ use syn::File;
 
 use crate::cmds::rsl::Mode;
 use crate::cmds::rsl::crate_roots;
+use crate::cmds::rsl::input_files::InputFile;
 use crate::cmds::rsl::mod_resolution::ModuleGraph;
 use crate::cmds::rsl::mod_resolution::SourceFile;
 use crate::cmds::rsl::output::FileReport;
@@ -44,65 +46,71 @@ impl FileContext<'_> {
     }
 }
 
-pub(super) fn process_paths(
-    paths: &[PathBuf],
-    rules: &SelectedRules,
-    mode: Mode,
-) -> rootcause::Result<Vec<FileReport>> {
-    let canonical_paths: Vec<_> = paths
+pub(super) fn process_files(inputs: Vec<InputFile<'_>>, mode: Mode) -> rootcause::Result<Vec<FileReport>> {
+    let canonical_paths: Vec<_> = inputs
         .iter()
-        .map(std::fs::canonicalize)
+        .map(|input| fs::canonicalize(&input.path))
         .collect::<Result<_, _>>()
         .map_err(|error| report!("Could not read Rust source").attach(error))?;
 
-    let mut project = ProjectContext::load(&canonical_paths, rules, mode)?;
+    let needs_modules = inputs
+        .iter()
+        .any(|input| input.rules.iter().any(Rule::needs_module_context));
+
+    let mut project = ProjectContext::load(&canonical_paths, needs_modules, mode)?;
     let mut visited = HashSet::new();
     let mut processed = Vec::new();
 
-    for (path, canonical) in paths.iter().zip(&canonical_paths) {
-        if !visited.insert(canonical) {
+    for (input, canonical) in inputs.into_iter().zip(canonical_paths) {
+        if !visited.insert(canonical.clone()) {
             continue;
         }
 
         let source = project
             .sources
-            .get(canonical)
+            .get(&canonical)
             .cloned()
             .ok_or_else(|| report!("Missing Rust source snapshot"))?;
 
         processed.push(ProcessedFile {
-            path: path.clone(),
-            canonical: canonical.clone(),
+            path: input.path,
+            rules: input.rules,
+            canonical,
             source,
+            spacing_changed: false,
         });
     }
 
     if matches!(mode, Mode::Write) {
-        rewrite(&mut processed, rules, &mut project)?;
+        rewrite(&mut processed, &mut project)?;
     }
 
     let mut reports = Vec::new();
 
-    for file in &processed {
+    for file in processed {
+        if matches!(file.rules, SelectedRules::RustfmtOnly) {
+            continue;
+        }
+
         reports.push(FileReport {
-            path: file.path.clone(),
-            findings: collect_findings(&file.canonical, &file.source, rules, &mut project)?,
+            path: file.path,
+            findings: collect_findings(&file.canonical, &file.source, file.rules, &mut project)?,
         });
     }
 
     Ok(reports)
 }
 
-fn rewrite(files: &mut [ProcessedFile], rules: &SelectedRules, project: &mut ProjectContext) -> rootcause::Result<()> {
+fn rewrite(files: &mut [ProcessedFile], project: &mut ProjectContext) -> rootcause::Result<()> {
     const MAX_PASSES: usize = 3;
 
     for pass in 0..=MAX_PASSES {
         let mut pending = Vec::new();
 
         for file in &mut *files {
-            file.apply_rules(rules.before_rustfmt(), project)?;
+            file.apply_rules(file.rules.before_rustfmt(), project)?;
 
-            if pass == 0 || !project.matches_snapshot(file) {
+            if pass == 0 || file.spacing_changed || !project.matches_snapshot(file) {
                 pending.push(file);
             }
         }
@@ -123,7 +131,7 @@ fn rewrite(files: &mut [ProcessedFile], rules: &SelectedRules, project: &mut Pro
         project.ensure_unchanged()?;
         format_pending(&mut pending, project)?;
 
-        if rules.before_rustfmt().next().is_none() || pending.iter().all(|file| project.matches_snapshot(file)) {
+        if pending.iter().all(|file| project.matches_snapshot(file)) {
             break;
         }
 
@@ -171,18 +179,26 @@ fn format_batch(batch: &mut [&mut ProcessedFile], project: &mut ProjectContext) 
     Ok(())
 }
 
-struct ProcessedFile {
+struct ProcessedFile<'a> {
     path: PathBuf,
+    rules: &'a SelectedRules,
     canonical: PathBuf,
     source: String,
+    spacing_changed: bool,
 }
 
-impl ProcessedFile {
+impl ProcessedFile<'_> {
     fn apply_rules(
         &mut self,
         rules: impl Iterator<Item = &'static dyn Rule>,
         project: &mut ProjectContext,
     ) -> rootcause::Result<()> {
+        let mut rules = rules.peekable();
+
+        if rules.peek().is_none() {
+            return Ok(());
+        }
+
         let mut parsed = parse_source(&self.canonical, &self.source)?;
 
         if project.sources.get(&self.canonical) != Some(&self.source) {
@@ -220,8 +236,19 @@ impl ProcessedFile {
 
     fn finish_formatting(&mut self, project: &mut ProjectContext) -> rootcause::Result<()> {
         let formatted = fs::read_to_string(&self.canonical)?;
+
+        if matches!(self.rules, SelectedRules::RustfmtOnly) {
+            self.source = formatted;
+            project.sources.insert(self.canonical.clone(), self.source.clone());
+
+            return Ok(());
+        }
+
         self.source.clone_from(&formatted);
         self.apply_rules(std::iter::once(BLANK_LINES_RULE), project)?;
+
+        // A new blank line can break a comment group that rustfmt aligned as a unit.
+        self.spacing_changed = self.source != formatted && !project.matches_snapshot(self);
 
         self.save(&formatted)
     }
@@ -256,7 +283,7 @@ struct ProjectContext {
 }
 
 impl ProjectContext {
-    fn load(paths: &[PathBuf], rules: &SelectedRules, mode: Mode) -> rootcause::Result<Self> {
+    fn load(paths: &[PathBuf], needs_modules: bool, mode: Mode) -> rootcause::Result<Self> {
         let mut sources = HashMap::new();
 
         for path in paths {
@@ -269,8 +296,6 @@ impl ProjectContext {
                 })?,
             );
         }
-
-        let needs_modules = rules.iter().any(Rule::needs_module_context);
 
         let discovery = if needs_modules || matches!(mode, Mode::Write) {
             crate_roots::discover(paths)?
@@ -585,8 +610,7 @@ mod tests {
 
         std::fs::write(directory.path().join("child.rs"), "").unwrap();
         let root = std::fs::canonicalize(root).unwrap();
-        let rules = SelectedRules::try_from(vec!["path-anchoring".to_owned()]).unwrap();
-        let project = ProjectContext::load(std::slice::from_ref(&root), &rules, Mode::Write).unwrap();
+        let project = ProjectContext::load(std::slice::from_ref(&root), true, Mode::Write).unwrap();
 
         (directory, root, project)
     }

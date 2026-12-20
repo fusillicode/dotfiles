@@ -47,13 +47,13 @@ pub fn run(mut cli_args: Arguments, stdout: &mut impl Write, stderr: &mut impl W
         }
     };
 
-    let paths = opts.files.resolve()?;
+    let files = opts.files.resolve(&opts.rules)?;
 
-    if paths.is_empty() {
+    if files.is_empty() {
         return Ok(RslOutput::default());
     }
 
-    let reports = crate::cmds::rsl::engine::process_paths(&paths, &opts.rules, opts.mode)?;
+    let reports = crate::cmds::rsl::engine::process_files(files, opts.mode)?;
 
     if opts.verbose {
         Ok(RslOutput { reports })

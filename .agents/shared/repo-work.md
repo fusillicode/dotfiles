@@ -19,5 +19,6 @@
 
 ## Format and inspect
 
-- Format after checks, only for authorized edits or explicit formatting requests. Scope to affected files or packages. Format repo-wide only when required or scoped formatting is unavailable.
+- For Rust edits, follow [Rust verification](rust/verification.md) before checks. Formatting covers all uncommitted Rust files in the worktree.
+- For other files, format after checks, only for authorized edits or explicit formatting requests. Scope to affected files or packages. Format repo-wide only when required or scoped formatting is unavailable.
 - Inspect the final diff for correctness, scope, complexity, stale comments, missing tests and instruction compliance. Simplify where appropriate.

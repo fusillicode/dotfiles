@@ -1,7 +1,8 @@
 //! Separate multiline statements from their neighbors with blank lines.
 //! Leave a blank line between a `use` and a following `mod`, before its comments and attributes.
 //! Preserve spacing between `match` arms. Format statements inside arm bodies as usual.
-//! Preserve spacing between consecutive assertion macros, including a final assertion.
+//! Surround assertion macros and standalone `assert_*` calls with blank lines as a group.
+//! Preserve spacing within each group.
 //!
 //! In every block, separate the final expression or final `return` from the preceding statement,
 //! even when both fit on one line each. For example, leave a blank line between `save(value)?;`
@@ -122,7 +123,10 @@ impl<'ast> Visit<'ast> for Spacing {
 
     fn visit_block(&mut self, block: &'ast Block) {
         for (index, [previous, next]) in block.stmts.array_windows().rev().enumerate() {
-            if is_assertion(previous) && is_assertion(next) {
+            let previous_assertion = is_assertion(previous);
+            let next_assertion = is_assertion(next);
+
+            if previous_assertion && next_assertion {
                 continue;
             }
 
@@ -138,7 +142,9 @@ impl<'ast> Visit<'ast> for Spacing {
             let previous = previous.span();
             let next = next.span();
 
-            if final_value
+            if previous_assertion
+                || next_assertion
+                || final_value
                 || before_module
                 || previous.start().line != previous.end().line
                 || next.start().line != next.end().line
@@ -152,16 +158,44 @@ impl<'ast> Visit<'ast> for Spacing {
 }
 
 fn is_assertion(statement: &Stmt) -> bool {
-    let path = match statement {
-        Stmt::Macro(statement) => &statement.mac.path,
-        Stmt::Expr(Expr::Macro(expression), _) => &expression.mac.path,
-        Stmt::Local(_) | Stmt::Item(_) | Stmt::Expr(_, _) => return false,
+    let mut expression = match statement {
+        Stmt::Macro(statement) => return is_assertion_macro(&statement.mac.path),
+        Stmt::Expr(expression, _) => expression,
+        Stmt::Local(_) | Stmt::Item(_) => return false,
     };
 
+    while let Expr::Try(syn::ExprTry { expr: inner, .. }) | Expr::Await(syn::ExprAwait { base: inner, .. }) = expression
+    {
+        expression = inner;
+    }
+
+    if let Expr::Macro(expr) = expression {
+        return is_assertion_macro(&expr.mac.path);
+    }
+
+    if let Expr::MethodCall(call) = expression {
+        return is_assertion_helper(&call.method);
+    }
+
+    if let Expr::Call(call) = expression
+        && let Expr::Path(function) = call.func.as_ref()
+        && let Some(segment) = function.path.segments.last()
+    {
+        return is_assertion_helper(&segment.ident);
+    }
+
+    false
+}
+
+fn is_assertion_macro(path: &syn::Path) -> bool {
     path.segments.last().is_some_and(|segment| {
         let name = segment.ident.to_string();
         let name = name.strip_prefix("debug_").unwrap_or(&name);
 
         name == "assert" || name.starts_with("assert_")
     })
+}
+
+fn is_assertion_helper(name: &syn::Ident) -> bool {
+    name.to_string().starts_with("assert_")
 }
