@@ -2344,38 +2344,25 @@ mod tests {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
 
+            // Wait for the first replenished batch, then keep the flood running past the heartbeat timeout.
             let handle = spawn_test_server_with_shell(
                 &session,
                 &paths,
                 Some(1),
-                crate::server::tests::shell_cmd_with_args("/bin/sh", &["-c", "sleep 0.1; printf ready; sleep 30"]),
+                crate::server::tests::shell_cmd_with_args(
+                    "/bin/sh",
+                    &["-c", "read -r trigger && sleep 1 && printf ready; sleep 30"],
+                ),
             );
 
             wait_for_socket(&paths.socket)?;
-            let mut connection = connect_client(&paths).await?;
-            connection.send_request(&attach_request(&session)?).await?;
+            let mut client = open_attached_client(&session, &paths).await?;
 
-            let Some(ServerEvent::Attached(_)) = connection.recv_event().await? else {
-                return Err(report!("Expected server attached response"));
-            };
-
-            let (mut reader, mut writer) = connection.split();
-
-            let flood_handle = tokio::spawn(async move {
-                loop {
-                    if writer.send_request(&ClientRequest::Input(Vec::new())).await.is_err() {
-                        break;
-                    }
-                }
-            });
-
-            let read_result = read_reader_until_render_contains(&mut reader, b"ready").await;
-            drop(reader);
-            flood_handle.abort();
-            drop(flood_handle.await);
+            let read_result = tokio::time::timeout(SERVER_READY_TIMEOUT, flood_input_until_ready(&mut client)).await;
+            drop(client);
             let join_result = join_server_with_timeout(handle);
 
-            read_result?;
+            read_result.context("Timed out waiting for muxr rendered pty output")??;
 
             join_result
         })
@@ -3145,28 +3132,42 @@ mod tests {
         }
     }
 
-    async fn read_reader_until_render_contains(reader: &mut ClientEventReader, needle: &[u8]) -> rootcause::Result<()> {
-        let started_at = Instant::now();
+    async fn send_input_batch(writer: &mut ClientRequestWriter) -> rootcause::Result<()> {
+        for _ in 0..128 {
+            writer.send_request(&ClientRequest::Input(Vec::new())).await?;
+        }
+
+        writer.send_request(&ClientRequest::Ping).await
+    }
+
+    async fn flood_input_until_ready(client: &mut AttachedTestClient) -> rootcause::Result<()> {
         let mut rendered = String::new();
-        let needle = String::from_utf8_lossy(needle);
+        let mut shell_released = false;
 
-        loop {
-            if started_at.elapsed() > SERVER_READY_TIMEOUT {
-                return Err(report!("Timed out waiting for muxr rendered pty output").attach(rendered));
-            }
+        // Keep two batches in flight. Each Pong confirms the server consumed one batch,
+        // so the client can sustain the flood without burying heartbeat replies behind queued input.
+        send_input_batch(&mut client.writer).await?;
+        send_input_batch(&mut client.writer).await?;
 
-            let event = match tokio::time::timeout(Duration::from_millis(50), reader.recv_event()).await {
-                Ok(Ok(Some(event))) => event,
-                Ok(Err(error)) => return Err(error),
-                Ok(Ok(None)) | Err(_) => continue,
-            };
-
+        while let Some(event) = client.reader.recv_event().await? {
             match event {
                 ServerEvent::Render(update) => {
                     rendered.push_str(&render_update_text(&update));
 
-                    if rendered.contains(needle.as_ref()) {
+                    if rendered.contains("ready") {
                         return Ok(());
+                    }
+                }
+                ServerEvent::Ping => client.writer.send_request(&ClientRequest::Pong).await?,
+                ServerEvent::Pong => {
+                    send_input_batch(&mut client.writer).await?;
+
+                    if !shell_released {
+                        client
+                            .writer
+                            .send_request(&ClientRequest::Input(b"\n".to_vec()))
+                            .await?;
+                        shell_released = true;
                     }
                 }
                 ServerEvent::Error(error) => {
@@ -3174,8 +3175,6 @@ mod tests {
                 }
                 ServerEvent::Attached(_)
                 | ServerEvent::Deleted
-                | ServerEvent::Ping
-                | ServerEvent::Pong
                 | ServerEvent::Layout(_)
                 | ServerEvent::SidebarLayout(_)
                 | ServerEvent::PaneRegions(_)
@@ -3183,6 +3182,8 @@ mod tests {
                 | ServerEvent::Detached => {}
             }
         }
+
+        Err(report!("Server closed during input flood").attach(rendered))
     }
 
     async fn read_connection_until_render_contains(

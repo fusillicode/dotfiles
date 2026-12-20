@@ -237,7 +237,7 @@ mod tests {
             Editor::from_str("unknown")
                 .map(|editor| editor.pane_titles().iter().map(ToString::to_string).collect::<Vec<_>>())
                 .map_err(|err| err.to_string()),
-            err(contains_substring("unknown editor"))
+            err(contains_substring("Unknown editor"))
         );
     }
 
@@ -280,7 +280,7 @@ mod tests {
 
         assert_that!(
             (FileToOpen::try_from(("README.md", 999, panes.as_slice()))).map(|_| ()),
-            err(displays_as(contains_substring("missing pane")))
+            err(displays_as(contains_substring("Missing pane")))
         );
     }
 

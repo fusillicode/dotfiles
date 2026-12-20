@@ -260,11 +260,11 @@ mod tests {
     }
 
     #[rstest]
-    #[case("", "error finding buffer id end")]
+    #[case("", "Error finding buffer id end")]
     #[case(" %a  \"file.txt\"", "error parsing buffer id")]
     #[case("au %a  \"file.txt\"", "error parsing buffer id")]
-    #[case("1u%a  \"file.txt", "error extracting name")]
-    #[case("1u%a  file.txt", "error finding opening quote")]
+    #[case("1u%a  \"file.txt", "Error extracting name")]
+    #[case("1u%a  file.txt", "Error finding opening quote")]
     fn test_from_str_when_invalid_input_returns_error(#[case] input: &str, #[case] expected_err_substr: &str) {
         let result = MruBuffer::from_str(input);
 

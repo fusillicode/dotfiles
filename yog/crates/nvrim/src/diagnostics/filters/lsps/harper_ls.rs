@@ -247,7 +247,7 @@ mod tests {
         assert_that!(
             (filter.skip_diagnostic(&buf, &diag)).map(|_| ()),
             err(displays_as(all!(
-                contains_substring("missing dict value"),
+                contains_substring("Missing dict value"),
                 contains_substring(r#""end_lnum""#)
             )))
         );
@@ -277,7 +277,7 @@ mod tests {
         assert_that!(
             (filter.skip_diagnostic(&buf, &diag)).map(|_| ()),
             err(displays_as(all!(
-                contains_substring("inconsistent line boundaries"),
+                contains_substring("Inconsistent line boundaries"),
                 contains_substring("lnum 1 > end_lnum 0")
             )))
         );
@@ -307,7 +307,7 @@ mod tests {
         assert_that!(
             (filter.skip_diagnostic(&buf, &diag)).map(|_| ()),
             err(displays_as(all!(
-                contains_substring("inconsistent col boundaries"),
+                contains_substring("Inconsistent col boundaries"),
                 contains_substring("col 5 > end_col 0")
             )))
         );
@@ -336,7 +336,7 @@ mod tests {
 
         assert_that!(
             (filter.skip_diagnostic(&buf, &diag)).map(|_| ()),
-            err(displays_as(contains_substring("cannot extract substring")))
+            err(displays_as(contains_substring("Cannot extract substring")))
         );
     }
 

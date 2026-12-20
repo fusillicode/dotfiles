@@ -571,7 +571,7 @@ mod tests {
             (result).map(|_| ()),
             err(result_of!(
                 |err: &rootcause::Report| err.format_current_context().to_string(),
-                test_eq("cannot extract substring from line")
+                test_eq("Cannot extract substring from line")
             ))
         );
     }

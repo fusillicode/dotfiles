@@ -200,8 +200,8 @@ mod tests {
 
     #[rstest]
     #[case::empty_input("", "cannot parse str as u8 color code")]
-    #[case::single_component("0", "missing color component G")]
-    #[case::two_components("255,0", "missing color component B")]
+    #[case::single_component("0", "Missing color component G")]
+    #[case::two_components("255,0", "Missing color component B")]
     #[case::out_of_range_red("256,0,0", "cannot parse str as u8 color code")]
     #[case::invalid_green("255,abc,0", "cannot parse str as u8 color code")]
     #[case::invalid_blue("255,0,def", "cannot parse str as u8 color code")]
@@ -239,7 +239,7 @@ mod tests {
             (date_time_str_to_chrono_parse_from_str("invalid")).map(|_| ()),
             err(result_of!(
                 |err: &rootcause::Report| err.format_current_context().to_string(),
-                eq("cannot get chrono parse_from_str for supplied input")
+                eq("Cannot get chrono parse_from_str for supplied input")
             ))
         );
     }

@@ -255,7 +255,7 @@ mod tests {
             (extract_pr_id_form_url(&url)).map(|_| ()),
             err(result_of!(
                 |err: &rootcause::Report| err.format_current_context().to_string(),
-                eq("error extracting host from URL")
+                eq("Error extracting host from URL")
             ))
         );
     }
@@ -268,7 +268,7 @@ mod tests {
             (extract_pr_id_form_url(&url)).map(|_| ()),
             err(result_of!(
                 |err: &rootcause::Report| err.format_current_context().to_string(),
-                eq("error host mismatch")
+                eq("Error host mismatch")
             ))
         );
     }
@@ -281,7 +281,7 @@ mod tests {
             (extract_pr_id_form_url(&url)).map(|_| ()),
             err(result_of!(
                 |err: &rootcause::Report| err.format_current_context().to_string(),
-                eq("error missing PR ID prefix")
+                eq("Error missing PR ID prefix")
             ))
         );
     }
@@ -294,7 +294,7 @@ mod tests {
             (extract_pr_id_form_url(&url)).map(|_| ()),
             err(result_of!(
                 |err: &rootcause::Report| err.format_current_context().to_string(),
-                eq("error missing PR ID")
+                eq("Error missing PR ID")
             ))
         );
     }
@@ -307,7 +307,7 @@ mod tests {
             (extract_pr_id_form_url(&url)).map(|_| ()),
             err(result_of!(
                 |err: &rootcause::Report| err.format_current_context().to_string(),
-                eq("error missing PR ID prefix")
+                eq("Error missing PR ID prefix")
             ))
         );
     }
@@ -320,7 +320,7 @@ mod tests {
             (extract_pr_id_form_url(&url)).map(|_| ()),
             err(result_of!(
                 |err: &rootcause::Report| err.format_current_context().to_string(),
-                eq("error multiple PR ID prefixes")
+                eq("Error multiple PR ID prefixes")
             ))
         );
     }

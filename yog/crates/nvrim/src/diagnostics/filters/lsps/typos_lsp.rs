@@ -219,7 +219,7 @@ mod tests {
             (filter.skip_diagnostic(&buf, &diag)).map(|_| ()),
             err(result_of!(
                 |err: &rootcause::Report| err.format_current_context().to_string(),
-                eq("missing dict value")
+                eq("Missing dict value")
             ))
         );
     }

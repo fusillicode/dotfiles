@@ -223,7 +223,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::missing_b_delimiter("diff --git a/src/main.rs", "error missing path prefix")]
+    #[case::missing_b_delimiter("diff --git a/src/main.rs", "Error missing path prefix")]
     #[case::invalid_lnum(
         "diff --git a/src/main.rs b/src/main.rs\n@@ -abc,5 +abc,5 @@",
         "error parsing new_lnum value"
@@ -248,8 +248,8 @@ mod tests {
     }
 
     #[rstest]
-    #[case::missing_new_lnum_part("@@ -42,7", "error missing new_lnum from lnum_line after split by space")]
-    #[case::malformed_lnum("@@ -42,7 +,7 @@", "error malformed new_lnum in lnum_line")]
+    #[case::missing_new_lnum_part("@@ -42,7", "Error missing new_lnum from lnum_line after split by space")]
+    #[case::malformed_lnum("@@ -42,7 +,7 @@", "Error malformed new_lnum in lnum_line")]
     #[case::lnum_value_not_numeric("@@ -42,7 +abc,7 @@", "error parsing new_lnum value as usize")]
     fn test_extract_new_lnum_value_when_input_invalid_returns_expected_error(
         #[case] input: &str,

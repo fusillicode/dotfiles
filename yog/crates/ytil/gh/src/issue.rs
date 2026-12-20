@@ -175,7 +175,7 @@ mod tests {
             (CreatedIssue::new("title", output)).map(|_| ()),
             err(result_of!(
                 |err: &rootcause::Report| err.format_current_context().to_string(),
-                eq("error building CreateIssueOutput")
+                eq("Error building CreateIssueOutput")
             ))
         );
     }

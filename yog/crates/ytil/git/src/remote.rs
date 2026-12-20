@@ -127,7 +127,7 @@ mod tests {
     fn test_map_to_https_url_when_unsupported_protocol_returns_error(#[case] input: &str) {
         assert_that!(
             (map_to_https_url(input)).map(|_| ()),
-            err(displays_as(contains_substring("error unsupported protocol for URL")))
+            err(displays_as(contains_substring("Error unsupported protocol for URL")))
         );
     }
 }

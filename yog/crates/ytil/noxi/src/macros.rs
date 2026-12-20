@@ -131,7 +131,7 @@ mod tests {
             (dict.get_t::<nvim_oxi::String>("bar")).map(|_| ()),
             err(result_of!(
                 |err: &rootcause::Report| err.format_current_context().to_string(),
-                eq("missing dict value")
+                eq("Missing dict value")
             ))
         );
         assert_eq!(dict.get_t::<nvim_oxi::String>("foo").unwrap(), "42");

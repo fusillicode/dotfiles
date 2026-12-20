@@ -104,7 +104,7 @@ mod tests {
             (d.get_t::<nvim_oxi::String>("name")).map(|_| ()),
             err(result_of!(
                 |err: &rootcause::Report| err.format_current_context().to_string(),
-                eq("missing dict value")
+                eq("Missing dict value")
             ))
         );
     }
@@ -144,7 +144,7 @@ mod tests {
             (d.get_required_dict(&["root", "branch"])).map(|_| ()),
             err(result_of!(
                 |err: &rootcause::Report| err.format_current_context().to_string(),
-                eq("missing dict value")
+                eq("Missing dict value")
             ))
         );
     }

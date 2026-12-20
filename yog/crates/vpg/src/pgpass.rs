@@ -242,7 +242,7 @@ mod tests {
             (ConnectionParams::try_from((42, "host:5432:db:user"))).map(|_| ()),
             err(result_of!(
                 |err: &rootcause::Report| err.format_current_context().to_string(),
-                eq("malformed pgpass connection line")
+                eq("Malformed pgpass connection line")
             ))
         );
     }

@@ -86,7 +86,7 @@ mod tests {
 
     #[rstest]
     #[case("abc-foo", "error parsing issue number")]
-    #[case("42", "error empty title")]
+    #[case("42", "Error empty title")]
     #[case("", "error parsing issue number")]
     fn test_pr_title_from_branch_name_when_invalid_input_returns_error(
         #[case] input: &str,

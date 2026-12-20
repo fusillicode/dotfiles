@@ -212,7 +212,7 @@ mod tests {
 
         assert_that!(
             (get_sibling_pane_with_titles(&panes, 1, &["hx"])).map(|_| ()),
-            err(displays_as(contains_substring("error finding pane title in tab")))
+            err(displays_as(contains_substring("Error finding pane title in tab")))
         );
     }
 

@@ -173,7 +173,7 @@ mod tests {
         assert_that!(
             create("").map(|_| ()),
             err(displays_as(contains_substring(
-                "error cannot create GitHub PR with empty title"
+                "Error cannot create GitHub PR with empty title"
             )))
         );
     }

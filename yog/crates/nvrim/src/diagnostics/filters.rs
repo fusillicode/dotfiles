@@ -188,7 +188,7 @@ mod tests {
 
         assert_that!(
             DiagnosticLocation::try_from(&dict),
-            err(displays_as(contains_substring("missing dict value")))
+            err(displays_as(contains_substring("Missing dict value")))
         );
     }
 
@@ -219,7 +219,7 @@ mod tests {
         assert_that!(
             DiagnosticLocation::try_from(&dict),
             err(displays_as(all!(
-                contains_substring("inconsistent line boundaries"),
+                contains_substring("Inconsistent line boundaries"),
                 contains_substring("lnum 2 > end_lnum 0")
             )))
         );
@@ -232,7 +232,7 @@ mod tests {
         assert_that!(
             DiagnosticLocation::try_from(&dict),
             err(displays_as(all!(
-                contains_substring("inconsistent col boundaries"),
+                contains_substring("Inconsistent col boundaries"),
                 contains_substring("col 3 > end_col 1 on same line")
             )))
         );

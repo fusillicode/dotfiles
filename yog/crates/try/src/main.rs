@@ -160,7 +160,7 @@ mod tests {
     fn test_exit_cond_from_str_when_invalid_returns_error() {
         assert_that!(
             (ExitCond::from_str("invalid")).map(|_| ()),
-            err(displays_as(contains_substring("unexpected exit condition")))
+            err(displays_as(contains_substring("Unexpected exit condition")))
         );
     }
 

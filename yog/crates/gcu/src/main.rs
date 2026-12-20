@@ -269,8 +269,8 @@ mod tests {
     use super::*;
 
     #[rstest]
-    #[case::empty_input("", "branch name construction produced empty string")]
-    #[case::invalid_characters_only("❌", "branch name construction produced empty string")]
+    #[case::empty_input("", "Branch name construction produced empty string")]
+    #[case::invalid_characters_only("❌", "Branch name construction produced empty string")]
     fn test_build_branch_name_fails_as_expected(#[case] input: &str, #[case] expected_ctx: &str) {
         assert_that!(
             (build_branch_name(&[input])).map(|_| ()),
