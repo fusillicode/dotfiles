@@ -1,7 +1,3 @@
-//! Capitalize the first letter of literal error and log messages, including format! templates.
-//! Only #\[error\] and error macros identify errors. Methods like expect can also match parser tokens.
-//! Leave dynamic messages, leading placeholders, structured fields and format arguments alone.
-
 use proc_macro2::Span;
 use proc_macro2::TokenStream;
 use proc_macro2::TokenTree;
@@ -62,6 +58,13 @@ impl Rule for MessageCaseRule {
         match self {
             Self::Error => "error-message-case",
             Self::Log => "log-message-case",
+        }
+    }
+
+    fn documentation(&self) -> &'static str {
+        match self {
+            Self::Error => include_str!("error_message_case_rule.md"),
+            Self::Log => include_str!("log_message_case_rule.md"),
         }
     }
 

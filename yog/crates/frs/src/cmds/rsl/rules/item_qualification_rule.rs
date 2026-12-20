@@ -1,13 +1,3 @@
-//! Import items such as types so their names are easier to read where they are used.
-//!
-//! For example, add `use std::path::PathBuf;` and write `PathBuf` instead of `std::path::PathBuf`.
-//! The same applies to uses such as `PathBuf::new()`.
-//!
-//! Keep module names on common names such as `Result`, `Error`, and `Option` to make their meaning clear.
-//! Function calls are handled by the call-qualification rule. Leave names unchanged when shortening them could cause
-//! a conflict or when this file does not provide enough information to check the change.
-//! Keep names qualified when an import could change other calls or depend on a different build configuration.
-
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::iter;
@@ -97,6 +87,10 @@ pub(super) struct ItemQualificationRule;
 impl Rule for ItemQualificationRule {
     fn id(&self) -> &'static str {
         "item-qualification"
+    }
+
+    fn documentation(&self) -> &'static str {
+        include_str!("item_qualification_rule.md")
     }
 
     fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {

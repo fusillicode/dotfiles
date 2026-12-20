@@ -38,7 +38,30 @@ pub fn run(mut cli_args: Arguments, stdout: &mut impl Write, stderr: &mut impl W
         return Ok(RslOutput::default());
     }
 
-    let opts = match RslOpts::try_from(cli_args.finish()) {
+    let args = cli_args.finish();
+
+    match args.as_slice() {
+        [command] if command == "list" => {
+            for rule in SelectedRules::All.iter() {
+                let summary = rule.documentation().lines().next().unwrap_or_default();
+                writeln!(stdout, "{:<24} {summary}", rule.id())?;
+            }
+
+            return Ok(RslOutput::default());
+        }
+        [command, id] if command == "explain" => {
+            let rule = rules::lookup(&id.to_string_lossy())?;
+            write!(stdout, "{}", rule.documentation())?;
+
+            return Ok(RslOutput::default());
+        }
+        [command, ..] if command == "list" || command == "explain" => {
+            return Err(report!("Expected 'frs rsl list' or 'frs rsl explain ID'"));
+        }
+        _ => {}
+    }
+
+    let opts = match RslOpts::try_from(args) {
         Ok(opts) => opts,
         Err(error) => {
             writeln!(stderr, "{}", crate::cmds::Help::Rsl.text())?;

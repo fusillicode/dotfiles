@@ -1,16 +1,3 @@
-//! Separate multiline statements from their neighbors with blank lines.
-//! Leave a blank line between a `use` and a following `mod`, before its comments and attributes.
-//! Preserve spacing between `match` arms. Format statements inside arm bodies as usual.
-//! Surround assertion macros and standalone `assert_*` calls with blank lines as a group.
-//! Preserve spacing within each group.
-//!
-//! In every block, separate the final expression or final `return` from the preceding statement,
-//! even when both fit on one line each. For example, leave a blank line between `save(value)?;`
-//! and the final `Ok(value)`.
-//!
-//! Keep other single-line statements together. Never split a line or remove existing
-//! blank lines. Keep leading comments with the following code and trailing comments with their line.
-
 use proc_macro2::Span;
 use syn::Block;
 use syn::Expr;
@@ -38,6 +25,10 @@ pub(super) struct BlankLinesRule;
 impl Rule for BlankLinesRule {
     fn id(&self) -> &'static str {
         "blank-lines"
+    }
+
+    fn documentation(&self) -> &'static str {
+        include_str!("blank_lines_rule.md")
     }
 
     fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {

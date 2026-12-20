@@ -1,22 +1,3 @@
-//! Arrange declarations so readers can find related code together and read callers before their helpers.
-//!
-//! Put crate declarations, imports, and external module declarations first, followed by global assembly,
-//! constants and statics, type aliases, and then the remaining definitions.
-//! Keep each type beside its own methods, followed by its trait implementations.
-//! Within each group and among a type's methods, put more widely visible code before private code.
-//!
-//! Place private helper functions after the functions that use them. When several functions share a helper,
-//! prefer placing it after a public caller. Keep helpers that call each other together.
-//! Keep the existing order when these preferences do not require a change.
-//!
-//! Put inline modules after all other declarations, in alphabetical order, with `tests` last.
-//! In production code, put test functions after other definitions, before inline modules.
-//! In test-only files and modules, put tests before their helper functions.
-//! Leave import ordering and the order of module declarations in separate files to the formatter.
-//!
-//! Move attached comments and attributes with their declarations. Preserve order where macros may depend on it.
-//! If the requirements cannot be met together, report the conflict and leave that part unchanged.
-
 use std::path::Path;
 
 use proc_macro2::Ident;
@@ -95,6 +76,10 @@ pub(super) struct ItemOrderingRule;
 impl Rule for ItemOrderingRule {
     fn id(&self) -> &'static str {
         "item-ordering"
+    }
+
+    fn documentation(&self) -> &'static str {
+        include_str!("item_ordering_rule.md")
     }
 
     fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {

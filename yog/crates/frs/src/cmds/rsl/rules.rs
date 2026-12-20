@@ -4,6 +4,7 @@
 //! change data, implements `RuleChange` to describe it, and owns its skip reasons and edit planning.
 //! `Rule::analyze` returns the plan; the engine alone applies edits or collects findings.
 //! No rule-specific types or reason codes belong in the engine, analysis layer, or renderer.
+//! Embed one Markdown file per rule. Its first line is the summary for `rsl list`.
 
 use blank_lines_rule::BlankLinesRule;
 use call_qualification_rule::CallQualificationRule;
@@ -43,6 +44,8 @@ static RULES: &[&dyn Rule] = &[
 
 pub(super) trait Rule: Send + Sync {
     fn id(&self) -> &'static str;
+
+    fn documentation(&self) -> &'static str;
 
     fn needs_module_context(&self) -> bool {
         false
@@ -90,6 +93,16 @@ impl SelectedRules {
     }
 }
 
+pub(super) fn lookup(id: &str) -> rootcause::Result<&'static dyn Rule> {
+    RULES.iter().copied().find(|rule| rule.id() == id).ok_or_else(|| {
+        let available: Vec<_> = RULES.iter().map(|rule| rule.id()).collect();
+
+        report!("Unknown rsl rule")
+            .attach(format!("rule={id}"))
+            .attach(format!("available_rules={}", available.join(", ")))
+    })
+}
+
 impl TryFrom<Vec<String>> for SelectedRules {
     type Error = Report;
 
@@ -99,13 +112,7 @@ impl TryFrom<Vec<String>> for SelectedRules {
         }
 
         for id in &ids {
-            if !RULES.iter().any(|rule| rule.id() == id) {
-                let available: Vec<_> = RULES.iter().map(|rule| rule.id()).collect();
-
-                return Err(report!("Unknown rsl rule")
-                    .attach(format!("rule={id}"))
-                    .attach(format!("available_rules={}", available.join(", "))));
-            }
+            lookup(id)?;
         }
 
         Ok(Self::Only(
@@ -115,5 +122,32 @@ impl TryFrom<Vec<String>> for SelectedRules {
                 .filter(|rule| ids.iter().any(|id| id == rule.id()))
                 .collect(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_rules_when_registered_have_complete_documentation() {
+        let mut ids = std::collections::HashSet::new();
+
+        for rule in RULES {
+            let id = rule.id();
+            let docs = rule.documentation();
+            let mut sections = docs.split("\n## ");
+            let summary = sections.next().unwrap();
+
+            assert!(ids.insert(id), "Duplicate rule {id}");
+            assert_ne!(summary.trim(), "", "{id}");
+
+            for heading in ["Why", "Before", "After", "What stays unchanged"] {
+                let (title, body) = sections.next().unwrap().split_once('\n').unwrap();
+
+                assert_eq!(title, heading, "{id}");
+                assert_ne!(body.trim(), "", "{id}: {heading}");
+            }
+        }
     }
 }

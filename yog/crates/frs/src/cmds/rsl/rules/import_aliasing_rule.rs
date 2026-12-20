@@ -1,12 +1,3 @@
-//! Use an imported item's original name instead of giving it another name with `as`.
-//!
-//! For example, change `use std::path::PathBuf as FilePath;` to `use std::path::PathBuf;`
-//! and use `PathBuf` wherever that import was used as `FilePath`.
-//!
-//! Keep the alias when removing it could cause a name conflict, change a name exposed to other code,
-//! or require changes that cannot be checked from this file. Keep required aliases and imports named `_`.
-//! Also keep aliases mentioned in quoted text inside attributes or macros.
-
 use std::collections::HashSet;
 use std::ops::Range;
 
@@ -49,6 +40,10 @@ pub(super) struct ImportAliasingRule;
 impl Rule for ImportAliasingRule {
     fn id(&self) -> &'static str {
         "import-aliasing"
+    }
+
+    fn documentation(&self) -> &'static str {
+        include_str!("import_aliasing_rule.md")
     }
 
     fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {

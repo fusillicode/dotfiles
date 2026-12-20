@@ -1,11 +1,3 @@
-//! Anchor references starting with `self::` or `super::` at the crate's root.
-//!
-//! Prefer a path that names the module from the crate's root, so its meaning does not depend on nesting.
-//! For example, prefer `crate::settings::Config` over `super::Config` when the parent module is `settings`.
-//!
-//! References are changed only when their containing module is known and all uses of that source file
-//! agree on the replacement. A private `use super::*;` inside a test module is allowed.
-
 use proc_macro2::Span;
 use syn::Attribute;
 use syn::ItemMod;
@@ -31,6 +23,10 @@ pub(super) struct PathAnchoringRule;
 impl Rule for PathAnchoringRule {
     fn id(&self) -> &'static str {
         "path-anchoring"
+    }
+
+    fn documentation(&self) -> &'static str {
+        include_str!("path_anchoring_rule.md")
     }
 
     fn needs_module_context(&self) -> bool {

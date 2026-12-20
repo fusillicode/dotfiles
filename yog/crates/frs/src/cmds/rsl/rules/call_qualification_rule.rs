@@ -1,16 +1,5 @@
-//! Call imported functions through their module, using the shortest clear module name.
-//!
-//! For example, import `std::fs` and call `fs::read_to_string("notes.txt")`
-//! instead of `read_to_string("notes.txt")` or `std::fs::read_to_string("notes.txt")`.
-//!
-//! Keep an existing function import when another use still needs it. Leave a call unchanged
-//! when its import cannot safely be removed or its module name could mean something else.
-//!
 //! With import-aliasing enabled, resolve calls and aliases together against the original spans.
 //! Only the agreed edits reach the source editor. Standalone analysis also serves report mode.
-//!
-//! Call functions defined in the current module directly, such as `helper()` instead of
-//! `self::helper()`, when no local name hides the function.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -47,6 +36,10 @@ pub(super) enum CallQualificationRule {
 impl Rule for CallQualificationRule {
     fn id(&self) -> &'static str {
         "call-qualification"
+    }
+
+    fn documentation(&self) -> &'static str {
+        include_str!("call_qualification_rule.md")
     }
 
     fn needs_module_context(&self) -> bool {
