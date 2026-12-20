@@ -252,6 +252,7 @@ mod tests {
                     let mut connection = listener.accept().await?;
                     drop(listener);
                     crate::session::delete::tests::remove_file_if_exists(&socket)?;
+
                     assert_that!(connection.recv_request().await?, eq(Some(ClientRequest::Ping)));
 
                     connection.send_event(&ServerEvent::Pong).await

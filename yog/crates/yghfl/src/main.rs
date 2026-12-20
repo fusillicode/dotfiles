@@ -176,6 +176,7 @@ mod tests {
 
             // Assert
             let expected = Path::new("/Users/Foo/src/bar/baz.rs").to_path_buf();
+
             assert_eq!(result.unwrap(), expected);
         });
     }
@@ -198,6 +199,7 @@ mod tests {
 
         // Assert
         let expected = Path::new("/Users/Foo/dev/src/bar/baz.rs").to_path_buf();
+
         assert_eq!(expected, result);
     }
 
@@ -219,6 +221,7 @@ mod tests {
 
         // Assert
         let expected = Path::new("/Users/Foo/dev/src/bar/baz.rs").to_path_buf();
+
         assert_eq!(expected, result);
     }
 }

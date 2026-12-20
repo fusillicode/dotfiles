@@ -137,6 +137,7 @@ mod tests {
         );
 
         assert_that!(sessions_result.as_ref().map(|_| ()), ok(eq(())));
+
         let sessions = sessions_result.expect("target Codex session should load");
 
         assert_that!(sessions.len(), eq(1));

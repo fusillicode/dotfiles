@@ -346,6 +346,7 @@ mod tests {
     #[case(Some(Opts { show_line_numbers: false }))]
     fn test_draw_statuscolumn_when_line_numbers_disabled_returns_no_line_numbers(#[case] opts: Option<Opts>) {
         let out = draw_statuscolumn("foo", "42", std::iter::empty(), opts);
+
         assert_that!(out, eq(format!("{EMPTY_SPACE}{EMPTY_SPACE}{EMPTY_SPACE}")));
     }
 

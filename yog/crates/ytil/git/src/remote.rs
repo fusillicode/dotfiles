@@ -115,6 +115,7 @@ mod tests {
     #[case("https://bitbucket.org/user/repo", "https://bitbucket.org/user/repo")]
     fn test_map_to_https_url_when_valid_input_maps_successfully(#[case] input: &str, #[case] expected: &str) {
         let result = map_to_https_url(input);
+
         assert_that!(result, ok(eq(expected)));
     }
 

@@ -276,6 +276,7 @@ mod tests {
         };
 
         let cmd = fg_cmd.leader_cmd().expect("expected leader command");
+
         assert_that!(cmd.executable, eq("demo-aarch64-apple-darwin"));
         assert_that!(cmd.pid, eq(9400));
     }

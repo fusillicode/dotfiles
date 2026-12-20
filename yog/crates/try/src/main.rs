@@ -172,12 +172,14 @@ mod tests {
     #[test]
     fn test_should_break_ok_cond_with_failure_result_returns_false() {
         let err_result: Result<(), ExitStatusError> = Command::new("false").status().unwrap().exit_ok();
+
         assert_that!(ExitCond::Ok.should_break(err_result), eq(false));
     }
 
     #[test]
     fn test_should_break_ko_cond_with_failure_result_returns_true() {
         let err_result: Result<(), ExitStatusError> = Command::new("false").status().unwrap().exit_ok();
+
         assert_that!(ExitCond::Ko.should_break(err_result), eq(true));
     }
 

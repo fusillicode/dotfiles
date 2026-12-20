@@ -594,6 +594,7 @@ mod tests {
         let links = crate::pane::url_links::tests::detect_visible_url_links(&rows, &soft_wraps(&rows))?;
 
         assert_linked_text(&rows, &links, uri, uri);
+
         let uri_start = text.find(uri).context("Test URI is missing from text")?;
 
         let uri_end = uri_start

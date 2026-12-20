@@ -589,6 +589,7 @@ mod tests {
     )]
     fn test_remove_redundant_remotes_cases(#[case] mut input: Vec<Branch>, #[case] expected: Vec<Branch>) {
         remove_redundant_remotes(&mut input);
+
         assert_eq!(input, expected);
     }
 
@@ -600,7 +601,9 @@ mod tests {
         let branch = repo.branch("test-branch", &head_commit, false).unwrap();
 
         let branch_result = Branch::try_from((branch, git2::BranchType::Local));
+
         assert_that!(branch_result, ok(anything()));
+
         let result = branch_result.expect("local branch should convert");
 
         assert_that!(
@@ -620,6 +623,7 @@ mod tests {
         assert_that!(rename_current("renamed", Some(&repo)), ok(eq(())));
 
         assert_that!(repo.head().unwrap().shorthand().unwrap(), eq("renamed"));
+
         repo.find_branch("renamed", git2::BranchType::Local).unwrap();
 
         assert_that!(
@@ -635,7 +639,9 @@ mod tests {
         repo.branch("existing", &head_commit, false).unwrap();
 
         let rename_result = rename_current("existing", Some(&repo));
+
         assert_that!(rename_result.as_ref(), err(anything()));
+
         let err = rename_result.expect_err("renaming over existing branch should fail");
 
         assert_that!(err.to_string(), contains_substring("error renaming current branch"));

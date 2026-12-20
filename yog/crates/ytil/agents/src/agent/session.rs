@@ -334,7 +334,9 @@ mod tests {
     #[test]
     fn test_session_key_string_round_trip_uses_agent_session_format() {
         let key_result = "codex:session-id".parse::<SessionKey>();
+
         assert_that!(key_result, ok(anything()));
+
         let key = key_result.expect("session key should parse");
 
         assert_that!(
@@ -375,9 +377,13 @@ mod tests {
         };
 
         let claude_command_result = claude.build_resume_command();
+
         assert_that!(claude_command_result, ok(anything()));
+
         let (_, claude_args) = claude_command_result.expect("Claude session should build resume command");
+
         assert_that!(claude_args, eq(vec!["--resume".to_owned(), "session-id".to_owned()]));
+
         let workspace_str = workspace.to_str().expect("workspace test path should be utf8");
 
         assert_that!(
@@ -401,7 +407,9 @@ mod tests {
         );
 
         let cursor_command_result = cursor.build_resume_command();
+
         assert_that!(cursor_command_result, ok(anything()));
+
         let (_, cursor_args) = cursor_command_result.expect("Cursor session should build resume command");
 
         assert_that!(

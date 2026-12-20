@@ -354,6 +354,7 @@ mod tests {
         drop(session_tracing);
 
         let log = fs::read_to_string(&log_path).context("failed to read muxr test tracing log")?;
+
         assert_that!(log_path.exists(), eq(true));
         assert_that!(log, contains_substring("Tracing test event"));
         assert_that!(log, contains_substring("kind=\"test_event\""));
@@ -407,6 +408,7 @@ mod tests {
         drop(session_tracing);
 
         let log = fs::read_to_string(&log_path).context("failed to read muxr test tracing log")?;
+
         assert_that!(log, contains_substring("session=work"));
         assert_that!(log, contains_substring("kind=\"server_ready\""));
         assert_that!(log, contains_substring("kind=\"server_shutdown\""));

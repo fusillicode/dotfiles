@@ -199,6 +199,7 @@ mod tests {
         layout.validate()?;
         let tab = layout.tabs().first().ok_or_else(|| report!("Missing fixture tab"))?;
         let pane = tab.panes().first().ok_or_else(|| report!("Missing fixture pane"))?;
+
         assert_that!(tab.cwd(), eq(" /tmp "));
         assert_that!(pane.cmd(), eq(Some(" shell ")));
 
@@ -219,6 +220,7 @@ mod tests {
         layout.validate()?;
 
         let tabs = layout.tabs();
+
         assert_that!(tabs.len(), eq(2));
         assert_that!(tabs[0].cwd(), eq("/tmp/one"));
         assert_that!(tabs[1].cwd(), eq("/tmp/two"));

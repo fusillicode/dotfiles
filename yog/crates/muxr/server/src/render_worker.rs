@@ -702,6 +702,7 @@ mod tests {
     #[test]
     fn test_server_output_queue_marks_replaced_render_with_complete_damage() -> rootcause::Result<()> {
         let mut queue = ServerOutputQueue::new(1);
+
         assert_that!(queue.replace_render(input(1)?), eq(QueueRender::Queued));
         assert_that!(queue.replace_render(input(2)?), eq(QueueRender::Replaced));
 
@@ -719,6 +720,7 @@ mod tests {
     fn test_server_output_queue_preserves_mandatory_before_dependent_render() -> rootcause::Result<()> {
         let mut queue = ServerOutputQueue::new(2);
         queue.push_mandatory(ServerEvent::Ping)?;
+
         assert_that!(queue.replace_render(input(1)?), eq(QueueRender::Queued));
 
         if !matches!(
@@ -743,6 +745,7 @@ mod tests {
     #[test]
     fn test_server_output_queue_atomically_replaces_old_render_with_complete_successor() -> rootcause::Result<()> {
         let mut queue = ServerOutputQueue::new(2);
+
         assert_that!(queue.replace_render(input(1)?), eq(QueueRender::Queued));
         assert_that!(
             queue.push_mandatory_and_replace_render(ServerEvent::Ping, input(2)?)?,
@@ -774,6 +777,7 @@ mod tests {
     fn test_lifecycle_command_is_held_for_shutdown_and_keeps_failure_tracing_kind() -> rootcause::Result<()> {
         let mut queue = ServerOutputQueue::new(1);
         queue.push_lifecycle(ServerEvent::Detached)?;
+
         assert_that!(queue.pop(), none());
 
         let Some(MandatoryOutput {
@@ -805,6 +809,7 @@ mod tests {
         }
 
         let abandoned_lifecycles = queue.lifecycle_events();
+
         assert_that!(abandoned_lifecycles.len(), eq(1));
 
         let session = SessionName::default_name()?;
@@ -840,6 +845,7 @@ mod tests {
 
         let successor_input = input(2)?;
         let successor = RenderWorker::compose(&mut composer, &successor_input)?;
+
         assert_that!(matches!(successor, Some(RenderUpdate::Baseline(_))), eq(false));
 
         Ok(())

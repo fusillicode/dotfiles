@@ -43,7 +43,9 @@ fn test_terminal_state_candidate_line_spans_when_rows_are_short_retains_right_ed
 fn test_terminal_state_live_tail_when_scrolled_reads_live_rows_without_changing_viewport() -> rootcause::Result<()> {
     let mut terminal = crate::terminal::tests::snapshot::terminal_state(&TerminalSize::new(80, 3)?);
     let _output = terminal.process("old\r\none\r\ntwo\r\nWorking (6m 35s • ctrl+x to interrupt)".as_bytes());
+
     test_that::assert_that!(terminal.scroll(PaneScrollDirection::Up), eq(TerminalScrollMove::Moved));
+
     let before = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
 
     test_that::assert_that!(
@@ -165,7 +167,9 @@ fn test_terminal_state_snapshot_when_output_processed_contains_screen() -> rootc
     let mut terminal = crate::terminal::tests::snapshot::terminal_state(&terminal_size()?);
 
     let outcome = terminal.process(b"hi");
+
     crate::terminal::tests::snapshot::assert_replies_eq(&outcome.into_replies(), &[]);
+
     let snapshot = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
 
     let Some(row) = snapshot.rows().first() else {
@@ -449,6 +453,7 @@ fn test_terminal_state_snapshot_when_scrolled_after_narrowing_resize_fits_histor
 -> rootcause::Result<()> {
     let mut terminal = crate::terminal::tests::snapshot::terminal_state(&TerminalSize::new(8, 2)?);
     let _ = terminal.process(b"one\r\ntwo\r\nthree");
+
     test_that::assert_that!(terminal.scroll(PaneScrollDirection::Up), eq(TerminalScrollMove::Moved));
 
     let before = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
@@ -479,6 +484,7 @@ fn test_terminal_state_snapshot_when_scrolled_after_narrowing_resize_fits_histor
 fn test_terminal_state_render_snapshot_when_one_row_changes_returns_only_that_row() -> rootcause::Result<()> {
     let mut terminal = crate::terminal::tests::snapshot::terminal_state(&terminal_size()?);
     let baseline = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
+
     test_that::assert_that!(baseline.rows().len(), eq(usize::from(terminal_size()?.rows())));
 
     let _outcome = terminal.process(b"\x1b[2;1Hchanged");
@@ -509,6 +515,7 @@ fn test_terminal_state_render_snapshot_when_live_partial_region_scrolls_returns_
     );
 
     let _changed_rows = cached.apply_update(update)?;
+
     test_that::assert_that!(cached, eq(terminal.render_snapshot(TerminalSnapshotScope::Full)?));
 
     Ok(())
@@ -570,7 +577,9 @@ fn test_terminal_state_render_snapshot_when_scrolled_history_is_evicted_returns_
 
     let _eviction = terminal.process(b"\x1b[2;1HD\x1b[1S");
     let update = terminal.render_snapshot(TerminalSnapshotScope::ChangedRows)?;
+
     test_that::assert_that!(update.rows().len(), eq(usize::from(size.rows())));
+
     let _changed_rows = cached.apply_update(update)?;
 
     test_that::assert_that!(cached, eq(terminal.render_snapshot(TerminalSnapshotScope::Full)?));

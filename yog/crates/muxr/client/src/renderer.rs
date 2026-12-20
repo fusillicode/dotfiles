@@ -718,11 +718,15 @@ mod tests {
             .ok_or_else(|| report!("Expected presentation transaction"))?;
 
         assert_that!(outcome, eq(ClientRenderOutcome::Drawn));
+
         let terminal_output = String::from_utf8(transaction)?;
+
         assert_that!(terminal_output, contains_substring("\x1b[?2026h"));
         assert_that!(terminal_output, ends_with("\x1b[?2026l"));
+
         let tab_bar_index = terminal_output.find("tab-1").unwrap_or(usize::MAX);
         let pane_index = terminal_output.find("ab").unwrap_or(usize::MAX);
+
         assert_that!(terminal_output, not(contains_substring("\x1b[2J")));
         assert_that!(tab_bar_index, lt(pane_index));
 
@@ -776,6 +780,7 @@ mod tests {
         );
 
         renderer.apply_pane_regions_logical(any_motion_pane_regions_snapshot()?);
+
         assert_that!(renderer.presentation_transaction(None)?, eq(None));
 
         Ok(())
@@ -1134,6 +1139,7 @@ mod tests {
 
         let before_render = renderer.presentation_snapshot();
         renderer.acknowledge_presentation(&before_render);
+
         assert_that!(renderer.selection_edge_scroll_request(), eq(None));
 
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(three_row_render_baseline(
@@ -1185,6 +1191,7 @@ mod tests {
         renderer.apply_pane_regions_logical(three_row_pane_regions_snapshot(9)?);
 
         renderer.acknowledge_presentation(&first_snapshot);
+
         assert_that!(renderer.selection_edge_scroll_request(), eq(None));
 
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(three_row_render_baseline(
@@ -1254,7 +1261,9 @@ mod tests {
         let (pending, _) = request.into_parts();
 
         renderer.mark_selection_edge_scroll_sent(pending);
+
         assert_that!(renderer.selection_edge_scroll_request(), eq(None));
+
         renderer.apply_scroll_pane_line_result(position, direction, PaneScrollLineMove::Unchanged);
 
         let retry = renderer
@@ -1293,6 +1302,7 @@ mod tests {
         renderer.apply_scroll_pane_line_result(position, direction, PaneScrollLineMove::Moved);
 
         assert_that!(renderer.selection_edge_scroll_request(), eq(None));
+
         renderer.apply_pane_regions_logical(three_row_pane_regions_snapshot(10)?);
 
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(three_row_render_baseline(

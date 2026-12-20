@@ -50,7 +50,9 @@ fn test_brancho_when_a_ref_conflicts_reports_the_collision(#[case] reference: &s
 
     assert!(!output.status.success(), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
+
     let diagnostic = String::from_utf8_lossy(&output.stderr);
+
     assert!(diagnostic.contains("Branch name collision"), "{diagnostic}");
     assert!(diagnostic.contains("feat/add-this-to-that"), "{diagnostic}");
     assert!(diagnostic.contains(reference), "{diagnostic}");
@@ -72,7 +74,9 @@ fn test_brancho_when_a_loose_ref_alias_exists_reports_the_collision() {
     if aliases_existing_ref {
         assert!(!output.status.success(), "{output:?}");
         assert!(output.stdout.is_empty(), "{output:?}");
+
         let diagnostic = String::from_utf8_lossy(&output.stderr);
+
         assert!(diagnostic.contains("Branch name collision"), "{diagnostic}");
     } else {
         assert!(output.status.success(), "{output:?}");
@@ -102,7 +106,9 @@ fn test_brancho_when_git_dir_is_set_checks_the_selected_repository() {
 
     assert!(!output.status.success(), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
+
     let diagnostic = String::from_utf8_lossy(&output.stderr);
+
     assert!(diagnostic.contains("Branch name collision"), "{diagnostic}");
 }
 
@@ -128,7 +134,9 @@ fn test_brancho_when_remote_name_contains_a_slash_reports_the_collision() {
 
     assert!(!output.status.success(), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
+
     let diagnostic = String::from_utf8_lossy(&output.stderr);
+
     assert!(diagnostic.contains("Branch name collision"), "{diagnostic}");
 }
 
@@ -149,6 +157,8 @@ fn test_brancho_when_input_is_invalid_returns_an_error(#[case] args: &[&str], #[
 
     assert!(!output.status.success(), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
+
     let diagnostic = String::from_utf8_lossy(&output.stderr);
+
     assert!(diagnostic.contains(expected), "{diagnostic}");
 }

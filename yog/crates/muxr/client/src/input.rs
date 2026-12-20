@@ -783,6 +783,7 @@ mod tests {
         bytes.extend(std::iter::repeat_n(b'a', MAX_PENDING_CONTROL_STRING_BYTES));
 
         let mut events = decoder.decode(&bytes);
+
         assert_that!(events.len(), eq(1));
         assert_that!(
             events.first(),
@@ -791,6 +792,7 @@ mod tests {
             )))
         );
         assert_that!(decoder.idle_timeout(), eq(InputIdleTimeout::NotNeeded));
+
         events.extend(decoder.finalize());
 
         assert_that!(

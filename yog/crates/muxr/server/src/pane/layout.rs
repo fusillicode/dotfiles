@@ -415,6 +415,7 @@ mod tests {
         )?;
 
         let borders = layout.borders();
+
         assert_that!(borders.len(), eq(2));
 
         let horizontal_border = borders

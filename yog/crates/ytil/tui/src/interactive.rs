@@ -667,6 +667,7 @@ mod tests {
     #[test]
     fn test_require_single_returns_only_item() {
         let selected = vec![1];
+
         assert_that!(super::require_single(&selected, "items"), ok(points_to(eq(1))));
     }
 

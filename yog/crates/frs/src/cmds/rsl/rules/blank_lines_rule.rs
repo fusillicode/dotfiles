@@ -14,9 +14,13 @@
 use proc_macro2::Span;
 use syn::Block;
 use syn::Expr;
+use syn::ExprAwait;
+use syn::ExprTry;
 use syn::File;
+use syn::Ident;
 use syn::Item;
 use syn::ItemMod;
+use syn::Path;
 use syn::Stmt;
 use syn::StmtMacro;
 use syn::spanned::Spanned;
@@ -164,8 +168,7 @@ fn is_assertion(statement: &Stmt) -> bool {
         Stmt::Local(_) | Stmt::Item(_) => return false,
     };
 
-    while let Expr::Try(syn::ExprTry { expr: inner, .. }) | Expr::Await(syn::ExprAwait { base: inner, .. }) = expression
-    {
+    while let Expr::Try(ExprTry { expr: inner, .. }) | Expr::Await(ExprAwait { base: inner, .. }) = expression {
         expression = inner;
     }
 
@@ -187,7 +190,7 @@ fn is_assertion(statement: &Stmt) -> bool {
     false
 }
 
-fn is_assertion_macro(path: &syn::Path) -> bool {
+fn is_assertion_macro(path: &Path) -> bool {
     path.segments.last().is_some_and(|segment| {
         let name = segment.ident.to_string();
         let name = name.strip_prefix("debug_").unwrap_or(&name);
@@ -196,6 +199,6 @@ fn is_assertion_macro(path: &syn::Path) -> bool {
     })
 }
 
-fn is_assertion_helper(name: &syn::Ident) -> bool {
+fn is_assertion_helper(name: &Ident) -> bool {
     name.to_string().starts_with("assert_")
 }

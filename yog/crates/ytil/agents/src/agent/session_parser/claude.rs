@@ -431,9 +431,12 @@ mod tests {
         .replace("__CWD__", &workspace.display().to_string());
 
         let claude_session_result = parse(&content);
+
         assert_that!(claude_session_result.as_ref().map(|_| ()), ok(eq(())));
+
         let claude_session = claude_session_result.expect("Claude session should parse");
         let session = claude_session.into_session(workspace.join("session.jsonl"));
+
         assert_that!(session.agent, eq(Agent::Claude));
         assert_that!(session.workspace, eq(workspace));
         assert_that!(session.id, eq("8649a076-3ead-4d5a-9840-3200f0e1aae5"));
@@ -472,9 +475,12 @@ mod tests {
         );
 
         let claude_session_result = parse(content);
+
         assert_that!(claude_session_result.as_ref().map(|_| ()), ok(eq(())));
+
         let claude_session = claude_session_result.expect("Claude session should parse");
         let session = claude_session.into_session(PathBuf::from("session.jsonl"));
+
         assert_that!(session.name, eq("this is a very long first user message"));
         assert_that!(
             session.search_text,
@@ -494,9 +500,12 @@ mod tests {
         );
 
         let claude_session_result = parse(content);
+
         assert_that!(claude_session_result.as_ref().map(|_| ()), ok(eq(())));
+
         let claude_session = claude_session_result.expect("Claude session should parse");
         let session = claude_session.into_session(PathBuf::from("session.jsonl"));
+
         assert_that!(session.name, eq("/privoly-admin install"));
         assert_that!(session.search_text, eq("/privoly-admin install"));
     }
@@ -511,9 +520,12 @@ mod tests {
         );
 
         let claude_session_result = parse(content);
+
         assert_that!(claude_session_result.as_ref().map(|_| ()), ok(eq(())));
+
         let claude_session = claude_session_result.expect("Claude session should parse");
         let session = claude_session.into_session(PathBuf::from("session.jsonl"));
+
         assert_that!(session.name, eq("real prompt"));
         assert_that!(session.search_text, eq("real prompt"));
     }

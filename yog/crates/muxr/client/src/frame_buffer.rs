@@ -724,6 +724,7 @@ mod tests {
         encode_terminal_render(&mut output, terminal_render(&frame_buffer, &changes))?;
 
         let rendered = output.rendered_string()?;
+
         assert_that!(rendered, contains_substring("a"));
         assert_that!(rendered, contains_substring("d"));
         assert_that!(output.flushes, eq(0));
@@ -835,6 +836,7 @@ mod tests {
         )?;
 
         let rendered = String::from_utf8(output).context("Render test output was not UTF-8")?;
+
         assert_that!(rendered, contains_substring("\x1b[2;3H"));
         assert_that!(rendered, contains_substring("\x1b[3;3H"));
         assert_that!(occurrence_count(&rendered, "\x1b[2;3H"), eq(2));
@@ -879,6 +881,7 @@ mod tests {
         encode_terminal_render(&mut output, terminal_render(&frame_buffer, &changes))?;
 
         let rendered = String::from_utf8(output).context("Render test output was not UTF-8")?;
+
         assert_that!(rendered, contains_substring("👩‍🌾"));
         assert_that!(rendered, contains_substring("X|"));
         assert_that!(rendered, not(contains_substring("\x1b[1;3H")));
@@ -902,6 +905,7 @@ mod tests {
         encode_terminal_render(&mut output, terminal_render(&frame_buffer, &changes))?;
 
         let rendered = String::from_utf8(output).context("Render test output was not UTF-8")?;
+
         assert_that!(rendered, contains_substring("\x1b[6 q"));
 
         Ok(())
@@ -925,6 +929,7 @@ mod tests {
 
         let rendered = String::from_utf8(output).context("Render test output was not UTF-8")?;
         let foreground_escape = expected_escape(ExpectedEscape::Foreground(RenderColor::Indexed(1)))?;
+
         assert_that!(occurrence_count(&rendered, &foreground_escape), eq(1));
         assert_that!(rendered, contains_substring("abc"));
 
@@ -949,9 +954,11 @@ mod tests {
         let rendered = String::from_utf8(output).context("Render test output was not UTF-8")?;
         let open = osc8_open(uri);
         let close = osc8_close()?;
+
         assert_that!(rendered, contains_substring(format!("{open}ab{close}c")));
         assert_that!(occurrence_count(&rendered, &open), eq(1));
         assert_that!(occurrence_count(&rendered, &close), eq(1));
+
         let close_index = rendered.find(&close).ok_or_else(|| report!("Expected OSC 8 close"))?;
 
         let reset_index = rendered
@@ -1033,6 +1040,7 @@ mod tests {
         )?;
 
         let rendered = String::from_utf8(output).context("Render test output was not UTF-8")?;
+
         assert_that!(rendered, contains_substring(osc8_open(uri)));
 
         Ok(())
@@ -1106,6 +1114,7 @@ mod tests {
 
         let rendered = String::from_utf8(output).context("Render test output was not UTF-8")?;
         let expected_escape = expected_escape(expected)?;
+
         assert_that!(rendered, contains_substring(expected_escape));
 
         Ok(())
@@ -1118,6 +1127,7 @@ mod tests {
         queue_full_redraw_start(&mut output)?;
 
         let rendered = output.rendered_string()?;
+
         assert_that!(rendered, contains_substring("\x1b[?25l"));
         assert_that!(rendered.contains("\x1b[2J"), eq(false));
         assert_that!(output.flushes, eq(0));

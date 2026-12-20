@@ -563,6 +563,7 @@ async fn test_handle_client_message_when_close_pane_focuses_unseen_fallback_mark
 
     test_that::assert_that!(keep_attached, eq(ClientSessionFlow::Continue));
     test_that::assert_that!(state.layout.active_pane_id()?, eq(fallback_pane_id));
+
     let sink_guard_pane_ids = state.sink_guards.iter().map(|sink| sink.pane_id).collect::<Vec<_>>();
     let snapshot = state.pane_tracked_processes.snapshot(state.layout);
     let tracked_process_pane_ids = snapshot.panes().map(|(pane_id, _pane)| pane_id).collect::<Vec<_>>();
@@ -837,6 +838,7 @@ async fn test_handle_client_message_when_scrollback_open_and_restore_resync_quie
         eq(true)
     );
     test_that::assert_that!(timers.tracked_process_quiet_deadline(), eq(QuietDeadline::Pending));
+
     abort_client_drain(client_drain).await;
 
     Ok(())
@@ -1329,6 +1331,7 @@ async fn test_drain_queued_output_before_quiet_when_batch_limit_precedes_output_
     pane_tracked_processes.observe_pane_cmd(config.user_config.as_ref(), pane_id, &fg_tracked_process("cat"), then);
     let mut timers = ClientTimers::new(&config)?;
     timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
+
     test_that::assert_that!(timers.tracked_process_quiet_deadline(), eq(QuietDeadline::Elapsed));
 
     let mut runtimes = PaneRuntimes::spawn_for_start_seed(
@@ -1469,6 +1472,7 @@ async fn test_handle_pane_output_message_when_output_arrives_after_quiet_deadlin
 
     let mut timers = ClientTimers::new(&config)?;
     timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
+
     test_that::assert_that!(timers.tracked_process_quiet_deadline(), eq(QuietDeadline::Elapsed));
 
     let mut runtimes = PaneRuntimes::spawn_for_start_seed(
@@ -1678,6 +1682,7 @@ async fn test_open_file_request_when_right_pane_is_not_nvim_splits_right() -> ro
     test_that::assert_that!(keep_attached, eq(ClientSessionFlow::Continue));
     test_that::assert_that!(state.layout.active_pane_id()?, eq(new_pane_id));
     test_that::assert_that!(state.layout.active_tab()?.pane_ids().len(), eq(4));
+
     let right_pane_snapshot = PaneCmdSnapshot::try_from(&runtimes.handle(right_pane_id)?)?;
 
     test_that::assert_that!(
@@ -1781,9 +1786,12 @@ async fn test_open_file_request_when_source_is_fullscreen_preserves_hidden_sibli
     test_that::assert_that!(keep_attached, eq(ClientSessionFlow::Continue));
     test_that::assert_that!(state.pane_fullscreen.visible_pane_id(state.layout)?, none());
     test_that::assert_that!(state.layout.active_tab()?.pane_ids().len(), eq(3));
+
     let new_pane_id = state.layout.active_pane_id()?;
+
     test_that::assert_that!(new_pane_id, not(eq(source_pane_id)));
     test_that::assert_that!(new_pane_id, not(eq(editor_pane_id)));
+
     let expected_command = format!("nvim -- {path}");
     wait_for_runtime_snapshot_contains(&runtimes, new_pane_id, expected_command.trim_end())?;
     abort_client_drain(client_drain).await;
@@ -1984,6 +1992,7 @@ async fn assert_focused_may_echo_request_precedes_quiet_deadline_extends_busy(
     pane_tracked_processes.observe_pane_cmd(config.user_config.as_ref(), pane_id, &fg_tracked_process("cat"), then);
     let mut timers = ClientTimers::new(&config)?;
     timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
+
     test_that::assert_that!(timers.tracked_process_quiet_deadline(), eq(QuietDeadline::Elapsed));
 
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
@@ -2166,6 +2175,7 @@ async fn assert_mouse_request_precedes_quiet_deadline_extends_busy(
     crate::screen_render::resize_panes_to_layout(&layout, &runtimes, &terminal_size)?;
     wait_for_runtime_snapshot_contains(&runtimes, pane_id, "ready")?;
     wait_for_runtime_fg_cmd(&runtimes, pane_id, "cat")?;
+
     assert_mode(runtimes.handle(pane_id)?.application_mode())?;
 
     let then = Instant::now()
@@ -2176,6 +2186,7 @@ async fn assert_mouse_request_precedes_quiet_deadline_extends_busy(
     pane_tracked_processes.observe_pane_cmd(config.user_config.as_ref(), pane_id, &fg_tracked_process("cat"), then);
     let mut timers = ClientTimers::new(&config)?;
     timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
+
     test_that::assert_that!(timers.tracked_process_quiet_deadline(), eq(QuietDeadline::Elapsed));
 
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
@@ -2250,7 +2261,9 @@ async fn assert_layout_request_resyncs_quiet_deadline(
     crate::session::files::prepare_session_dirs(&config.paths)?;
     let terminal_size = TerminalSize::new(80, 24)?;
     let (mut layout, tracked_pane_id, request, expected_active_pane) = setup(&config)?;
+
     test_that::assert_that!(layout.active_pane_id()?, eq(tracked_pane_id));
+
     let mut pane_tracked_processes = PaneTrackedProcesses::default();
     let then = Instant::now();
 
@@ -2493,6 +2506,7 @@ async fn open_file_request_without_nvim(
     test_that::assert_that!(keep_attached, eq(ClientSessionFlow::Continue));
     test_that::assert_that!(state.layout.active_pane_id()?, eq(new_pane_id));
     test_that::assert_that!(state.layout.active_tab()?.pane_ids().len(), eq(2));
+
     let expected_command = format!("nvim{expected_location} -- {}", self::utf8_path(&path)?);
     wait_for_runtime_snapshot_contains(&runtimes, new_pane_id, expected_command.trim_end())?;
     abort_client_drain(client_drain).await;

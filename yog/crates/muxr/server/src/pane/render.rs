@@ -1086,6 +1086,7 @@ mod tests {
         let row = rows.first().ok_or_else(|| report!("Expected muxr composite row"))?;
         let linked_cells = row.iter().filter(|cell| cell.hyperlink().is_some()).collect::<Vec<_>>();
         let linked_text = linked_cells.iter().map(|cell| cell.text()).collect::<String>();
+
         assert_that!(linked_text, eq("https://example.com"));
 
         for cell in linked_cells {

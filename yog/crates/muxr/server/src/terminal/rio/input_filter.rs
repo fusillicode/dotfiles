@@ -778,8 +778,11 @@ mod tests {
         let mut filter = RioInputFilter::default();
 
         let first = filter.process(b"before\x1b_Ga=T,f=24,s=1,v=1,m=1;AAAA");
+
         std::assert_eq!(first.as_ref(), b"before");
+
         let second = filter.process(b"BBBB\x1b\\after");
+
         std::assert_eq!(second.as_ref(), b"after");
     }
 
@@ -806,8 +809,11 @@ mod tests {
         let mut filter = RioInputFilter::default();
 
         let first = filter.process(b"before\x1bP0;0;0q~~~~");
+
         std::assert_eq!(first.as_ref(), b"before");
+
         let second = filter.process(b"~~~~\x1b\\after");
+
         std::assert_eq!(second.as_ref(), b"after");
     }
 
@@ -825,8 +831,11 @@ mod tests {
         let mut filter = RioInputFilter::default();
 
         let first = filter.process(b"before\x1b]133");
+
         std::assert_eq!(first.as_ref(), b"before");
+
         let second = filter.process(b"7;SetUserVar=key=dmFsdWU=\x07after");
+
         std::assert_eq!(second.as_ref(), b"after");
     }
 
@@ -835,10 +844,15 @@ mod tests {
         let mut filter = RioInputFilter::default();
 
         let osc = filter.process(b"\x1b]2;title\x07");
+
         std::assert_eq!(osc.as_ref(), b"\x1b]2;title\x07");
+
         let hyperlink = filter.process(b"\x1b]8;;https://example.com\x1b\\");
+
         std::assert_eq!(hyperlink.as_ref(), b"\x1b]8;;https://example.com\x1b\\");
+
         let dcs = filter.process(b"\x1bP$qm\x1b\\");
+
         std::assert_eq!(dcs.as_ref(), b"\x1bP$qm\x1b\\");
     }
 
@@ -856,7 +870,9 @@ mod tests {
         let mut filter = RioInputFilter::default();
 
         let first = filter.process(b"\x1b]2;\xc3");
+
         std::assert_eq!(first.as_ref(), b"");
+
         let second = filter.process(b"\x9c\x9cafter");
 
         std::assert_eq!(second.as_ref(), b"\x1b]2;\xc3\x9c\x1b\\after");
@@ -893,7 +909,9 @@ mod tests {
 
         std::assert_eq!(filtered.as_ref().len(), b"\x1b]2;".len() + 8 * 1024 + b"\x1b\\".len());
         std::assert!(filtered.as_ref().ends_with(b"\x1b\\"));
+
         let resumed = filter.process(b"ignored\x07after");
+
         std::assert_eq!(resumed.as_ref(), b"after");
     }
 
@@ -902,8 +920,11 @@ mod tests {
         let mut filter = RioInputFilter::default();
 
         let first = filter.process(b"before\x1b[?20");
+
         std::assert_eq!(first.as_ref(), b"before");
+
         let second = filter.process(b"26hpayload\x1b[?2026lafter");
+
         std::assert_eq!(second.as_ref(), b"payloadafter");
     }
 
@@ -948,7 +969,9 @@ mod tests {
         let mut filter = RioInputFilter::default();
 
         let first = filter.process(b"before\x1bP=1s");
+
         std::assert_eq!(first.as_ref(), b"before");
+
         let second = filter.process(b"\x1b\\payload\x1bP=2s\x1b\\after");
 
         std::assert_eq!(second.as_ref(), b"payloadafter");
@@ -977,8 +1000,11 @@ mod tests {
         let mut filter = RioInputFilter::default();
 
         let first = filter.process(b"before\x1b[?20");
+
         std::assert_eq!(first.as_ref(), b"before");
+
         let second = filter.process(b"04hafter");
+
         std::assert_eq!(second.as_ref(), b"\x1b[?2004hafter");
     }
 
@@ -998,7 +1024,9 @@ mod tests {
                 .saturating_add(2)
         );
         std::assert!(filtered.as_ref().ends_with(b"\x1b\\"));
+
         let resumed = filter.process(b"ignored\x1b\\after");
+
         std::assert_eq!(resumed.as_ref(), b"after");
     }
 
@@ -1032,7 +1060,9 @@ mod tests {
         header.push(ignored);
 
         let first = filter.process(&header);
+
         std::assert_eq!(first.as_ref(), b"");
+
         let mut payload = b"q".to_vec();
         payload.extend(std::iter::repeat_n(b'A', XTGETTCAP_PAYLOAD_LIMIT.saturating_add(1)));
         let second = filter.process(&payload);
@@ -1045,7 +1075,9 @@ mod tests {
                 .saturating_add(2)
         );
         std::assert!(second.as_ref().ends_with(b"\x1b\\"));
+
         let resumed = filter.process(b"ignored\x1b\\after");
+
         std::assert_eq!(resumed.as_ref(), b"after");
     }
 
@@ -1056,13 +1088,18 @@ mod tests {
         let mut filter = RioInputFilter::default();
 
         let first = filter.process(b"\x1bP+");
+
         std::assert_eq!(first.as_ref(), b"");
+
         let cancel_input = [cancel];
         let canceled = filter.process(&cancel_input);
         let mut expected = b"\x1bP+".to_vec();
         expected.push(cancel);
+
         std::assert_eq!(canceled.as_ref(), expected.as_slice());
+
         let resumed = filter.process(b"after");
+
         std::assert_eq!(resumed.as_ref(), b"after");
     }
 
@@ -1071,11 +1108,16 @@ mod tests {
         let mut filter = RioInputFilter::default();
 
         let first = filter.process(b"before\x1b_Xignored");
+
         std::assert_eq!(first.as_ref(), b"before");
+
         let payload = vec![b'x'; 64 * 1024];
         let middle = filter.process(&payload);
+
         std::assert_eq!(middle.as_ref(), b"");
+
         let last = filter.process(b"\x1b\\after");
+
         std::assert_eq!(last.as_ref(), b"after");
     }
 

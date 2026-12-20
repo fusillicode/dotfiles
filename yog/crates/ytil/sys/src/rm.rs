@@ -193,6 +193,7 @@ mod tests {
             .expect("remove and report link");
 
         let expected = format!("{} {}\n", "Deleted dead symlink".cyan().bold(), link.display());
+
         assert_eq!(output, expected.as_bytes());
         assert!(!link.is_symlink());
     }

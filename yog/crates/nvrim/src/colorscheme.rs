@@ -426,6 +426,7 @@ mod tests {
     fn test_from_default_highlight_infos_produces_default_highlight_opts() {
         let infos = HighlightInfos::default();
         let opts = HighlightOpts::from(&infos);
+
         assert_that!(opts.foreground, eq(None));
         assert_that!(opts.background, eq(None));
         assert_that!(opts.special_color, eq(None));
@@ -441,6 +442,7 @@ mod tests {
     fn test_from_highlight_infos_converts_foreground_to_hex(#[case] rgb: u32, #[case] expected: &str) {
         let mut infos = HighlightInfos::default();
         infos.foreground = Some(rgb);
+
         assert_that!(HighlightOpts::from(&infos).foreground.as_deref(), eq(Some(expected)));
     }
 
@@ -450,6 +452,7 @@ mod tests {
     fn test_from_highlight_infos_converts_background_to_hex(#[case] rgb: u32, #[case] expected: &str) {
         let mut infos = HighlightInfos::default();
         infos.background = Some(rgb);
+
         assert_that!(HighlightOpts::from(&infos).background.as_deref(), eq(Some(expected)));
     }
 
@@ -475,6 +478,7 @@ mod tests {
         infos.underlineline = Some(true);
 
         let opts = HighlightOpts::from(&infos);
+
         assert_that!(opts.bold, eq(Some(true)));
         assert_that!(opts.italic, eq(Some(false)));
         assert_that!(opts.underline, eq(Some(true)));
@@ -487,6 +491,7 @@ mod tests {
     fn test_from_highlight_infos_maps_blend() {
         let mut infos = HighlightInfos::default();
         infos.blend = Some(50);
+
         assert_that!(HighlightOpts::from(&infos).blend, eq(Some(50)));
     }
 

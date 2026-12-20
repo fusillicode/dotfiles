@@ -743,6 +743,7 @@ mod tests {
         )?;
 
         let visible = strip_ansi(&output.rendered_string()?);
+
         assert_that!(visible, starts_with("\u{258e}/t/👩‍🌾"));
 
         let Some((before_separator, _)) = visible.split_once(SEPARATOR) else {
@@ -780,6 +781,7 @@ mod tests {
         queue(&mut output, MuxrConfig::new()?.tab_bar, &layout, 3)?;
 
         let rendered = output.rendered_string()?;
+
         assert_that!(rendered, contains_substring("project"));
         assert_that!(rendered, contains_substring("codex"));
         assert_that!(rendered, contains_substring("\u{2022}"));
@@ -811,6 +813,7 @@ mod tests {
         queue(&mut output, MuxrConfig::new()?.tab_bar, &layout, 2)?;
 
         let visible = strip_ansi(&output.rendered_string()?);
+
         assert_that!(visible, contains_substring("\u{258e}cx"));
         assert_that!(visible, not(contains_substring("\u{2022} cx")));
 
@@ -840,6 +843,7 @@ mod tests {
         queue(&mut output, MuxrConfig::new()?.tab_bar, &layout, 2)?;
 
         let visible = strip_ansi(&output.rendered_string()?);
+
         assert_that!(visible, contains_substring("\u{258e}project"));
         assert_that!(visible, contains_substring("\u{258e}\u{2022} cx"));
         assert_that!(visible, not(contains_substring("\u{258e} project")));
@@ -872,6 +876,7 @@ mod tests {
 
         let visible = strip_ansi(&output.rendered_string()?);
         let rows = visible.split(SEPARATOR).collect::<Vec<_>>();
+
         assert_that!(rows.len(), eq(4));
         assert_that!(rows[0], starts_with("\u{258e}project"));
         assert_that!(rows[1], starts_with("\u{258e}\u{2022} cx"));

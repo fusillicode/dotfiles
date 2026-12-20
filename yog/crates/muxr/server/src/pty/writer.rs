@@ -880,6 +880,7 @@ mod tests {
         )?;
 
         let written = captured_pty_bytes(written.as_ref());
+
         assert_that!(written.len(), eq(PTY_WRITE_BATCH_MAX_BYTES + 1));
         assert_that!(written.first(), eq(Some(&b'a')));
         assert_that!(written.last(), eq(Some(&b'c')));

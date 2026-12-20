@@ -201,7 +201,9 @@ Keep this body delimiter.
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("configure cursor");
 
         assert_link(&home.join(".cursor/skills/review"), &src_dir.join("skills/review"));
+
         let rule = fs::read_to_string(home.join(".cursor/rules/agents.mdc")).expect("generated rule");
+
         insta::assert_snapshot!("cursor_rule", normalize_output(&rule, dir.path()));
         assert_eq!(warnings, Vec::<u8>::new());
     }
@@ -226,6 +228,7 @@ Keep this body delimiter.
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("repeat without changes");
 
         let rule = fs::read_to_string(&destination).expect("updated rule");
+
         insta::assert_snapshot!("cursor_rule_refreshed", normalize_output(&rule, dir.path()));
         assert_eq!(warnings, Vec::<u8>::new());
     }
@@ -262,6 +265,7 @@ Keep this body delimiter.
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("continue past rule conflict");
 
         let actual = fs::symlink_metadata(&destination).expect("preserved destination");
+
         assert_eq!(actual.file_type(), metadata.file_type());
         insta::assert_snapshot!(
             "foreign_cursor_rule_preserved",
@@ -270,6 +274,7 @@ Keep this body delimiter.
 
         assert_link(&home.join(".cursor/skills/review"), &src_dir.join("skills/review"));
         assert_link(&home.join(".claude/CLAUDE.md"), &src_dir.join("AGENTS.md"));
+
         let warnings = String::from_utf8(warnings).expect("warning text");
 
         insta::assert_snapshot!(
@@ -297,6 +302,7 @@ Keep this body delimiter.
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("overwrite manual rule");
 
         let actual = fs::read_to_string(&destination).expect("generated rule");
+
         insta::assert_snapshot!("cursor_rule_replaced", normalize_output(&actual, dir.path()));
         assert_eq!(warnings, Vec::<u8>::new());
     }
@@ -322,8 +328,11 @@ Keep this body delimiter.
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("replace other source rule");
 
         let rule = fs::read_to_string(&destination).expect("updated rule");
+
         insta::assert_snapshot!("cursor_rule_from_other_source", normalize_output(&rule, dir.path()));
+
         let warnings = String::from_utf8(warnings).expect("warning text");
+
         insta::assert_snapshot!("cursor_other_source_warnings", normalize_output(&warnings, dir.path()));
     }
 
@@ -433,6 +442,7 @@ Keep this body delimiter.
 
         assert_link(&home.join(".claude/skills/_shared"), &src_dir.join("skills/_shared"));
         assert_link(&home.join(".gemini/GEMINI.md"), &src_dir.join("AGENTS.md"));
+
         let warnings = String::from_utf8(warnings).expect("warning text");
 
         insta::assert_snapshot!(
@@ -472,7 +482,9 @@ Keep this body delimiter.
         );
 
         assert_link(&home.join(".claude/skills/_shared"), &src_dir.join("skills/_shared"));
+
         let warnings = String::from_utf8(warnings).expect("warning text");
+
         insta::assert_snapshot!("regular_file_conflicts", normalize_output(&warnings, dir.path()));
     }
 
@@ -502,7 +514,9 @@ Keep this body delimiter.
         assert_eq!(fs::read_dir(&other).expect("other directory").count(), 0);
         assert_link(&home.join(".claude/CLAUDE.md"), &src_dir.join("AGENTS.md"));
         assert_link(&home.join(".gemini/skills/review"), &src_dir.join("skills/review"));
+
         let warnings = String::from_utf8(warnings).expect("warning text");
+
         insta::assert_snapshot!("skills_root_conflict", normalize_output(&warnings, dir.path()));
     }
 
@@ -613,7 +627,9 @@ Keep this body delimiter.
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("sync AGENTS.md, skills, and subagents");
 
         let destination = home.join(relative);
+
         assert!(fs::symlink_metadata(&destination).expect("subagent metadata").is_file());
+
         let contents = fs::read_to_string(destination).expect("generated subagent");
 
         if agent == Agent::Codex {
@@ -766,6 +782,7 @@ Keep this body delimiter.
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("continue past conflict");
 
         assert!(home.join(".gemini/agents/reviewer.md").is_file());
+
         let warnings = String::from_utf8(warnings).expect("warning output");
 
         insta::assert_snapshot!(
@@ -878,6 +895,7 @@ Keep this body delimiter.
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("continue past duplicate");
 
         let warnings = String::from_utf8(warnings).expect("warning text");
+
         insta::assert_snapshot!("duplicate_subagent_name", normalize_error(&warnings, dir.path()));
         insta::assert_snapshot!(
             "first_duplicate_subagent",
@@ -925,10 +943,13 @@ Keep this body delimiter.
 
         let codex = fs::read_to_string(home.join(".codex/agents/code_reader.toml")).expect("Codex output");
         let actual: toml::Value = toml::from_str(&codex).expect("Codex TOML");
+
         // Debug retains CRLF escapes, which text snapshots otherwise normalize.
         insta::assert_debug_snapshot!("codex_crlf_values", actual);
         insta::assert_snapshot!("codex_crlf_subagent", codex);
+
         let claude = fs::read_to_string(home.join(".claude/agents/code_reader.md")).expect("Claude output");
+
         insta::assert_debug_snapshot!("claude_crlf_subagent", claude);
     }
 
@@ -1031,7 +1052,9 @@ Keep this body delimiter.
         let result = run(&options, &home, &mut stdout, &mut stderr);
 
         assert_that!(result, err(anything()));
+
         let stdout = String::from_utf8(stdout).expect("success output");
+
         insta::assert_snapshot!("completed_outcomes_before_error", normalize_output(&stdout, dir.path()));
         assert_eq!(stderr, Vec::<u8>::new());
     }
@@ -1058,8 +1081,11 @@ Keep this body delimiter.
 
         let codex = fs::read_to_string(home.join(".codex/agents/reader.toml")).expect("Codex subagent");
         let _: toml::Value = toml::from_str(&codex).expect("valid Codex TOML");
+
         insta::assert_snapshot!("codex_nested_subagent_settings", codex);
+
         let claude = fs::read_to_string(home.join(".claude/agents/reader.md")).expect("Claude subagent");
+
         insta::assert_snapshot!("claude_without_codex_subagent_settings", claude);
         assert_eq!(warnings, Vec::<u8>::new());
     }

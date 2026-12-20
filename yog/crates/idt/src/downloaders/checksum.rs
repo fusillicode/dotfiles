@@ -238,7 +238,9 @@ mod tests {
         );
 
         assert_that!(verify_result.as_ref(), err(anything()));
+
         let err = verify_result.expect_err("mismatched hash should fail verification");
+
         assert_that!(err.to_string(), contains_substring("Error checksum mismatch"));
     }
 }

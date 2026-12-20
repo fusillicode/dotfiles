@@ -1015,22 +1015,28 @@ mod tests {
 
         renderer.apply_render_logical(muxr_core::RenderUpdate::Baseline(render_baseline()?))?;
         coordinator.submit(&mut renderer, &output)?;
+
         assert_that!(output.len(), eq(1));
 
         renderer.apply_selection_input_logical(SelectionInput::Start(ClientMousePosition { row: 0, col: 0 }))?;
         renderer.apply_selection_input_logical(SelectionInput::Update(ClientMousePosition { row: 0, col: 1 }))?;
         coordinator.submit(&mut renderer, &output)?;
+
         assert_that!(output.len(), eq(1));
 
         coordinator.complete(&mut renderer, &output)?;
+
         assert_that!(output.len(), eq(2));
+
         let initial = String::from_utf8(output.transaction(0)?)?;
         let delta = String::from_utf8(output.transaction(1)?)?;
+
         assert_that!(initial, contains_substring("/tmp"));
         assert_that!(delta, not(contains_substring("/tmp")));
         assert_that!(delta, not(contains_substring("\x1b[2J")));
 
         coordinator.complete(&mut renderer, &output)?;
+
         assert_that!(output.len(), eq(2));
 
         Ok(())
@@ -1058,6 +1064,7 @@ mod tests {
             let (_reader, writer) = connection.split();
             let (control_sender, control_receiver) = tokio::sync::mpsc::channel(1);
             let (input_sender, input_receiver) = tokio::sync::mpsc::channel(1);
+
             assert_that!(input_sender.try_send(ClientRequest::Input(vec![b'a'])), ok(eq(())));
             assert_that!(input_sender.try_send(ClientRequest::Input(vec![b'b'])), err(anything()));
             assert_that!(control_sender.try_send(ClientRequest::Pong), ok(eq(())));
@@ -1073,6 +1080,7 @@ mod tests {
                 .map_err(|error| report!("Forward test socket task panicked").attach(format!("{error}")))??;
 
             assert_that!(first_request, eq(ClientRequest::Pong));
+
             drop(control_sender);
             drop(input_sender);
 
@@ -1122,6 +1130,7 @@ mod tests {
             assert_that!(input_sender.try_send(ClientRequest::Input(b"a".to_vec())), ok(eq(())));
             assert_that!(input_sender.try_send(ClientRequest::Key(key.clone())), ok(eq(())));
             assert_that!(input_sender.try_send(ClientRequest::Input(b"b".to_vec())), ok(eq(())));
+
             drop(control_sender);
             drop(input_sender);
 
@@ -1186,6 +1195,7 @@ mod tests {
                 ok(eq(()))
             );
             assert_that!(input_sender.try_send(ClientRequest::Detach), ok(eq(())));
+
             drop(control_sender);
             drop(input_sender);
 
@@ -1630,6 +1640,7 @@ mod tests {
     #[test]
     fn test_send_edge_scroll_request_when_queue_is_full_does_not_mark_scroll_pending() -> rootcause::Result<()> {
         let (input_sender, mut input_receiver) = tokio::sync::mpsc::channel(1);
+
         assert_that!(input_sender.try_send(ClientRequest::Pong), ok(eq(())));
 
         let mut renderer = ClientRenderer::with_synchronized_output(

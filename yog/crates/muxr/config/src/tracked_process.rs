@@ -267,6 +267,7 @@ mod tests {
     #[case("■ Conversation interrupted - use /feedback if something went wrong extra", false)]
     fn test_codex_cancelled_when_text_varies_matches_only_cancellation(#[case] text: &str, #[case] expected: bool) {
         let screen = codex_screen_observation();
+
         assert_eq!(screen.matches_cancelled(screen.normalize_line(text)), expected);
     }
 
@@ -279,6 +280,7 @@ mod tests {
     #[case("Working ( 1h\t2m 3s \t•\tctrl+x to interrupt )")]
     fn test_codex_busy_when_status_is_valid_matches_pattern(#[case] text: &str) {
         let screen = codex_screen_observation();
+
         assert!(screen.matches_busy(screen.normalize_line(text)));
     }
 
@@ -291,6 +293,7 @@ mod tests {
     #[case("Worked for 22m 38s • 11:37")]
     fn test_codex_busy_when_text_is_not_a_working_status_rejects_pattern(#[case] text: &str) {
         let screen = codex_screen_observation();
+
         assert!(!screen.matches_busy(screen.normalize_line(text)));
     }
 

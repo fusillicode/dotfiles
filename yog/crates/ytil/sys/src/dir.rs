@@ -55,6 +55,7 @@ mod tests {
     fn test_build_path_appends_parts_to_root() {
         let root = PathBuf::from("/base");
         let result = build_path(root, &["a", "b", "c"]);
+
         assert_that!(result, eq(PathBuf::from("/base/a/b/c")));
     }
 
@@ -62,6 +63,7 @@ mod tests {
     fn test_build_path_with_empty_parts_returns_root() {
         let root = PathBuf::from("/base");
         let result = build_path(root, &[] as &[&str]);
+
         assert_that!(result, eq(PathBuf::from("/base")));
     }
 
@@ -78,8 +80,11 @@ mod tests {
     #[test]
     fn test_get_workspace_root_returns_existing_directory() {
         let root_result = get_workspace_root();
+
         assert_that!(root_result.as_ref().map(|_| ()), ok(eq(())));
+
         let root = root_result.expect("workspace root should resolve");
+
         assert_that!(root.is_dir(), eq(true));
         // The workspace root should contain Cargo.toml
         assert_that!(root.join("Cargo.toml").exists(), eq(true));

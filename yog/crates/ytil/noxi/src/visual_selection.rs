@@ -504,6 +504,7 @@ mod tests {
         #[case] expected_second: Pos,
     ) {
         let (first, second) = self_pos.sort(other_pos);
+
         assert_that!(first, eq(expected_first));
         assert_that!(second, eq(expected_second));
     }
@@ -513,7 +514,9 @@ mod tests {
         let result = SelectionBounds::from_positions(pos(4, 10), pos(2, 3));
 
         assert_that!(result, ok(anything()));
+
         let bounds = result.expect("selection bounds should normalize");
+
         assert_that!(*bounds.start(), eq(Bound { lnum: 2, col: 3 }));
         assert_that!(*bounds.end(), eq(Bound { lnum: 4, col: 10 }));
     }
@@ -523,6 +526,7 @@ mod tests {
         let result = SelectionBounds::from_positions(pos(1, 2), pos(2, 8));
 
         assert_that!(result, ok(anything()));
+
         let bounds = result.expect("selection bounds should parse");
 
         let selection = Selection::new(

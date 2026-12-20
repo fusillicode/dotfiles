@@ -113,7 +113,9 @@ mod tests {
         let json = r#"{"schemaVersion":1,"createdAtMs":1774877738013,"hasConversation":true,"title":"Status Line","updatedAtMs":1774877739013,"cwd":"/Users/example/projects/example-project"}"#;
 
         let cursor_session_result = parse_chat_meta(json, "session-id".to_owned());
+
         assert_that!(cursor_session_result.as_ref().map(|_| ()), ok(eq(())));
+
         let cursor_session = cursor_session_result.expect("Cursor chat metadata should parse");
         let session = cursor_session.into_session(PathBuf::from("session-id"));
 

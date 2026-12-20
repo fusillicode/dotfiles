@@ -326,8 +326,10 @@ mod tests {
         );
 
         let state = lock_state(&shared)?;
+
         assert_that!(state.failed.is_some(), eq(true));
         assert_that!(state.closed, eq(true));
+
         drop(state);
 
         Ok(())

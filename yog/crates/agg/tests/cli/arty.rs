@@ -51,8 +51,10 @@ fn test_arty_when_outside_git_writes_unprefixed_artifact_in_supplied_directory(
     let output = crate::run_with_input(command, b"# Plan\n").expect("run arty command");
 
     assert!(output.status.success(), "{output:?}");
+
     let stdout = String::from_utf8(output.stdout).expect("artifact path");
     let path = Path::new(stdout.trim_end_matches('\n'));
+
     assert_eq!(path.parent(), Some(destination.as_path()));
     assert_artifact(path, "", suffix);
 }
@@ -71,8 +73,10 @@ fn test_arty_when_directory_is_omitted_creates_artifact_under_home() {
     let output = crate::run_with_input(command, b"# Plan\n").expect("run arty command");
 
     assert!(output.status.success(), "{output:?}");
+
     let stdout = String::from_utf8(output.stdout).expect("artifact path");
     let path = Path::new(stdout.trim_end_matches('\n'));
+
     assert_eq!(path.parent(), Some(home.path().join("ai-artifacts").as_path()));
     assert_artifact(path, "sample_", "");
 }
@@ -137,8 +141,10 @@ fn test_arty_when_in_main_and_linked_checkouts_uses_same_visible_repository_pref
         let output = crate::run_with_input(command, b"# Plan\n").expect("run arty command");
 
         assert!(output.status.success(), "{output:?}");
+
         let stdout = String::from_utf8(output.stdout).expect("artifact path");
         let path = Path::new(stdout.trim_end_matches('\n'));
+
         assert_eq!(path.parent(), Some(Path::new(".")));
         assert_artifact(&nested.join(path), "sample_", "_PRJ-42");
     }

@@ -592,6 +592,7 @@ mod tests {
         runtime()?.block_on(async {
             let config = MuxrConfig::new()?;
             let (input_sender, mut input_receiver) = tokio::sync::mpsc::channel(1);
+
             assert_that!(input_sender.try_send(ClientRequest::Pong), ok(eq(())));
 
             let mut renderer = ClientRenderer::with_synchronized_output(

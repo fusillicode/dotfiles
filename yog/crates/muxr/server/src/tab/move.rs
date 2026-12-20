@@ -73,7 +73,9 @@ mod tests {
         assert_that!(layout.active_tab.to_string(), eq("tab-3"));
 
         layout.focus_previous_tab()?;
+
         assert_that!(layout.active_tab.to_string(), eq("tab-2"));
+
         layout.move_active_tab_previous()?;
 
         assert_that!(
@@ -81,6 +83,7 @@ mod tests {
             eq(vec!["tab-2", "tab-1", "tab-3"])
         );
         assert_that!(layout.active_tab.to_string(), eq("tab-2"));
+
         layout.move_active_tab_next()?;
 
         assert_that!(
@@ -89,6 +92,7 @@ mod tests {
         );
 
         layout.focus_next_tab()?;
+
         assert_that!(layout.active_tab.to_string(), eq("tab-3"));
 
         Ok(())

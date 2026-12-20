@@ -63,6 +63,7 @@ fn test_observe_pane_cmd_when_tracked_process_is_fg_marks_busy() -> rootcause::R
 
     let snapshot = pane_tracked_processes.snapshot(&layout);
     let pane = tracked_process_snapshot_pane(&snapshot, pane_id)?;
+
     test_that::assert_that!(pane.label(), eq("cl"));
     test_that::assert_that!(pane.state(), eq(TrackedProcessState::Busy));
 
@@ -93,6 +94,7 @@ fn test_observe_pane_cmd_when_tracked_process_is_fg_group_member_marks_busy() ->
 
     let snapshot = pane_tracked_processes.snapshot(&layout);
     let pane = tracked_process_snapshot_pane(&snapshot, pane_id)?;
+
     test_that::assert_that!(pane.label(), eq("cl"));
     test_that::assert_that!(pane.state(), eq(TrackedProcessState::Busy));
 
@@ -160,6 +162,7 @@ fn test_observe_visible_activity_when_trusted_untracked_cmd_clears_state(
     );
 
     let snapshot = pane_tracked_processes.snapshot(&layout);
+
     test_that::assert_that!(self::tracked_process_snapshot_pane(&snapshot, pane_id), err(anything()));
     test_that::assert_that!(pane_tracked_processes.next_quiet_deadline(&layout)?, eq(None));
 
@@ -444,6 +447,7 @@ fn test_observe_pane_cmd_when_tracked_process_identity_changes_resets_state() ->
 
     let snapshot = pane_tracked_processes.snapshot(&layout);
     let pane = tracked_process_snapshot_pane(&snapshot, pane_id)?;
+
     test_that::assert_that!(pane.label(), eq("cu"));
     test_that::assert_that!(pane.state(), eq(TrackedProcessState::Busy));
 
@@ -584,6 +588,7 @@ fn test_remove_pane_when_reused_id_does_not_project_stale_tracked_state() -> roo
         layout.split_active_pane(MuxrConfig::new()?.layout, metadata("sh", 3), PaneSplitAxis::Vertical)?;
 
     test_that::assert_that!(new_pane_id, eq(reused_pane_id));
+
     let snapshot = pane_tracked_processes.snapshot(&layout);
 
     test_that::assert_that!(
@@ -708,6 +713,7 @@ fn test_guard_quiet_deadlines_when_identity_is_unknown_keeps_busy_until_confirme
     );
 
     let retry = instant_after(due, Duration::from_secs(3))?;
+
     test_that::assert_that!(processes.next_quiet_deadline(&layout)?, eq(Some(retry)));
 
     processes.guard_observed_quiet_deadlines(

@@ -296,6 +296,7 @@ mod tests {
         #[case] expected: bool,
     ) {
         let entry = entry(index_state, worktree_state);
+
         assert_eq!(entry.is_new(), expected);
     }
 
@@ -315,6 +316,7 @@ mod tests {
         #[case] expected: bool,
     ) {
         let entry = entry(index_state, worktree_state);
+
         assert_eq!(entry.is_staged(), expected);
     }
 

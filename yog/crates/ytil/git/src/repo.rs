@@ -57,6 +57,7 @@ mod tests {
     fn test_discover_when_path_is_inside_repo_returns_repo() {
         let (_temp_dir, repo) = crate::tests::init_test_repo(None);
         let workdir = repo.workdir().unwrap();
+
         assert_that!(discover(workdir).map(|_| ()), ok(eq(())));
     }
 
@@ -74,6 +75,7 @@ mod tests {
     fn test_get_root_returns_workdir() {
         let (_temp_dir, repo) = crate::tests::init_test_repo(None);
         let root = get_root(&repo);
+
         assert_that!(root, eq(repo.workdir().unwrap()));
     }
 
@@ -86,6 +88,7 @@ mod tests {
 
         let wt_repo = Repository::open(&wt_dir).unwrap();
         let root = get_root(&wt_repo);
+
         assert_that!(root, eq(wt_dir.canonicalize().unwrap()));
     }
 
@@ -105,6 +108,7 @@ mod tests {
     fn test_get_relative_path_to_repo_when_path_outside_repo_returns_error() {
         let (_temp_dir, repo) = crate::tests::init_test_repo(None);
         let outside_path = Path::new("/completely/different/path");
+
         assert_that!(get_relative_path_to_repo(outside_path, &repo), err(anything()));
     }
 }

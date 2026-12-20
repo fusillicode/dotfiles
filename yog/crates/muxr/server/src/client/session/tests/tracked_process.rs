@@ -45,7 +45,9 @@ fn test_tracked_process_when_codex_finishes_in_hidden_tab_raises_attention_after
     let finished = instant_after(working_due, Duration::from_secs(1))?;
     processes.record_screen_dmg(&fixture.runtimes, &dmg, finished)?;
     let due = instant_after(finished, Duration::from_secs(3))?;
+
     test_that::assert_that!(processes.next_quiet_deadline(&fixture.layout)?, eq(Some(due)));
+
     processes.guard_quiet_deadlines(&fixture.config.user_config, &fixture.layout, &fixture.runtimes, due)?;
 
     test_that::assert_that!(
@@ -73,7 +75,9 @@ fn test_tracked_process_when_codex_finishes_in_hidden_tab_raises_attention_after
         handle.write_input(b"\x1b[?2026h\x1b[0m\x1b[20;3H\x1b[?25h\x1b[?2026l\x04")?;
         handle.wait_for_output(generation, TEST_RUNTIME_READY_TIMEOUT);
         let dmg = fixture.runtimes.take_screen_dirty_panes();
+
         test_that::assert_that!(dmg.contains(&fixture.pane_id), eq(true));
+
         processes.record_screen_dmg(&fixture.runtimes, &dmg, due)?;
 
         test_that::assert_that!(fixture.tracked_state(&processes)?, eq(TrackedProcessState::Seen));
@@ -84,6 +88,7 @@ fn test_tracked_process_when_codex_finishes_in_hidden_tab_raises_attention_after
     wait_for_runtime_snapshot_contains(&fixture.runtimes, fixture.pane_id, "reply continues")?;
     let dmg = fixture.runtimes.take_screen_dirty_panes();
     processes.record_screen_dmg(&fixture.runtimes, &dmg, due)?;
+
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(TrackedProcessState::Busy));
 
     Ok(())
@@ -112,6 +117,7 @@ async fn test_codex_when_cancelled_clears_indicator_without_attention(
     let now = Instant::now();
     let mut processes = PaneTrackedProcesses::default();
     processes.observe_runtime_pane_cmds(&fixture.config.user_config, &fixture.runtimes, &[fixture.pane_id], now)?;
+
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(TrackedProcessState::Busy));
 
     fixture.write_screen_text(if hard_wrapped {
@@ -166,12 +172,16 @@ fn test_codex_when_discovery_precedes_pending_dmg_applies_each_frame_once(
     fixture.write_screen_text(screen)?;
     processes.observe_runtime_pane_cmds(&fixture.config.user_config, &fixture.runtimes, &[pane], now)?;
     let dmg = fixture.runtimes.take_screen_dirty_panes();
+
     test_that::assert_that!(dmg.contains(&pane), eq(true));
+
     processes.record_screen_dmg(&fixture.runtimes, &dmg, now)?;
+
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(expected));
 
     fixture.write_screen_text("next turn")?;
     processes.record_screen_dmg(&fixture.runtimes, &[pane], now)?;
+
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(TrackedProcessState::Busy));
 
     Ok(())
@@ -225,6 +235,7 @@ fn test_codex_when_only_mouse_reporting_changes_refreshes_mode_and_keeps_dot_neu
     set_mode(b"\x1b[?1000l\x04", muxr_core::PaneMouseMode::None)?;
     let dmg = fixture.runtimes.take_screen_dirty_panes();
     processes.record_screen_dmg(&fixture.runtimes, &dmg, now)?;
+
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(TrackedProcessState::Busy));
 
     Ok(())
@@ -286,17 +297,20 @@ fn test_codex_when_output_scrolls_past_interruption_rearms_until_next_interrupti
     let interrupted = "■ Conversation interrupted - use /feedback if something went wrong";
     fixture.write_screen_text(interrupted)?;
     processes.record_screen_dmg(&fixture.runtimes, &[pane], now)?;
+
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(TrackedProcessState::Seen));
 
     let handle = fixture.runtimes.handle(pane)?;
     handle.write_input(b"reply continues\n")?;
     wait_for_runtime_snapshot_contains(&fixture.runtimes, pane, "reply continues")?;
     processes.record_screen_dmg(&fixture.runtimes, &[pane], now)?;
+
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(TrackedProcessState::Busy));
 
     handle.write_input(format!("{interrupted}\nsecond stop\n").as_bytes())?;
     wait_for_runtime_snapshot_contains(&fixture.runtimes, pane, "second stop")?;
     processes.record_screen_dmg(&fixture.runtimes, &[pane], now)?;
+
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(TrackedProcessState::Seen));
 
     Ok(())
@@ -351,6 +365,7 @@ async fn test_handle_cmd_handoff_sample_when_output_sample_is_pending_removes_st
     );
 
     tokio::time::advance(Duration::from_millis(500)).await;
+
     test_that::assert_that!(timers.take_due_output_activity_sample_panes()?, eq(Vec::new()));
 
     crate::client::session::tests::tracked_process::abort_client_drain(client_drain).await;
@@ -582,6 +597,7 @@ fn test_tracked_process_when_working_disappears_settles_based_on_focus(
     let dmg = fixture.runtimes.take_screen_dirty_panes();
     processes.record_screen_dmg(&fixture.runtimes, &dmg, finished)?;
     let due = instant_after(finished, Duration::from_secs(3))?;
+
     test_that::assert_that!(processes.next_quiet_deadline(&fixture.layout)?, eq(Some(due)));
 
     processes.guard_quiet_deadlines(&fixture.config.user_config, &fixture.layout, &fixture.runtimes, due)?;
@@ -754,6 +770,7 @@ fn test_tracked_process_screen_when_foreground_is_untracked_discards_stale_busy_
     // The ordinary config does not track this fixture's cat process. Fresh process evidence must win over the
     // Working banner left in its terminal and the previously cached Codex identity.
     let changes = processes.guard_quiet_deadlines(&MuxrConfig::new()?, &fixture.layout, &fixture.runtimes, now)?;
+
     test_that::assert_that!(changes.state_change(), eq(TrackedProcessStateChange::Changed));
     test_that::assert_that!(
         processes.snapshot(&fixture.layout),
@@ -805,6 +822,7 @@ fn test_tracked_process_screen_when_config_overrides_patterns_and_trimming_drive
     )?;
 
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(TrackedProcessState::Busy));
+
     fixture.write_screen_text("# TASK output #")?;
     let dmg = fixture.runtimes.take_screen_dirty_panes();
     processes.record_screen_dmg(&fixture.runtimes, &dmg, then)?;
@@ -845,6 +863,7 @@ fn test_tracked_process_screen_when_config_overrides_patterns_and_trimming_drive
     processes.record_screen_dmg(&fixture.runtimes, &[fixture.pane_id], due)?;
     fixture.write_screen_text("# TASK CANCELLED #")?;
     processes.record_screen_dmg(&fixture.runtimes, &[fixture.pane_id], due)?;
+
     test_that::assert_that!(fixture.tracked_state(&processes)?, eq(TrackedProcessState::Seen));
     test_that::assert_that!(processes.next_quiet_deadline(&fixture.layout)?, eq(None));
     test_that::assert_that!(processes.attention_pane_ids(&fixture.layout), eq(Vec::new()));

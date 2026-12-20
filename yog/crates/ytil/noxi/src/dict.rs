@@ -112,12 +112,14 @@ mod tests {
     #[test]
     fn test_get_opt_t_missing_key_ok_none() {
         let d = dict! { other: 1 };
+
         assert_that!(d.get_opt_t::<nvim_oxi::String>("name"), ok(none()));
     }
 
     #[test]
     fn test_get_dict_missing_intermediate_returns_none() {
         let d = dict! { root: dict! { level: dict! { value: 1 } } };
+
         assert_that!(d.get_dict(&["root", "missing", "value"]), ok(none()));
     }
 

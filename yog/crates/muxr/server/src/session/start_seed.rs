@@ -190,6 +190,7 @@ mod tests {
         )?;
 
         let snapshot = seed.layout.snapshot()?;
+
         assert_that!(snapshot.active_tab().to_string(), eq("tab-1"));
         assert_that!(snapshot.tabs().len(), eq(2));
         assert_that!(snapshot.tabs()[0].panes()[0].cwd, eq("/tmp/one"));

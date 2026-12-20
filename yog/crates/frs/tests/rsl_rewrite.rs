@@ -135,6 +135,7 @@ fn test_rsl_when_assertion_comments_follow_a_trailing_comment_stabilizes_in_one_
     let path = directory.path().join("input.rs");
     // Older rustfmt styles align consecutive comments with the trailing comment.
     fs::write(directory.path().join("rustfmt.toml"), "edition = '2021'\n").unwrap();
+
     let input = "fn check() {
     let expected = 42; // expected
     // Verify
@@ -142,6 +143,7 @@ fn test_rsl_when_assertion_comments_follow_a_trailing_comment_stabilizes_in_one_
     assert_eq!(actual, expected);
 }
 ";
+
     fs::write(&path, input).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
     command.arg("rsl").args(options).arg(&path);
@@ -816,6 +818,7 @@ fn test_rsl_when_macros_or_shared_files_are_present_uses_visible_module_identity
         .unwrap();
 
     assert!(output.status.success(), "{output:?}");
+
     let expected = format!("\nmod child;\n\npub(crate) fn helper() {{}}\n\nfn run() {{\n    {expected_call}();\n}}\n");
 
     assert_eq!(fs::read_to_string(path).unwrap(), expected);
@@ -927,6 +930,7 @@ fn test_rsl_when_writing_reports_only_findings_at_final_locations(#[case] option
         .unwrap();
 
     assert!(output.status.success(), "{output:?}");
+
     let rewritten = fs::read_to_string(&path).unwrap();
 
     assert_eq!(

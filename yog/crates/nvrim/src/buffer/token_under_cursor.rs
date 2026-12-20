@@ -456,6 +456,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     fn test_token_under_cursor_classify_valid_url_returns_url() {
         let input = "https://example.com".to_string();
+
         assert_that!(TokenUnderCursor::classify(&input), ok(eq(TokenUnderCursor::Url(input))));
     }
 

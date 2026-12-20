@@ -411,6 +411,7 @@ mod tests {
         let end = start.saturating_sub(1);
 
         let error = editor.remove(start..end).unwrap_err();
+
         assert!(error.to_string().contains("Invalid source edit range"));
         assert_eq!(editor.finish().unwrap(), source);
     }

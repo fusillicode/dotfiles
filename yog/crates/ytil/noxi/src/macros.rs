@@ -96,6 +96,7 @@ mod tests {
     #[test]
     fn test_dict_macro_empty_creates_empty_dictionary() {
         let actual = dict!();
+
         assert_eq!(actual.len(), 0);
     }
 
@@ -118,6 +119,7 @@ mod tests {
         let inner = dict! { inner_key: "value" };
         let actual = dict! { (k): 10_i64, "beta": inner.clone() };
         let expected = Dictionary::from_iter([("alpha", Object::from(10_i64)), ("beta", Object::from(inner))]);
+
         assert_eq!(actual, expected);
     }
 
@@ -148,6 +150,7 @@ mod tests {
     #[test]
     fn test_dictionary_ext_get_dict_when_key_exists_returns_dictionary() {
         let dict = dict! { "foo": "42" };
+
         assert_eq!(dict.get_dict(&["bar"]).unwrap(), None);
 
         let dict = dict! { "foo": 42 };
@@ -162,6 +165,7 @@ mod tests {
 
         let expected = dict! { "bar": "42" };
         let dict = dict! { "foo": expected.clone() };
+
         assert_eq!(dict.get_dict(&["foo"]).unwrap(), Some(expected));
     }
 }

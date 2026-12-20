@@ -156,6 +156,7 @@ mod tests {
     #[case("ARM64", Arch::Arm)]
     fn test_arch_from_str_when_valid_input_returns_expected_arch(#[case] input: &str, #[case] expected: Arch) {
         let result = Arch::from_str(input);
+
         assert_that!(result, ok(eq(expected)));
     }
 
@@ -174,6 +175,7 @@ mod tests {
     #[case("LINUX", Os::Linux)]
     fn test_os_from_str_when_valid_input_returns_expected_os(#[case] input: &str, #[case] expected: Os) {
         let result = Os::from_str(input);
+
         assert_that!(result, ok(eq(expected)));
     }
 

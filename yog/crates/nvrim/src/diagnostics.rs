@@ -183,6 +183,7 @@ mod tests {
         ];
 
         let collected: Vec<DiagnosticSeverity> = DiagnosticSeverity::iter().collect();
+
         assert_that!(collected.as_slice(), eq(expected.as_slice()));
         assert_that!(collected.len(), eq(DiagnosticSeverity::VARIANT_COUNT));
     }
@@ -200,6 +201,7 @@ mod tests {
         #[case] expected: DiagnosticSeverity,
     ) {
         let json = input.to_string();
+
         assert_that!(serde_json::from_str::<DiagnosticSeverity>(&json), ok(eq(expected)));
     }
 

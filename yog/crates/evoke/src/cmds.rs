@@ -115,6 +115,7 @@ mod tests {
     #[case::ci_lint(vec!["ci", "lint", "--help"], Help::CiLint)]
     fn test_help_when_command_path_varies_selects_the_deepest_command(#[case] args: Vec<&str>, #[case] expected: Help) {
         let args = args.into_iter().map(ToOwned::to_owned).collect::<Vec<_>>();
+
         assert_that!(Help::from_args(&args), eq(expected));
     }
 

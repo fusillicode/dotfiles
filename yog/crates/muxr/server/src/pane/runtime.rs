@@ -453,6 +453,7 @@ mod tests {
         );
 
         wait_for_runtime_snapshot_contains(&runtimes, pane_id, "seeded")?;
+
         assert_that!(runtimes.exited_panes()?, eq(Vec::new()));
 
         Ok(())

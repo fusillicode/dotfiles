@@ -328,12 +328,14 @@ mod tests {
     #[test]
     fn test_extract_pr_id_form_url_returns_the_expected_pr_id_from_a_github_pr_url_that_ends_with_the_pr_id() {
         let url = Url::parse(&format!("https://{GITHUB_HOST}/pull/42")).unwrap();
+
         assert_eq!(extract_pr_id_form_url(&url).unwrap(), "42");
     }
 
     #[test]
     fn test_extract_pr_id_form_url_returns_the_expected_pr_id_from_a_github_pr_url_that_does_not_end_with_the_pr_id() {
         let url = Url::parse(&format!("https://{GITHUB_HOST}/pull/42/foo")).unwrap();
+
         assert_eq!(extract_pr_id_form_url(&url).unwrap(), "42");
     }
 
@@ -341,6 +343,7 @@ mod tests {
     fn test_extract_pr_id_form_url_returns_the_expected_pr_id_from_a_github_pr_url_if_pr_id_prefix_is_not_1st_path_segment()
      {
         let url = Url::parse(&format!("https://{GITHUB_HOST}/foo/pull/42/foo")).unwrap();
+
         assert_eq!(extract_pr_id_form_url(&url).unwrap(), "42");
     }
 
@@ -372,6 +375,7 @@ mod tests {
     )]
     fn test_parse_github_url_from_git_remote_url_works_as_expected(#[case] input: &str, #[case] expected: Url) {
         let result = parse_github_url_from_git_remote_url(input).unwrap();
+
         assert_eq!(result, expected);
     }
 }

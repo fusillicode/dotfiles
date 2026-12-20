@@ -42,6 +42,7 @@ fn test_checku_when_launcher_passes_an_extra_descriptor_keeps_it_out_of_the_chec
         .expect("run checks");
 
     assert!(output.status.success(), "{output:?}");
+
     let receipts = parse_receipts(&output.stdout).expect("parse check receipts");
 
     let [receipt] = receipts.as_slice() else {
@@ -65,6 +66,7 @@ fn test_checku_when_umask_is_022_creates_a_private_batch_directory() {
         .expect("run checks");
 
     assert!(output.status.success(), "{output:?}");
+
     let receipts = parse_receipts(&output.stdout).expect("parse check receipts");
 
     let [receipt] = receipts.as_slice() else {
@@ -73,6 +75,7 @@ fn test_checku_when_umask_is_022_creates_a_private_batch_directory() {
 
     let batch = receipt.log.parent().expect("batch log directory");
     let mode = fs::metadata(batch).expect("batch metadata").permissions().mode();
+
     assert_eq!(mode & 0o777, 0o700);
     assert_eq!(fs::read(&receipt.log).expect("read check log"), b"check output");
 }
@@ -106,6 +109,7 @@ fn test_checku_when_batch_has_failures_records_each_check_and_returns_first_fail
 
     assert_eq!(output.status.code(), Some(7), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
+
     let actual = parse_receipts(&output.stdout).expect("parse check receipts");
 
     let [first, second, missing, last] = actual.as_slice() else {
@@ -129,6 +133,7 @@ fn test_checku_when_batch_has_failures_records_each_check_and_returns_first_fail
     );
 
     let start_error = fs::read_to_string(&missing.log).expect("read launch error log");
+
     assert_ne!(start_error.trim_end(), "");
     assert_eq!(
         actual,
@@ -219,6 +224,7 @@ fn test_checku_when_executable_format_is_invalid_records_launch_failure(#[case] 
 
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(!dir.path().join("ran").exists());
+
     let actual = parse_receipts(&output.stdout).expect("parse check receipts");
 
     let [receipt] = actual.as_slice() else {
@@ -227,6 +233,7 @@ fn test_checku_when_executable_format_is_invalid_records_launch_failure(#[case] 
 
     let log = &receipt.log;
     let error = fs::read_to_string(log).expect("read launch error log");
+
     assert_ne!(error.trim_end(), "");
     assert_eq!(
         actual,
@@ -265,6 +272,7 @@ fn test_checku_when_path_has_a_later_valid_script_runs_it_with_unicode_arguments
 
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(!dir.path().join("ran").exists());
+
     let actual = parse_receipts(&output.stdout).expect("parse check receipts");
 
     let [receipt] = actual.as_slice() else {
@@ -272,6 +280,7 @@ fn test_checku_when_path_has_a_later_valid_script_runs_it_with_unicode_arguments
     };
 
     let log = &receipt.log;
+
     assert_eq!(fs::read_to_string(log).expect("read check log"), "caffè ☕\n");
     assert_eq!(
         actual,
@@ -296,6 +305,7 @@ fn test_checku_when_child_is_signaled_records_signal_and_returns_shell_status() 
         .expect("run checks");
 
     assert_eq!(output.status.code(), Some(143), "{output:?}");
+
     let actual = parse_receipts(&output.stdout).expect("parse check receipts");
 
     let [receipt] = actual.as_slice() else {

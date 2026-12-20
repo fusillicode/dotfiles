@@ -395,7 +395,9 @@ mod tests {
         }
 
         assert_that!(timers.output_activity_sample.deadline(), eq(deadline));
+
         tokio::time::advance(OUTPUT_ACTIVITY_SAMPLE_DELAY).await;
+
         assert_that!(timers.take_due_output_activity_sample_panes()?, eq(vec![pane_id]));
         assert_that!(timers.output_activity_sample.deadline(), gt(deadline));
 
@@ -417,11 +419,17 @@ mod tests {
         timers.schedule_output_activity_samples(&[pane_2])?;
 
         assert_that!(timers.output_activity_sample.deadline(), eq(first_deadline));
+
         tokio::time::advance(Duration::from_millis(400)).await;
+
         assert_that!(timers.take_due_output_activity_sample_panes()?, eq(vec![pane_1]));
+
         let second_deadline = timers.output_activity_sample.deadline();
+
         assert_that!(second_deadline, gt(first_deadline));
+
         tokio::time::advance(Duration::from_millis(100)).await;
+
         assert_that!(timers.take_due_output_activity_sample_panes()?, eq(vec![pane_2]));
         assert_that!(timers.output_activity_sample.deadline(), gt(second_deadline));
 
@@ -476,6 +484,7 @@ mod tests {
         let latest_deadline = tokio::time::Instant::now();
 
         let scheduled_deadline = timers.render_sleep.deadline();
+
         assert_that!(timers.render_deadline, eq(Some(scheduled_deadline)));
         assert_that!(scheduled_deadline, ge(earliest_deadline));
         assert_that!(scheduled_deadline, le(latest_deadline));
@@ -520,6 +529,7 @@ mod tests {
             .ok_or_else(|| report!("Test render deadline overflowed"))?;
 
         let scheduled_deadline = timers.render_sleep.deadline();
+
         assert_that!(timers.render_deadline, eq(Some(scheduled_deadline)));
         assert_that!(scheduled_deadline, ge(earliest_deadline));
         assert_that!(scheduled_deadline, le(latest_deadline));
@@ -549,6 +559,7 @@ mod tests {
             .ok_or_else(|| report!("Test interactive render deadline overflowed"))?;
 
         let scheduled_deadline = timers.render_sleep.deadline();
+
         assert_that!(timers.render_deadline, eq(Some(scheduled_deadline)));
         assert_that!(scheduled_deadline, ge(earliest_deadline));
         assert_that!(scheduled_deadline, le(latest_deadline));
@@ -592,6 +603,7 @@ mod tests {
         timers.sync_render_deadline(&ClientRenderDmg::Full)?;
 
         let interactive_deadline = timers.render_sleep.deadline();
+
         assert_that!(timers.render_deadline, eq(Some(interactive_deadline)));
         assert_that!(interactive_deadline, lt(bulk_deadline));
 
@@ -677,7 +689,9 @@ mod tests {
         let focused_deadline = timers.tracked_process_quiet_sleep.deadline();
 
         layout.remove_exited_pane(pane_id, 0, successful_exit_status())?;
+
         assert_that!(layout.active_pane_id()?, eq(other_pane_id));
+
         timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
 
         assert_that!(timers.tracked_process_quiet_deadline, eq(None));
@@ -701,6 +715,7 @@ mod tests {
             .reset(tokio::time::Instant::now() + Duration::from_millis(1));
 
         assert_that!(timers.tracked_process_quiet_deadline(), eq(QuietDeadline::Pending));
+
         tokio::time::advance(Duration::from_millis(1)).await;
 
         assert_that!(timers.tracked_process_quiet_deadline(), eq(QuietDeadline::Elapsed));

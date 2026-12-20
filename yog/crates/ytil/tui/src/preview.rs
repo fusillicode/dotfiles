@@ -198,7 +198,9 @@ mod tests {
         let display = normalize("\u{1b}[31mvisible\tvalue\nnext\u{1b}[0m");
         let hidden_search = normalize("hidden\rvalue");
         let display_items_result = build_ansi_display_items(std::slice::from_ref(&display));
+
         assert_that!(display_items_result.as_ref().map(|_| ()), ok(eq(())));
+
         let mut display_items = display_items_result.expect("display item should build");
         let display_item = display_items.swap_remove(0);
         let match_text = format!("{} {hidden_search}", display_item.text());

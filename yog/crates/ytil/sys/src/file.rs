@@ -357,11 +357,13 @@ mod tests {
         );
 
         assert_that!(res.as_ref().map(|_| ()), ok(eq(())));
+
         let mut found = res.expect("recursive file search should succeed");
         found.sort();
 
         let mut expected = vec![dir.path().join("c.txt"), dir.path().join("a/b/d.txt")];
         expected.sort();
+
         assert_eq!(found, expected);
     }
 

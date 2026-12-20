@@ -233,7 +233,9 @@ fn test_terminal_state_scrollback_dump_when_alternate_screen_is_active_includes_
 fn test_terminal_state_scrollback_dump_when_viewport_is_scrolled_preserves_viewport() -> rootcause::Result<()> {
     let mut terminal = crate::terminal::tests::scrollback::terminal_state(&TerminalSize::new(8, 2)?);
     let _ = terminal.process(b"one\r\ntwo\r\nthree");
+
     test_that::assert_that!(terminal.scroll(PaneScrollDirection::Up), eq(TerminalScrollMove::Moved));
+
     let before = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
 
     let _dump = crate::terminal::tests::scrollback::test_scrollback_dump(&mut terminal, ScrollbackDumpStyle::PlainText);
@@ -282,6 +284,7 @@ fn test_terminal_state_scroll_to_bottom_when_scrolled_shows_live_viewport() -> r
     let mut terminal = crate::terminal::tests::scrollback::terminal_state(&TerminalSize::new(8, 2)?);
 
     let _ = terminal.process(b"one\ntwo\nthree");
+
     test_that::assert_that!(terminal.scroll(PaneScrollDirection::Up), eq(TerminalScrollMove::Moved));
 
     test_that::assert_that!(terminal.scroll_to_bottom(), eq(TerminalScrollMove::Moved));
@@ -325,7 +328,9 @@ fn test_terminal_state_when_partial_rows_exceed_configured_limit_keeps_recent_ro
     }
 
     test_that::assert_that!(terminal.rio.terminal().grid.history_size(), eq(2));
+
     let retained_text = String::from_utf8(terminal.scrollback_dump(ScrollbackDumpStyle::PlainText))?;
+
     test_that::assert_that!(retained_text.as_str(), not(contains_substring("row-0")));
     test_that::assert_that!(retained_text.as_str(), not(contains_substring("row-1")));
     test_that::assert_that!(retained_text.as_str(), contains_substring("row-2"));
@@ -520,6 +525,7 @@ fn test_terminal_state_visible_top_row_when_scrolled_tracks_current_viewport() -
 
     let _ = terminal.process(b"one\ntwo\nthree");
     let bottom_top_row = terminal.visible_top_row()?;
+
     test_that::assert_that!(terminal.scroll(PaneScrollDirection::Up), eq(TerminalScrollMove::Moved));
 
     let scrolled_snapshot =

@@ -642,6 +642,7 @@ mod tests {
             writer.send(payload.clone()).await?;
 
             let expected = framed_bytes(&payload);
+
             assert_that!(writer.writer.bytes, eq(expected));
             assert_that!(writer.writer.write_lengths.first(), eq(Some(&6)));
             assert_that!(writer.writer.vectored_writes > 1, eq(true));
@@ -663,6 +664,7 @@ mod tests {
                 let future = writer.send(first.clone());
                 tokio::pin!(future);
                 let mut context = Context::from_waker(std::task::Waker::noop());
+
                 assert_that!(matches!(future.as_mut().poll(&mut context), Poll::Pending), eq(true));
             }
 
@@ -674,6 +676,7 @@ mod tests {
 
             let mut expected = framed_bytes(&first);
             expected.extend_from_slice(&framed_bytes(&second));
+
             assert_that!(writer.writer.bytes, eq(expected));
 
             Ok(())
@@ -727,6 +730,7 @@ mod tests {
                 let future = writer.send(first.clone());
                 tokio::pin!(future);
                 let mut context = Context::from_waker(std::task::Waker::noop());
+
                 assert_that!(matches!(future.as_mut().poll(&mut context), Poll::Pending), eq(true));
             }
 

@@ -518,8 +518,10 @@ mod tests {
         );
 
         assert_that!(codex_session_result.as_ref().map(|_| ()), ok(eq(())));
+
         let codex_session = codex_session_result.expect("Codex session should parse");
         let session = codex_session.into_session(workspace.join("session.jsonl"));
+
         assert_that!(session.agent, eq(Agent::Codex));
         assert_that!(
             session.name,
@@ -543,8 +545,11 @@ mod tests {
         );
 
         let session_result = parse(content, "fallback-name");
+
         assert_that!(session_result.as_ref().map(|_| ()), ok(eq(())));
+
         let session = session_result.expect("Codex session should parse");
+
         assert_that!(session.name, eq("why can't I jump with rust-analyzer to these types?"));
         assert_that!(
             session.search_text,

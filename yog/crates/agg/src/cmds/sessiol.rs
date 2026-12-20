@@ -434,7 +434,9 @@ mod tests {
         };
 
         let renderable_sessions = RenderableSession::from_sessions(vec![session], dir.path());
+
         assert_that!(renderable_sessions.len(), eq(1));
+
         let renderable = &renderable_sessions[0];
 
         assert_renderable_session_agg_listing(renderable);

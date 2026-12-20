@@ -267,7 +267,9 @@ mod tests {
 
             let handle = tokio::spawn(async move {
                 let mut connection = listener.accept().await?;
+
                 assert_that!(connection.recv_request().await?, eq(Some(ClientRequest::Ping)));
+
                 connection.send_event(&ServerEvent::Pong).await?;
 
                 Ok::<(), rootcause::Report>(())
@@ -408,6 +410,7 @@ mod tests {
             );
 
             let error = open_result.map_or_else(|error| error.to_string(), |_| String::new());
+
             assert_that!(error, contains_substring("server_pid="));
             assert_that!(
                 error,

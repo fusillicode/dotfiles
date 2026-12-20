@@ -64,6 +64,7 @@ fn test_codex_when_cancelled_clears_work_and_does_not_rearm_on_repaint(
     lifecycle.pending_work_start = PendingTrackedWorkStart::Pending;
     lifecycle.completion_before_work = Some("old completion".to_owned());
     lifecycle.record_screen_activity(ScreenObservation::Cancelled, now);
+
     test_that::assert_that!(lifecycle.state(), eq(TrackedProcessState::Seen));
     test_that::assert_that!(lifecycle.quiet_deadline(TrackedProcessPaneFocus::Unfocused)?, eq(None));
     test_that::assert_that!(lifecycle.pending_work_start, eq(PendingTrackedWorkStart::None));
@@ -78,6 +79,7 @@ fn test_codex_when_cancelled_clears_work_and_does_not_rearm_on_repaint(
     );
 
     lifecycle.record_screen_activity(ScreenObservation::Busy, now);
+
     test_that::assert_that!(lifecycle.state(), eq(TrackedProcessState::Busy));
 
     Ok(())
@@ -105,8 +107,11 @@ fn test_codex_when_interrupted_during_input_echo_keeps_original_suppression_wind
     lifecycle.record_screen_activity(ScreenObservation::Cancelled, edit);
 
     lifecycle.record_visible_activity(instant_after(edit, Duration::from_millis(100))?);
+
     test_that::assert_that!(lifecycle.state(), eq(TrackedProcessState::Seen));
+
     lifecycle.record_visible_activity(instant_after(edit, Duration::from_millis(501))?);
+
     test_that::assert_that!(lifecycle.state(), eq(TrackedProcessState::Busy));
 
     Ok(())
@@ -130,6 +135,7 @@ fn test_lifecycle_when_discovered_or_entered_uses_agent_busy_start_policy(
     );
 
     test_that::assert_that!(lifecycle.state(), eq(expected));
+
     lifecycle.status = PaneTrackedProcessStatus::Seen;
 
     lifecycle.record_user_interaction(
@@ -139,6 +145,7 @@ fn test_lifecycle_when_discovered_or_entered_uses_agent_busy_start_policy(
     );
 
     lifecycle.record_visible_activity(now);
+
     test_that::assert_that!(lifecycle.state(), eq(expected));
     test_that::assert_that!(
         lifecycle.quiet_deadline(TrackedProcessPaneFocus::Focused)?.is_some(),
@@ -175,6 +182,7 @@ fn test_codex_when_working_arrives_without_enter_starts_busy_despite_local_echo(
         eq(TrackedProcessChanges::state_and_deadline())
     );
     test_that::assert_that!(lifecycle.state(), eq(TrackedProcessState::Busy));
+
     let later = crate::pane::tracked_process::lifecycle::tests::instant_after(now, Duration::from_secs(1))?;
     lifecycle.record_screen_activity(ScreenObservation::Unknown, later);
 
@@ -251,10 +259,12 @@ fn test_codex_when_prompt_edits_continue_suppresses_dmg_until_last_echo_window_e
     }
 
     lifecycle.record_visible_activity(instant_after(now, Duration::from_millis(700))?);
+
     test_that::assert_that!(lifecycle.state(), eq(TrackedProcessState::Seen));
     test_that::assert_that!(lifecycle.quiet_deadline(TrackedProcessPaneFocus::Focused)?, eq(None));
 
     lifecycle.record_visible_activity(instant_after(now, Duration::from_millis(901))?);
+
     test_that::assert_that!(lifecycle.state(), eq(TrackedProcessState::Busy));
 
     Ok(())

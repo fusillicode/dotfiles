@@ -642,6 +642,7 @@ mod tests {
             };
 
             assert_that!(error, eq(ServerError::ClientAlreadyAttached));
+
             first_client.writer.send_request(&ClientRequest::Detach).await?;
 
             join_server(handle)
@@ -751,6 +752,7 @@ mod tests {
             wait_for_socket(&paths.socket)?;
             let mut probe = connect_client(&paths).await?;
             probe.send_request(&ClientRequest::Ping).await?;
+
             assert_that!(probe.recv_event().await?, eq(Some(ServerEvent::Pong)));
 
             attach_and_detach(&session, &paths).await?;
@@ -771,7 +773,9 @@ mod tests {
             let mut delete_client = connect_client(&paths).await?;
 
             delete_client.send_request(&ClientRequest::DeleteSession).await?;
+
             assert_that!(delete_client.recv_event().await?, eq(Some(ServerEvent::Deleted)));
+
             join_server_with_timeout(handle)?;
 
             assert_that!(paths.root.exists(), eq(false));
@@ -796,7 +800,9 @@ mod tests {
             let mut delete_client = connect_client(&paths).await?;
 
             delete_client.send_request(&ClientRequest::DeleteSession).await?;
+
             assert_that!(delete_client.recv_event().await?, eq(Some(ServerEvent::Deleted)));
+
             join_server_with_timeout(handle)?;
 
             assert_that!(paths.root.exists(), eq(false));
@@ -986,6 +992,7 @@ mod tests {
                 .ok_or_else(|| report!("Expected scrollback editor tab"))?;
 
             assert_that!(editor_tab.active_pane().to_string(), eq("pane-2"));
+
             read_until_render_contains(&mut client, b"before-editor").await?;
 
             client
@@ -1083,6 +1090,7 @@ mod tests {
                 .ok_or_else(|| report!("Expected restored tab"))?;
 
             assert_that!(restored_tab.active_pane().to_string(), eq("pane-1"));
+
             read_until_render_contains_hex_bytes(&mut client, &["1b", "5b", "4f", "1b", "5b", "49"]).await?;
 
             detach_client(client).await?;
@@ -1160,6 +1168,7 @@ mod tests {
                 .ok_or_else(|| report!("Expected scrollback editor tab"))?;
 
             assert_that!(editor_tab.active_pane().to_string(), eq("pane-3"));
+
             read_until_render_contains(&mut client, b"before-editor").await?;
 
             let editor_regions =
@@ -1194,6 +1203,7 @@ mod tests {
 
             drop(client);
             join_server_with_timeout(handle)?;
+
             assert_layout_metadata_panes(&paths, &[1, 2], 2)?;
             assert_that!(paths.panes.join("3").exists(), eq(false));
 
@@ -1272,6 +1282,7 @@ mod tests {
                 .await?;
 
             read_until_render_contains(&mut client, b"after-editor").await?;
+
             assert_layout_metadata_panes(&paths, &[1], 1)?;
             assert_that!(paths.panes.join("2").exists(), eq(false));
 
@@ -1348,6 +1359,7 @@ mod tests {
                 .await?;
 
             let layout = read_until_layout(&mut client).await?;
+
             assert_that!(layout.active_tab().to_string(), eq("tab-2"));
             assert_that!(
                 layout.tabs().iter().map(|tab| tab.id().to_string()).collect::<Vec<_>>(),
@@ -1395,6 +1407,7 @@ mod tests {
                 .await?;
 
             let created_layout = read_until_layout(&mut client).await?;
+
             assert_that!(created_layout.active_tab().to_string(), eq("tab-2"));
 
             client
@@ -1407,6 +1420,7 @@ mod tests {
                 .await?;
 
             let focused_layout = read_until_layout(&mut client).await?;
+
             assert_that!(focused_layout.active_tab().to_string(), eq("tab-1"));
 
             read_until_render_contains_hex_bytes(
@@ -1438,6 +1452,7 @@ mod tests {
 
             wait_for_socket(&paths.socket)?;
             let client = open_attached_client(&session, &paths).await?;
+
             assert_that!(client.layout.active_tab().to_string(), eq("tab-2"));
             assert_that!(
                 client
@@ -1495,6 +1510,7 @@ mod tests {
                 .await?;
 
             read_until_render_contains(&mut client, b"new-pane").await?;
+
             assert_layout_metadata_panes(&paths, &[1, 2], 2)?;
 
             detach_client(client).await?;
@@ -1550,6 +1566,7 @@ mod tests {
                 .await?;
 
             read_until_render_contains(&mut client, b"survivor").await?;
+
             assert_layout_metadata_panes(&paths, &[1], 1)?;
 
             detach_client(client).await?;
@@ -1588,6 +1605,7 @@ mod tests {
             })?;
 
             assert_that!(active_pane, eq(PaneId::new(2)?));
+
             crate::state::persisted::write_metadata(&paths, &layout)?;
 
             let first_cwd = first_cwd.to_string_lossy().into_owned();
@@ -1623,10 +1641,12 @@ mod tests {
 
             wait_for_socket(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
+
             assert_that!(client.layout.active_tab().to_string(), eq("tab-2"));
 
             fs::write(&trigger_path, b"exit")?;
             let layout = read_until_layout(&mut client).await?;
+
             assert_that!(layout.active_tab().to_string(), eq("tab-2"));
             assert_that!(
                 layout.tabs().iter().map(|tab| tab.id().to_string()).collect::<Vec<_>>(),
@@ -1650,6 +1670,7 @@ mod tests {
                 .await?;
 
             read_until_render_contains(&mut client, b"survivor").await?;
+
             assert_layout_metadata_tabs(&paths, &[2], 2)?;
             assert_layout_metadata_panes(&paths, &[2], 2)?;
 
@@ -1689,6 +1710,7 @@ mod tests {
             })?;
 
             assert_that!(active_pane, eq(PaneId::new(2)?));
+
             crate::state::persisted::write_metadata(&paths, &layout)?;
 
             let first_cwd = first_cwd.to_string_lossy().into_owned();
@@ -1762,7 +1784,9 @@ mod tests {
             }
 
             let client = open_attached_client(&session, &paths).await?;
+
             assert_that!(client.layout.active_tab().to_string(), eq("tab-2"));
+
             detach_client(client).await?;
 
             join_server(handle)
@@ -1807,7 +1831,9 @@ mod tests {
                 .await?;
 
             read_until_render_contains(&mut client, b"still-pane-2").await?;
+
             assert_layout_metadata_panes(&paths, &[1, 2], 2)?;
+
             detach_client(client).await?;
 
             join_server(handle)
@@ -1855,6 +1881,7 @@ mod tests {
                 .ok_or_else(|| report!("Expected tab after split"))?;
 
             assert_that!(tab.active_pane().to_string(), eq("pane-2"));
+
             read_until_render_contains(&mut client, b"line-79").await?;
 
             let ready_regions =
@@ -2118,6 +2145,7 @@ mod tests {
                 .await?;
 
             read_until_render_contains(&mut client, b"remaining").await?;
+
             assert_layout_metadata_panes(&paths, &[1], 1)?;
 
             detach_client(client).await?;
@@ -2154,6 +2182,7 @@ mod tests {
         })?;
 
         join_server_with_timeout(handle)?;
+
         assert_that!(paths.socket.exists(), eq(false));
         assert_that!(paths.pid.exists(), eq(false));
         assert_final_closed_layout_metadata(&paths)?;
@@ -2460,6 +2489,7 @@ mod tests {
         })?;
 
         join_server_with_timeout(handle)?;
+
         assert_that!(paths.socket.exists(), eq(false));
         assert_that!(paths.pid.exists(), eq(false));
         assert_final_layout_metadata(&paths, 7, "failed")?;
@@ -2920,6 +2950,7 @@ mod tests {
             .await?;
 
         let (actual_position, actual_direction, movement) = read_until_scroll_pane_line_result(client).await?;
+
         assert_that!((actual_position, actual_direction), eq((position, direction)));
 
         if matches!(movement, muxr_core::PaneScrollLineMove::Moved) {

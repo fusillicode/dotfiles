@@ -136,6 +136,7 @@ mod tests {
         let result = installer.run(&mut Vec::new(), &mut Vec::new());
 
         let error = result.unwrap_err();
+
         assert!(error.to_string().contains("Build failed"));
     }
 
@@ -201,6 +202,7 @@ mod tests {
 
         if health_status == "failed" {
             let error = result.unwrap_err();
+
             assert!(error.to_string().contains("Health check failed"));
         } else {
             result.unwrap();
@@ -245,6 +247,7 @@ mod tests {
 
         server.join().unwrap();
         let error = result.unwrap_err();
+
         assert!(!dest_path.exists());
         assert!(error.to_string().contains(expected_error));
     }
@@ -284,6 +287,7 @@ mod tests {
 
         server.join().unwrap();
         let error = result.unwrap_err();
+
         assert!(!dest_path.exists());
         assert!(error.to_string().contains("error copying tmp file to dest"));
     }
@@ -325,6 +329,7 @@ mod tests {
 
         server.join().unwrap();
         let error = result.unwrap_err();
+
         assert_eq!(std::fs::read(&dest_path).unwrap(), b"hello world");
         assert!(error.to_string().contains("error finalizing binary"));
     }
@@ -364,6 +369,7 @@ mod tests {
 
         server.join().unwrap();
         let error = result.unwrap_err();
+
         assert!(!dest_path.exists());
         assert!(error.to_string().contains(expected_error));
     }

@@ -172,6 +172,7 @@ mod tests {
     #[case::branch(&["branch", "--help"], Help::Branch)]
     fn test_help_when_command_varies_selects_the_matching_command(#[case] raw: &[&str], #[case] expected: Help) {
         let args = raw.iter().map(OsString::from).collect::<Vec<_>>();
+
         assert_that!(Help::from_args(&args), eq(expected));
     }
 

@@ -1218,10 +1218,13 @@ mod tests {
     #[test]
     fn test_attach_sink_when_output_arrives_after_attach_delivers_live_event() -> rootcause::Result<()> {
         let state = Arc::new(pty_state(&terminal_size()?));
+
         assert_replies_eq(&(state.append_output(b"before")?), &[]);
+
         let (sender, receiver) = kanal::bounded(1);
 
         let _guard = state.attach_sink(sender);
+
         assert_replies_eq(&(state.append_output(b"after")?), &[]);
 
         assert_that!(receiver.recv(), ok(eq(PtyEvent::OutputReady)));
@@ -1254,9 +1257,11 @@ mod tests {
     #[test]
     fn test_attach_sink_when_output_arrived_before_attach_clears_screen_dirty() -> rootcause::Result<()> {
         let state = Arc::new(pty_state(&terminal_size()?));
+
         assert_replies_eq(&(state.append_output(b"before")?), &[]);
         assert_that!(state.take_screen_dirty(), eq(PtyScreenDmg::Dirty));
         assert_replies_eq(&(state.append_output(b"before again")?), &[]);
+
         let (sender, _receiver) = kanal::bounded(1);
 
         let _guard = state.attach_sink(sender);
@@ -1314,6 +1319,7 @@ mod tests {
         );
 
         state.acknowledge_output_wakeup();
+
         assert_replies_eq(&(state.append_output(b"third")?), &[]);
 
         assert_that!(receiver.recv(), ok(eq(PtyEvent::OutputReady)));
@@ -1367,6 +1373,7 @@ mod tests {
             eq(true)
         );
         assert_that!(receiver.recv(), ok(eq(PtyEvent::Exited)));
+
         state.retry_output_wakeup()?;
 
         assert_that!(receiver.recv(), ok(eq(PtyEvent::OutputReady)));
@@ -1381,7 +1388,9 @@ mod tests {
         let _guard = state.attach_sink(sender);
 
         assert_replies_eq(&(state.append_output(b"before acknowledgement")?), &[]);
+
         state.acknowledge_output_wakeup();
+
         assert_replies_eq(&(state.append_output(b"after acknowledgement")?), &[]);
 
         assert_that!(state.take_screen_dirty(), eq(PtyScreenDmg::Dirty));

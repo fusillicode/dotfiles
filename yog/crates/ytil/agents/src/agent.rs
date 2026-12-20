@@ -247,6 +247,7 @@ mod tests {
         #[case] expected: Result<Agent, String>,
     ) {
         let actual = Agent::from_name(name).map_err(|e| e.to_string());
+
         assert_that!(actual, eq(expected));
     }
 

@@ -177,6 +177,7 @@ mod tests {
 
         assert_that!(result, err(anything()));
         assert_that!(attempted, eq(vec!["ok", "bad", "later"]));
+
         let stdout = String::from_utf8(stdout)?;
         let stderr = String::from_utf8(stderr)?;
         let deleted = format!("{}", "Deleted".red().bold());

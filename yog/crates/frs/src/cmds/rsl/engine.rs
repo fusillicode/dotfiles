@@ -500,6 +500,7 @@ mod tests {
         let source = "mod child; use self::child::Item;";
         let file = syn::parse_file(source).unwrap();
         project.update(&root, source, &file).unwrap();
+
         assert!(project.modules.is_none());
 
         let mut ctx = FileContext {
@@ -540,6 +541,7 @@ mod tests {
 
         if load_first {
             let original = project.modules().unwrap().anchor(&child, &[], 0);
+
             assert_eq!(original, Ok("crate::child".to_owned()));
         }
 
@@ -553,6 +555,7 @@ mod tests {
         let renamed = project.modules().unwrap().anchor(&child, &[], 0);
 
         assert_eq!(renamed, Ok("crate::renamed".to_owned()));
+
         project.ensure_unchanged().unwrap();
     }
 

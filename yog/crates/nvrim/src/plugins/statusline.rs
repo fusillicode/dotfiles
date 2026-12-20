@@ -566,6 +566,7 @@ mod tests {
     ) {
         let mut output = String::new();
         stats.write_to(&mut output, false);
+
         assert_that!(output, eq(expected));
     }
 

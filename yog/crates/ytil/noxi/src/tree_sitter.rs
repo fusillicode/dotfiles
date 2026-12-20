@@ -183,6 +183,7 @@ mod tests {
     #[test]
     fn test_get_enclosing_fn_name_of_node_returns_none_when_node_is_none() {
         let result = get_enclosing_fn_name_of_node(b"fn test() {}", None);
+
         assert_that!(result, eq(None));
     }
 

@@ -246,15 +246,20 @@ fn test_muxr_start_when_session_is_reused_attaches_to_same_server_and_cleans_up_
     let paths = session_paths(home.path(), &session);
 
     let first = run_muxr(home.path(), ["start", session.as_ref()])?;
+
     assert_success("first start", &first)?;
+
     let first_pid = read_pid(&paths)?;
 
     let second = run_muxr(home.path(), ["start", session.as_ref()])?;
+
     assert_success("second start", &second)?;
     assert_that!(read_pid(&paths)?, eq(first_pid));
 
     let exit = run_muxr_with_stdin(home.path(), ["start", session.as_ref()], b"exit\n")?;
+
     assert_success("exit start", &exit)?;
+
     wait_for_cleanup(&paths)?;
 
     assert_that!(paths.socket.exists(), eq(false));
@@ -277,10 +282,13 @@ fn test_muxr_when_no_args_and_no_sessions_starts_default_session() -> rootcause:
     let output = run_muxr(home.path(), [])?;
 
     assert_success("default start", &output)?;
+
     let _pid = read_pid(&paths)?;
 
     let exit = run_muxr_with_stdin(home.path(), ["start", session.as_ref()], b"exit\n")?;
+
     assert_success("default exit", &exit)?;
+
     wait_for_cleanup(&paths)?;
 
     Ok(())

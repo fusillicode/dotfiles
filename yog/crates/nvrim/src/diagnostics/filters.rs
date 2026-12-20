@@ -208,6 +208,7 @@ mod tests {
     #[test]
     fn test_try_from_negative_lnum_fails() {
         let dict = create_diag(-1, 1, 2, 3);
+
         assert_that!(DiagnosticLocation::try_from(&dict), err(anything()));
     }
 

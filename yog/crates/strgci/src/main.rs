@@ -113,6 +113,7 @@ mod tests {
     #[case::three_years(94_608_000, "3y")]
     fn test_write_commit_relative_time_formats_correctly(#[case] secs: u64, #[case] expected: &str) {
         let result = collect(|buf| write_commit_relative_time(buf, secs));
+
         assert_that!(result, eq(expected));
     }
 
@@ -133,6 +134,7 @@ mod tests {
         #[case] expected: &str,
     ) {
         let result = collect(|buf| write_commit_truncated_msg(buf, input, max));
+
         assert_that!(result, eq(expected));
     }
 

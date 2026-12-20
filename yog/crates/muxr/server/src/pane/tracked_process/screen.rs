@@ -311,6 +311,7 @@ mod tests {
         };
 
         let _ = terminal.process(format!("one\r\ntwo\r\n{interrupted}\r\nreply").as_bytes());
+
         test_that::assert_that!(observe(&mut observer, &terminal), eq(true));
 
         if rewrite {
@@ -323,12 +324,17 @@ mod tests {
         }
 
         test_that::assert_that!(observe(&mut observer, &terminal), eq(false));
+
         let _ = terminal.process(b"\x1b[?1049hviewer");
+
         test_that::assert_that!(observe(&mut observer, &terminal), eq(false));
+
         let _ = terminal.process(b"\x1b[?1049l");
+
         test_that::assert_that!(observe(&mut observer, &terminal), eq(false));
 
         let _ = terminal.process(format!("\x1b[7;1H{interrupted}").as_bytes());
+
         test_that::assert_that!(observe(&mut observer, &terminal), eq(true));
 
         Ok(())

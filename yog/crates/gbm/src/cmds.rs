@@ -128,6 +128,7 @@ mod tests {
     #[case::pick(vec!["--pick", "--help"], Help::Pick)]
     fn test_help_when_command_varies_selects_the_matching_command(#[case] args: Vec<&str>, #[case] expected: Help) {
         let args = args.into_iter().map(ToOwned::to_owned).collect::<Vec<_>>();
+
         assert_that!(Help::from_args(&args), eq(expected));
     }
 

@@ -147,6 +147,7 @@ mod tests {
         let (delivery_sender, delivery_receiver) = tokio::sync::oneshot::channel();
         let mut heartbeat = HeartbeatTracker::default();
         heartbeat.track(delivery_receiver);
+
         assert_that!(delivery_sender.send(Err(ClientEventSendFailure::Timeout)), ok(eq(())));
 
         assert_that!(heartbeat.sync_delivery(), eq(ClientSessionFlow::Disconnect));

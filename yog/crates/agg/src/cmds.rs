@@ -231,6 +231,7 @@ mod tests {
     #[case::brancho(&["brancho", "--help"], Help::Brancho)]
     fn test_help_selects_the_requested_command(#[case] args: &[&str], #[case] expected: Help) {
         let raw = args.iter().map(OsString::from).collect::<Vec<_>>();
+
         assert_that!(Help::from_args(&raw), eq(expected));
     }
 

@@ -464,12 +464,14 @@ mod tests {
     #[test]
     fn test_cursor_position_adjusted_col_when_zero_returns_one() {
         let pos = CursorPosition { row: 1, col: 0 };
+
         assert_that!(pos.adjusted_col(), test_eq(1));
     }
 
     #[test]
     fn test_cursor_position_adjusted_col_when_non_zero_increments_by_one() {
         let pos = CursorPosition { row: 10, col: 7 };
+
         assert_that!(pos.adjusted_col(), test_eq(8));
     }
 

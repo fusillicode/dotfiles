@@ -58,8 +58,11 @@ mod tests {
         std::fs::write(&zshrc, "source ~/.zshrc.local\n").unwrap();
 
         assert_that!(install_zsh_wrapper_at(&zshrc), ok(eq(true)));
+
         let first = std::fs::read_to_string(&zshrc).unwrap();
+
         assert_that!(install_zsh_wrapper_at(&zshrc), ok(eq(false)));
+
         let second = std::fs::read_to_string(&zshrc).unwrap();
 
         assert_that!(first, eq(second));

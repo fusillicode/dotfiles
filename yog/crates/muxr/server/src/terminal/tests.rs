@@ -333,7 +333,9 @@ fn test_terminal_state_application_mode_when_legacy_alternate_screen_sequence_is
     let mut terminal = terminal_state(&terminal_size()?);
 
     let _ = terminal.process(b"\x1b[?4");
+
     test_that::assert_that!(terminal.application_mode().screen_mode, eq(TerminalScreenMode::Normal));
+
     let _ = terminal.process(b"7h");
 
     test_that::assert_that!(
@@ -403,6 +405,7 @@ fn test_terminal_state_application_mode_when_legacy_alternate_screen_is_grouped_
     );
 
     let _disabled = terminal.process(b"\x1b[?1;47l");
+
     test_that::assert_that!(terminal.application_mode().screen_mode, eq(TerminalScreenMode::Normal));
     test_that::assert_that!(
         terminal.application_mode().cursor_key_mode,
@@ -613,9 +616,13 @@ fn test_terminal_state_process_when_keyboard_protocol_is_queried_returns_status(
     let mut terminal = terminal_state(&terminal_size()?);
 
     assert_replies_eq(&terminal.process(b"\x1b[?u").into_replies(), &[b"\x1b[?0u".to_vec()]);
+
     let _ = terminal.process(b"\x1b[>1u");
+
     assert_replies_eq(&terminal.process(b"\x1b[?u").into_replies(), &[b"\x1b[?1u".to_vec()]);
+
     let _ = terminal.process(b"\x1b[<u");
+
     assert_replies_eq(&terminal.process(b"\x1b[?u").into_replies(), &[b"\x1b[?0u".to_vec()]);
 
     Ok(())

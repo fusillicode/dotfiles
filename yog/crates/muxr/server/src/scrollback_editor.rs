@@ -870,6 +870,7 @@ mod tests {
             eq(vec![visible_pane_id])
         );
         assert_that!(tracked_processes.next_quiet_deadline(&layout)?, eq(None));
+
         let snapshot = tracked_processes.snapshot(&original_layout);
 
         let hidden_original = snapshot

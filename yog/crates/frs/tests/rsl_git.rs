@@ -211,6 +211,7 @@ fn test_rsl_when_git_selects_all_uncommitted_files_and_preserves_the_index(
 
     for (file, name) in [("staged-new-name.rs", "staged_move"), ("new name.rs", "moved")] {
         let expected = existing.replace("fn run", &format!("fn {name}"));
+
         assert_eq!(fs::read_to_string(root.join(file)).unwrap(), expected, "{file}");
     }
 
@@ -247,6 +248,7 @@ fn test_rsl_when_git_mixes_modified_and_new_files_only_additions_get_custom_rule
     let output = command.output().unwrap();
 
     assert!(output.status.success(), "{output:?}");
+
     let formatted = "fn run(p: std::path::PathBuf) -> bool {\n    let exists = p.exists();\n    exists\n}\n";
 
     let rewritten =
@@ -279,7 +281,9 @@ fn test_rsl_when_reporting_git_defaults_only_reports_new_files() {
         .unwrap();
 
     assert!(output.status.success(), "{output:?}");
+
     let stdout = String::from_utf8(output.stdout).unwrap();
+
     assert!(stdout.contains("new.rs:"), "{stdout}");
     assert!(!stdout.contains("existing.rs:"), "{stdout}");
     assert_eq!(fs::read_to_string(existing).unwrap(), ORIGINAL);
@@ -336,6 +340,7 @@ fn test_rsl_when_git_report_preserves_files(#[case] options: &[&str], #[case] re
 
     if reports {
         let stdout = String::from_utf8(output.stdout).unwrap();
+
         assert!(stdout.contains("available [item-qualification]"), "{stdout}");
     } else {
         assert_eq!(output.stdout, Vec::<u8>::new());
@@ -423,7 +428,9 @@ fn test_rsl_when_git_flag_is_supplied_rejects_it_without_writing() {
 
     assert!(!output.status.success(), "{output:?}");
     assert_eq!(output.stdout, Vec::<u8>::new());
+
     let stderr = String::from_utf8(output.stderr).unwrap();
+
     assert!(stderr.contains("Unknown rsl option"), "{stderr}");
     assert_eq!(fs::read_to_string(directory.path().join("input.rs")).unwrap(), ORIGINAL);
 }
@@ -446,6 +453,7 @@ fn test_rsl_when_git_has_no_worktree_reports_an_error(#[case] bare: bool) {
 
     assert!(!output.status.success(), "{output:?}");
     assert_eq!(output.stdout, Vec::<u8>::new());
+
     let stderr = String::from_utf8(output.stderr).unwrap();
 
     let expected = if bare {

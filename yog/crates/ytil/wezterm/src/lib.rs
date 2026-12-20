@@ -220,6 +220,7 @@ mod tests {
     fn test_absolute_cwd_strips_file_uri_prefix() {
         let pane = pane_with(1, 10, "file:///localhost/Users/alice/src", "hx");
         let abs = pane.absolute_cwd();
+
         assert_that!(abs.to_string_lossy().as_ref(), starts_with("/Users/alice/src"));
     }
 
@@ -228,6 +229,7 @@ mod tests {
         let root = pane_with(1, 10, "file:///localhost/Users/alice/src", "hx");
         let child = pane_with(2, 10, "file:///localhost/Users/alice/src/project", "shell");
         let other_tab = pane_with(3, 11, "file:///localhost/Users/alice/src/project", "shell");
+
         assert_that!(child.is_sibling_terminal_pane_of(&root), eq(true));
         assert_that!(root.is_sibling_terminal_pane_of(&root), eq(false));
         assert_that!(other_tab.is_sibling_terminal_pane_of(&root), eq(false));
