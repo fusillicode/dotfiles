@@ -6,8 +6,8 @@ Supply the same substantive plan inline to plan reviewers. Omit state, approvals
 
 Record results separately in the brief or ticket index. Request evidence, limits and any credible counterexamples.
 
-- Coverage — complete, partial or blocked.
-- Verdict — fail for a material defect, pass only with complete coverage and no material defects, otherwise undetermined.
+- Coverage: complete, partial or blocked.
+- Verdict: fail for a material defect, pass only with complete coverage and no material defects, otherwise undetermined.
 
 Validate findings against the intended workflow. Material issues affect behavior, scope, safety, order or the ability to execute or verify. Dismiss unsupported hypotheticals with reasons. Resolve disputes with evidence before asking the user.
 

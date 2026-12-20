@@ -17,8 +17,8 @@ Use [findings](../../shared/findings.md). Start with `Scope: <target and revisio
 
 Weigh supported triggers, consequences, existing recovery and accepted trade-offs against repair complexity, maintenance and regression risk. Classify independently of priority:
 
-- Fix — benefit justifies an in-scope repair.
-- Skip — explain in Trade-off why keeping current behavior is preferable.
-- Decide — ask the user in Decision and state the material trade-off.
+- Fix: benefit justifies an in-scope repair.
+- Skip: explain in Trade-off why keeping current behavior is preferable.
+- Decide: ask the user in Decision and state the material trade-off.
 
 Note uncertain exposure in Impact. Put unconfirmed risks under Unresolved risks with Unknown and no A#.

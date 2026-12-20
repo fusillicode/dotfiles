@@ -153,7 +153,7 @@ pub fn attach_session(name: &str) -> rootcause::Result<()> {
 
 /// Creates a new Zellij session with the given layout and attaches to it.
 ///
-/// Must be called from **outside** Zellij — the process replaces the current
+/// Must be called from **outside** Zellij. The process replaces the current
 /// terminal with the new session (interactive, inherited stdio).
 ///
 /// # Errors
@@ -310,8 +310,8 @@ pub fn resize_increase(direction: Direction, times: u32) -> rootcause::Result<()
 /// the terminal directly (preserving ANSI colors, TTY detection, and interactivity).
 ///
 /// Because stdio is inherited rather than captured, `stderr` and `stdout` in the
-/// returned [`CmdError::CmdFailure`] are always
-/// empty — the user already saw whatever the child printed.
+/// returned [`CmdError::CmdFailure`] are always empty.
+/// The user already saw whatever the child printed.
 fn run_interactive(cmd: &mut Command) -> Result<(), Box<CmdError>> {
     let status = cmd.status().map_err(|source| {
         Box::new(CmdError::Io {

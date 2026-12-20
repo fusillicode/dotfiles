@@ -12,9 +12,9 @@ description: Read-only diagnosis of production failures, regressions or unexpect
 
 Lead with the verified root cause or strongest hypothesis. State when the cause is unknown. Always label Confidence:
 
-- High — direct causal evidence.
-- Medium — strong support with an unverified causal link.
-- Low — limited or inconclusive evidence.
+- High: direct causal evidence.
+- Medium: strong support with an unverified causal link.
+- Low: limited or inconclusive evidence.
 
 Give scope and decisive evidence. Separate observations from inferences. Link sources when available. Redact secrets and unnecessary customer data.
 

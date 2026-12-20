@@ -8,10 +8,10 @@ Select the role explicitly. Supply only relevant constraints, success criteria, 
 
 | Role | Required inputs |
 | --- | --- |
-| `reviewer` — audit | Repo root, scope, baseline and requirements. |
-| `reviewer` — brief | Review task and [plan text](dive-review.md) only. |
-| `reviewer` — individual ticket | Review task, one draft and relevant codebase only. |
-| `reviewer` — ticket set | Review task, all drafts, plan text and approved breakdown. |
+| `reviewer`: audit | Repo root, scope, baseline and requirements. |
+| `reviewer`: brief | Review task and [plan text](dive-review.md) only. |
+| `reviewer`: individual ticket | Review task, one draft and relevant codebase only. |
+| `reviewer`: ticket set | Review task, all drafts, plan text and approved breakdown. |
 | `code_reader` | Absolute repo roots, question. Default to the working tree unless a revision is requested. |
 | `mr_collector` | Host, project, MR, mode, applicable `note_id` or `discussion_id` |
 | `ci_collector` | Project and MR, branch, commit, run or job reference |

@@ -27,10 +27,10 @@ description: Thoroughly assess review feedback and recommend durable fixes. Read
 
 Use [findings](../../shared/findings.md) with C# IDs in input order. Group duplicates. Classify by status:
 
-- valid, partially valid — evaluate alternatives and recommend a durable, proportionate fix.
-- fixed locally, already fixed — Issue and existing Fix.
-- invalid — Evidence only.
-- unclear — Issue and Unknown.
+- valid, partially valid: evaluate alternatives and recommend a durable, proportionate fix.
+- fixed locally, already fixed: Issue and existing Fix.
+- invalid: Evidence only.
+- unclear: Issue and Unknown.
 
 Flag dependencies, conflicts and required ordering.
 

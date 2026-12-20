@@ -23,7 +23,7 @@ Explicit `$publish` authorizes one commit if needed, a push and the MR operation
 
 After pushing, resolve the open MR by exact source repository and branch. Stop on ambiguity or source SHA mismatch. Base titles and [descriptions](../../shared/change-desc.md) on published changes.
 
-- None — create a draft targeting the requested branch or repo default. Assign yourself.
-- Existing — update by exact ID only if the title or description is stale or materially incomplete. Send only affected fields. Preserve target, draft status and assignees.
+- None: create a draft targeting the requested branch or repo default. Assign yourself.
+- Existing: update by exact ID only if the title or description is stale or materially incomplete. Send only affected fields. Preserve target, draft status and assignees.
 
 Verify the saved result and source SHA. Report URL, state, assignees, target, commit and pushed ref.

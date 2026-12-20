@@ -2,9 +2,9 @@
 
 Separate work by completion criteria where applicable.
 
-- Implementation — one cohesive, reviewable MR per ticket by default. Target under 1,000 additions including tests. Check the base before splitting. Justify larger changes when splitting adds complexity or risk.
-- Operations — isolate access, configuration, infrastructure and external prerequisites. Specify readiness checks.
-- Staging — require completed implementation and operations. Immediately before enabling, verify the running build contains all required changes. If stale or uncertain, stay disabled. Then enable in staging, test end to end and verify existing behavior.
+- Implementation: one cohesive, reviewable MR per ticket by default. Target under 1,000 additions including tests. Check the base before splitting. Justify larger changes when splitting adds complexity or risk.
+- Operations: isolate access, configuration, infrastructure and external prerequisites. Specify readiness checks.
+- Staging: require completed implementation and operations. Immediately before enabling, verify the running build contains all required changes. If stale or uncertain, stay disabled. Then enable in staging, test end to end and verify existing behavior.
 
 Allow parallel work and stacked MRs. Distinguish hard blockers from one prescribed merge order. Each successive merge must remain safe indefinitely.
 

@@ -24,8 +24,8 @@ Follow [incremental delivery](../../shared/incremental-delivery.md). Use project
 
 Both levels of [independent review](../../shared/dive-review.md) must pass.
 
-1. One fresh reviewer per ticket — check scope, failure handling and verification. Can the agent proceed without guessing once stated prerequisites land?
-2. Separate whole-set reviewer — trace decisions and checks to tickets. Flag gaps, contradictions, overlaps, cycles, false or missing blockers, unsafe merge states and early activation.
+1. One fresh reviewer per ticket: check scope, failure handling and verification. Can the agent proceed without guessing once stated prerequisites land?
+2. Separate whole-set reviewer: trace decisions and checks to tickets. Flag gaps, contradictions, overlaps, cycles, false or missing blockers, unsafe merge states and early activation.
 
 - Draft changed or contradicts a settled decision → correct as needed and repeat affected individual reviews and the collective review.
 - Material plan change or unresolved architecture → pause all work, mark the set superseded and return to `$dive`. Preserve drafts and external records. Require fresh plan reviews and breakdown approval before regenerating.
