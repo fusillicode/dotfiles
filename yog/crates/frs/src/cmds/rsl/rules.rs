@@ -93,16 +93,6 @@ impl SelectedRules {
     }
 }
 
-pub(super) fn lookup(id: &str) -> rootcause::Result<&'static dyn Rule> {
-    RULES.iter().copied().find(|rule| rule.id() == id).ok_or_else(|| {
-        let available: Vec<_> = RULES.iter().map(|rule| rule.id()).collect();
-
-        report!("Unknown rsl rule")
-            .attach(format!("rule={id}"))
-            .attach(format!("available_rules={}", available.join(", ")))
-    })
-}
-
 impl TryFrom<Vec<String>> for SelectedRules {
     type Error = Report;
 
@@ -123,6 +113,16 @@ impl TryFrom<Vec<String>> for SelectedRules {
                 .collect(),
         ))
     }
+}
+
+pub(super) fn lookup(id: &str) -> rootcause::Result<&'static dyn Rule> {
+    RULES.iter().copied().find(|rule| rule.id() == id).ok_or_else(|| {
+        let available: Vec<_> = RULES.iter().map(|rule| rule.id()).collect();
+
+        report!("Unknown rsl rule")
+            .attach(format!("rule={id}"))
+            .attach(format!("available_rules={}", available.join(", ")))
+    })
 }
 
 #[cfg(test)]

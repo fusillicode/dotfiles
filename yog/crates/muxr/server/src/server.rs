@@ -3132,14 +3132,6 @@ mod tests {
         }
     }
 
-    async fn send_input_batch(writer: &mut ClientRequestWriter) -> rootcause::Result<()> {
-        for _ in 0..128 {
-            writer.send_request(&ClientRequest::Input(Vec::new())).await?;
-        }
-
-        writer.send_request(&ClientRequest::Ping).await
-    }
-
     async fn flood_input_until_ready(client: &mut AttachedTestClient) -> rootcause::Result<()> {
         let mut rendered = String::new();
         let mut shell_released = false;
@@ -3167,6 +3159,7 @@ mod tests {
                             .writer
                             .send_request(&ClientRequest::Input(b"\n".to_vec()))
                             .await?;
+
                         shell_released = true;
                     }
                 }
@@ -3184,6 +3177,14 @@ mod tests {
         }
 
         Err(report!("Server closed during input flood").attach(rendered))
+    }
+
+    async fn send_input_batch(writer: &mut ClientRequestWriter) -> rootcause::Result<()> {
+        for _ in 0..128 {
+            writer.send_request(&ClientRequest::Input(Vec::new())).await?;
+        }
+
+        writer.send_request(&ClientRequest::Ping).await
     }
 
     async fn read_connection_until_render_contains(

@@ -5,7 +5,7 @@ description: Pressure-test ideas one question at a time. Write a reviewed Markdo
 
 ## Interview
 
-1. Create and share the [brief](../../shared/artifacts.md) before the first question. Resume only an identified brief. Confirm scope, refresh stale facts and recheck readiness.
+1. New dive → fill the [template](template.md), create `dive.md` in a [dedicated directory](../../shared/artifacts.md) and share its path before the first question. Resume → update only the identified brief in place. Confirm scope, refresh stale facts and recheck readiness.
 2. Verify prerequisites read-only. Reuse evidence, delegate substantial independent investigations and seek counterexamples.
 3. Ask one material question in chat and wait. Ask only what evidence cannot settle. Verify conditions before accepting conditional decisions.
 4. Save material changes before continuing. Skip clarification-only writes. Edit only the brief. Implementation requires a separate request.
@@ -14,13 +14,7 @@ Prefer the simplest sound choice for this workflow. Explain tradeoffs. Resolve s
 
 ## Brief
 
-Start with the topic and `State: exploring`. Redact sensitive details. Keep the brief self-contained. Summarize evidence, link supporting material and remove superseded discussion. Omit empty sections.
-
-- Context, target, scope and sources
-- Observable outcome and constraints
-- Numbered decisions, rationale, evidence and rejected alternatives
-- Current open decision, blockers and parked topics
-- Verification and stop conditions
+Follow the template order. Omit empty or irrelevant sections and fields. Redact sensitive details. Keep the brief self-contained. Summarize evidence beside each decision, link supporting material and remove superseded discussion.
 
 ## Readiness
 

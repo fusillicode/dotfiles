@@ -1,6 +1,6 @@
 # Implementation dives
 
-Plan concrete changes in dependency order with expected outcomes. Follow [incremental delivery](../../shared/incremental-delivery.md). Record evidence and conclusions for each check or explain why it does not apply.
+Follow [incremental delivery](../../shared/incremental-delivery.md). Record evidence and conclusions alongside relevant decisions for each check or explain why it does not apply.
 
 1. Existing patterns and justified deviations
 2. Reuse, simplification and alternatives
@@ -14,7 +14,7 @@ Require explicit approval of prerequisite behavior changes before readiness. Run
 
 ## Breakdown after readiness
 
-Append a numbered breakdown with type, outcome, exclusions, blockers, merge position, size estimate and verification per item. Ask for approval of the exact proposal. Stay ready while waiting. Record explicit assent and date beside the breakdown. A direct yes suffices for one unambiguous proposal. Only after approval hand off to `$slice`. Never draft tickets during the interview.
+Under Slices propose a numbered breakdown with type, outcome, exclusions, blockers, merge position, size estimate and verification per item. Ask for approval of the exact proposal. Stay ready while waiting. Record explicit assent and date beside the breakdown. A direct yes suffices for one unambiguous proposal. Only after approval hand off to `$slice`. Never draft tickets during the interview.
 
 - Material plan change or unresolved architecture at any stage → restore `State: exploring`, record why and invalidate approvals and derived tickets. Resolve, repeat both reviews and renew breakdown approval.
 - Split or order alone changes → recheck affected merge states and renew approval before proceeding.

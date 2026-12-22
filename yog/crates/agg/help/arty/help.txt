@@ -2,14 +2,17 @@ agg arty - Create a new artifact from stdin and print its path.
 
 USAGE:
     agg arty [--dir <dir>] --kind <kind> --slug <slug> --ext <ext> [--ticket <key>]
+    agg arty [--dir <dir>] --kind <kind> --slug <slug> --folder [--ext <ext>] [--ticket <key>]
     agg arty --path <file>
 
 Use the skill name for skill output and the artifact type for direct requests.
-Pass the task's ticket key when known.
-Defaults to ~/ai-artifacts/. Names use [repo_]YYYYMMDD-HHMM[_ticket]_kind_slug.ext.
+Pass the task's ticket key when known with --kind.
+Defaults to ~/ai-artifacts/. Files use kind_[repo_][ticket_]slug.ext.
+--folder creates kind_[repo_][ticket_]slug/kind.ext with md as the default extension.
+Collisions add _002 through _999 to the file stem or folder name.
+Occupied explicit paths fail. All modes print the created file path.
 Linked worktrees share the main checkout name. Leading dots are stripped.
-Outside Git, the repo prefix is omitted.
-Times are local. Collisions add _002 through _999. Occupied explicit paths fail.
+Outside Git, the repository name is omitted.
 
 EXAMPLE (Bash):
 agg arty --kind plan --slug retry-flow --ext md --ticket PRJ-42 <<'EOF'

@@ -4,8 +4,8 @@ description: "Collect bounded read-only evidence from logs, metrics, and traces.
 vendors:
   codex:
     model: "gpt-6-luna"
-    model_reasoning_effort: "high"
-    plan_mode_reasoning_effort: "high"
+    model_reasoning_effort: "xhigh"
+    plan_mode_reasoning_effort: "xhigh"
     sandbox_mode: "read-only"
     web_search: "disabled"
     features:

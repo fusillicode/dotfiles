@@ -5,20 +5,21 @@ description: Turn an approved dive breakdown into reviewed Markdown tickets. Res
 
 ## Start or resume
 
-1. Identify the brief and existing index. Ask if ambiguous.
+1. Identify the dive directory and `dive.md`. Ask if ambiguous. For a legacy standalone brief, agree on migration before creating adjacent files.
 2. Before drafting, on resume and before publication, refresh facts and reread the brief. Require `State: ready`, both plan reviews passed and explicit approval of the current breakdown. If missing or stale, stop and return to `$dive`.
-3. Use [artifact rules](../../shared/artifacts.md) for one Markdown file per ticket and a local index. Track the brief path, stable set and ticket IDs, ticket paths, blockers, reviews and publication progress.
-4. Reuse the index on resume. Check existing drafts against numbered decisions and the approved split before continuing or publishing.
+3. On first expansion create `slices/` beside the brief. Use [artifact rules](../../shared/artifacts.md) and `agg arty --path` for new files. Once the index exists, link to `slices/index.md` under Slices in the brief.
+4. Resume from `slices/index.md`. Check drafts against numbered decisions and the approved split before continuing or publishing. Reuse recorded IDs and publication mappings.
+
+## Files
+
+- Only when creating files, fill the [index.md template](index-template.md) or [slice template](slice-template.md). Keep headings in order and omit irrelevant fields. Limit the index to navigation, status and publication records.
+- Name files `NN-<short-topic>.md` in approved order, starting at `01`. Independent slices also get consecutive IDs. Work may proceed in parallel. Merge in ID order.
+- State merge order separately from blockers on every slice. After insertion update the next slice’s merge order.
+- Keep assigned IDs and filenames stable, even before publication. Insert between `01` and `02` as `01a`, `01b`, etc. Use the same IDs in links, blockers and publication. Never reuse IDs. If no ordered ID fits, pause and agree on the revised order.
 
 ## Draft
 
-Follow [incremental delivery](../../shared/incremental-delivery.md). Use project terminology and respect approved scope. Keep each ticket self-contained and include only relevant details.
-
-- ID, type, title, outcome, purpose and exclusions
-- Hard blockers by ID or none. Explain why each blocks work and what it delivers. List merge position separately.
-- Component responsibilities, interfaces, precedents, decisions and rejected alternatives with reasons. Leave routine coding choices open.
-- Intermediate behavior, approved exceptions with evidence, test surfaces and observable acceptance checks
-- Optional background by decision number or brief section. Exclude local paths and sensitive context.
+Follow [incremental delivery](../../shared/incremental-delivery.md). Use project terminology and respect approved scope. Keep each slice self-contained. Leave routine coding choices open. Link blockers by relative filename and cite brief decisions for optional background.
 
 ## Validate
 

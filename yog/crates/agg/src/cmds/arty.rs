@@ -6,7 +6,6 @@ use std::iter;
 use std::path::Path;
 use std::path::PathBuf;
 
-use jiff::ZonedDateTime;
 use rootcause::Report;
 use rootcause::prelude::ResultExt;
 use rootcause::report;
@@ -88,11 +87,7 @@ impl Destination {
     fn persist(&self, temp_file: NamedTempFile) -> rootcause::Result<PathBuf> {
         let explicit_path = match self {
             Self::ExplicitPath(explicit_path) => explicit_path,
-            Self::Generated(generated_dest) => {
-                let now = ZonedDateTime::now();
-
-                return generated_dest.persist(temp_file, &now.strftime("%Y%m%d-%H%M").to_string());
-            }
+            Self::Generated(generated_dest) => return generated_dest.persist(temp_file),
         };
 
         let Err(error) = temp_file.persist_noclobber(explicit_path) else {
@@ -130,27 +125,35 @@ impl TryFrom<Arguments> for Destination {
         let output_dir = args.opt_value_from_os_str("--dir", parse_nonempty_path)?;
         let use_default = output_dir.is_none();
 
-        let generated_dest = GeneratedDestination {
-            output_dir: match output_dir {
-                Some(path) => path,
-                None => default_artifact_dir()?,
-            },
+        let output_dir = match output_dir {
+            Some(path) => path,
+            None => default_artifact_dir()?,
+        };
+
+        let destination = Self::Generated(GeneratedDestination {
+            output_dir,
             repository: repository_name()?,
             artifact_kind: args.value_from_fn("--kind", FilenamePart::parse)?,
             slug: args.value_from_fn("--slug", FilenamePart::parse)?,
-            ext: args.value_from_fn("--ext", FilenamePart::parse)?,
             ticket_key: args.opt_value_from_fn("--ticket", FilenamePart::parse)?,
-        };
+            layout: if args.contains("--folder") {
+                let ext = args.opt_value_from_fn("--ext", FilenamePart::parse)?;
+
+                Layout::Folder(ext.unwrap_or_else(|| FilenamePart("md".into())))
+            } else {
+                Layout::File(args.value_from_fn("--ext", FilenamePart::parse)?)
+            },
+        });
 
         if !args.finish().is_empty() {
             return Err(report!("Unexpected agg arty argument"));
         }
 
         if use_default {
-            fs::create_dir_all(&generated_dest.output_dir).context("cannot create default artifact directory")?;
+            fs::create_dir_all(destination.output_dir()).context("cannot create default artifact directory")?;
         }
 
-        Ok(Self::Generated(generated_dest))
+        Ok(destination)
     }
 }
 
@@ -160,12 +163,12 @@ struct GeneratedDestination {
     repository: Option<String>,
     artifact_kind: FilenamePart,
     slug: FilenamePart,
-    ext: FilenamePart,
+    layout: Layout,
     ticket_key: Option<FilenamePart>,
 }
 
 impl GeneratedDestination {
-    fn persist(&self, mut temp_file: NamedTempFile, timestamp: &str) -> rootcause::Result<PathBuf> {
+    fn persist(&self, mut temp_file: NamedTempFile) -> rootcause::Result<PathBuf> {
         let repository = self
             .repository
             .as_ref()
@@ -174,20 +177,21 @@ impl GeneratedDestination {
         let ticket = self
             .ticket_key
             .as_ref()
-            .map_or_else(String::new, |key| format!("_{}", key.0));
+            .map_or_else(String::new, |key| format!("{}_", key.0));
 
-        let filename_stem = format!(
-            "{repository}{timestamp}{ticket}_{}_{}",
-            self.artifact_kind.0, self.slug.0
-        );
+        let stem = format!("{}_{repository}{ticket}{}", self.artifact_kind.0, self.slug.0);
 
-        let unsuffixed_filename = format!("{filename_stem}.{}", self.ext.0);
+        let ext = match &self.layout {
+            Layout::Folder(ext) => {
+                let filename = format!("{}.{}", self.artifact_kind.0, ext.0);
 
-        // Keep suffixes three digits wide so they sort numerically as text.
-        let numbered_filenames = (2..=999).map(|number| format!("{filename_stem}_{number:03}.{}", self.ext.0));
+                return persist_folder(&self.output_dir, &stem, &filename, temp_file);
+            }
+            Layout::File(ext) => ext,
+        };
 
-        for candidate_filename in iter::once(unsuffixed_filename).chain(numbered_filenames) {
-            let candidate_path = self.output_dir.join(candidate_filename);
+        for suffix in collision_suffixes() {
+            let candidate_path = self.output_dir.join(format!("{stem}{suffix}.{}", ext.0));
 
             match temp_file.persist_noclobber(&candidate_path) {
                 Ok(_persisted_file) => return Ok(candidate_path),
@@ -201,8 +205,7 @@ impl GeneratedDestination {
             }
         }
 
-        Err(report!("Artifact suffixes exhausted")
-            .attach(format!("dir={} stem={filename_stem}", self.output_dir.display())))
+        Err(report!("Artifact suffixes exhausted").attach(format!("dir={} stem={stem}", self.output_dir.display())))
     }
 }
 
@@ -225,6 +228,17 @@ impl FilenamePart {
 
         Ok(Self(value.to_owned()))
     }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+enum Layout {
+    File(FilenamePart),
+    Folder(FilenamePart),
+}
+
+fn collision_suffixes() -> impl Iterator<Item = String> {
+    // Keep suffixes three digits wide so they sort numerically as text.
+    iter::once(String::new()).chain((2..=999).map(|number| format!("_{number:03}")))
 }
 
 fn default_artifact_dir() -> rootcause::Result<PathBuf> {
@@ -270,6 +284,43 @@ fn occupied_path(path: &Path) -> Report {
     report!("Artifact path is occupied").attach(format!("path={}", path.display()))
 }
 
+fn persist_folder(
+    output_dir: &Path,
+    stem: &str,
+    filename: &str,
+    temp_file: NamedTempFile,
+) -> rootcause::Result<PathBuf> {
+    for suffix in collision_suffixes() {
+        let dir = output_dir.join(format!("{stem}{suffix}"));
+
+        match fs::create_dir(&dir) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(error)
+                    .context("cannot create artifact folder")
+                    .attach_with(|| format!("dir={}", dir.display()))
+                    .map_err(Into::into);
+            }
+        }
+
+        let path = dir.join(filename);
+
+        if let Err(error) = temp_file.persist_noclobber(&path) {
+            let _ = fs::remove_dir(&dir);
+
+            return Err(error.error)
+                .context("cannot create artifact")
+                .attach_with(|| format!("path={}", path.display()))
+                .map_err(Into::into);
+        }
+
+        return Ok(path);
+    }
+
+    Err(report!("Artifact suffixes exhausted").attach(format!("dir={} stem={stem}", output_dir.display())))
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -286,11 +337,11 @@ mod tests {
             repository: Some("sample".into()),
             artifact_kind: FilenamePart::parse("diag").expect("valid kind"),
             slug: FilenamePart::parse("publish").expect("valid slug"),
-            ext: FilenamePart::parse("md").expect("valid extension"),
+            layout: Layout::File(FilenamePart::parse("md").expect("valid extension")),
             ticket_key: Some(FilenamePart::parse("PRJ-42").expect("valid ticket")),
         };
 
-        let stem = "sample_20261128-1330_PRJ-42_diag_publish";
+        let stem = "diag_sample_PRJ-42_publish";
 
         let expected = [
             "", "_002", "_003", "_004", "_005", "_006", "_007", "_008", "_009", "_010",
@@ -308,11 +359,7 @@ mod tests {
             let mut temp_file = NamedTempFile::new_in(dir.path()).expect("temporary artifact");
             temp_file.write_all(b"checkpoint").expect("write temporary content");
 
-            created.push(
-                generated_dest
-                    .persist(temp_file, "20261128-1330")
-                    .expect("persist checkpoint"),
-            );
+            created.push(generated_dest.persist(temp_file).expect("persist checkpoint"));
         }
 
         let mut sorted = fs::read_dir(dir.path())
