@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn test_execute_session_action_when_attach_has_multiple_sessions_returns_error() -> rootcause::Result<()> {
-        let sessions = vec![listed_session("work")?, listed_session("notes")?];
+        let sessions = vec!["work".parse()?, "notes".parse()?];
 
         let error = execute_session_action(SessionAction::Attach, &sessions, &mut Vec::new(), &mut Vec::new())
             .expect_err("expected attach multi-selection error");
@@ -227,7 +227,11 @@ mod tests {
         #[case] outcome: muxr_client::SessionDeleteOutcome,
         #[case] expected: String,
     ) -> rootcause::Result<()> {
-        assert_that!(delete_session_message(&listed_session("work")?, outcome), eq(expected));
+        let session = "work".parse()?;
+
+        let message = delete_session_message(&session, outcome);
+
+        assert_that!(message, eq(expected));
 
         Ok(())
     }
@@ -235,7 +239,9 @@ mod tests {
     #[test]
     fn test_delete_session_failure_message_colors_failure_prefix() -> rootcause::Result<()> {
         let error = report!("Delete failed");
-        let message = delete_session_failure_message(&listed_session("work")?, &error);
+        let session = "work".parse()?;
+
+        let message = delete_session_failure_message(&session, &error);
 
         assert_that!(
             message,
@@ -244,9 +250,5 @@ mod tests {
         assert_that!(message, contains_substring("Delete failed"));
 
         Ok(())
-    }
-
-    fn listed_session(raw: &str) -> rootcause::Result<SessionName> {
-        raw.parse()
     }
 }

@@ -144,8 +144,10 @@ async fn test_handle_pane_output_message_when_batch_reap_removes_panes_drops_cli
     let (mut event_writer, client_drain) = connect_client_event_drain(&config, &mut render_worker).await?;
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
+
     let mut sink_guards =
         crate::client::session::attach_pane_sinks(&runtimes, &pty_event_sender, &config, &pane_tracked_processes)?;
+
     runtimes.handle(first_exited_pane)?.write_input(b"exit\n")?;
     runtimes.handle(second_exited_pane)?.write_input(b"exit\n")?;
     wait_for_pane_exit(&runtimes, first_exited_pane)?;
@@ -243,6 +245,7 @@ async fn test_handle_client_message_when_close_pane_focuses_unseen_fallback_mark
         active_pane_id,
         fallback_pane_id,
     )?;
+
     let mut timers = ClientTimers::new(&config)?;
     timers.schedule_cmd_handoff_sample(active_pane_id)?;
     timers.schedule_cmd_handoff_sample(fallback_pane_id)?;
@@ -260,6 +263,7 @@ async fn test_handle_client_message_when_close_pane_focuses_unseen_fallback_mark
     let (mut event_writer, client_drain) = connect_client_event_drain(&config, &mut render_worker).await?;
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, _pty_event_receiver) = crate::client::session::tests::pty_event_channel();
+
     let mut sink_guards =
         crate::client::session::attach_pane_sinks(&runtimes, &pty_event_sender, &config, &pane_tracked_processes)?;
 
@@ -842,14 +846,6 @@ fn metadata(cmd_label: &str, started_at: u64) -> SessionMetadata {
     }
 }
 
-fn fg_tracked_process(executable: &str) -> PaneCmdObservation {
-    PaneCmdObservation::FgCmd(crate::pane::cmd::FgCmd::from_test_cmd(PaneCmd {
-        executable: executable.to_owned(),
-        path: None,
-        pid: 42,
-    }))
-}
-
 async fn connect_client_event_drain(
     config: &ServerConfig,
     render_worker: &mut RenderWorker,
@@ -995,6 +991,7 @@ fn seed_fallback_attention(
         &fg_tracked_process("claude"),
         b"\x1b]7501;state=blocked\x07",
     )?;
+
     assert_that!(
         pane_tracked_processes.attention_pane_ids(layout),
         eq(vec![fallback_pane_id])
@@ -1007,4 +1004,12 @@ fn seed_fallback_attention(
     );
 
     Ok(())
+}
+
+fn fg_tracked_process(executable: &str) -> PaneCmdObservation {
+    PaneCmdObservation::FgCmd(crate::pane::cmd::FgCmd::from_test_cmd(PaneCmd {
+        executable: executable.to_owned(),
+        path: None,
+        pid: 42,
+    }))
 }

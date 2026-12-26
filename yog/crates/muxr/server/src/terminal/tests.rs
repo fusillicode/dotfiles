@@ -689,6 +689,141 @@ fn test_terminal_state_process_when_multi_param_status_report_requested_returns_
     Ok(())
 }
 
+#[rstest::rstest]
+#[case::new_escape(b"\x1b]0;old", b"\x1b", true)]
+#[case::old_escape(b"\x1b]0;old\x1b", b"", false)]
+#[case::old_terminator(b"\x1b]0;old", b"\x1b\\\x1b", true)]
+#[case::discarded_string(b"\x1b]999;old", b"\x1b", true)]
+fn test_program_status_when_attachment_changes_accepts_only_new_sequences(
+    #[case] before: &[u8],
+    #[case] after: &[u8],
+    #[case] expected_report: bool,
+) -> rootcause::Result<()> {
+    let mut terminal = terminal_state(&terminal_size()?);
+    let _start = terminal.process(before);
+    terminal.attachment_changed();
+
+    let _escape = terminal.process(after);
+    let _report = terminal.process(b"]7501;state=working\x07");
+
+    assert_that!(terminal.take_title_changes(), eq(Vec::new()));
+
+    let signals = terminal.take_agent_signals();
+
+    if expected_report {
+        assert_that!(
+            matches!(signals.as_slice(), [AgentSignal::Status(status)] if status.state == rio_vt::event::ProgramState::Working),
+            eq(true)
+        );
+    } else {
+        assert_that!(signals, eq(Vec::new()));
+    }
+
+    Ok(())
+}
+
+#[test]
+fn test_title_when_new_escape_interrupts_stale_report_publishes_only_fresh_title() -> rootcause::Result<()> {
+    let mut terminal = terminal_state(&terminal_size()?);
+    let _start = terminal.process(b"\x1b]7501;state=working");
+    terminal.attachment_changed();
+
+    let _title = terminal.process(b"\x1b]0;new\x07");
+
+    assert_that!(terminal.take_title_changes(), eq(vec![Some("new".to_owned())]));
+    assert_that!(
+        terminal.take_agent_signals(),
+        eq(vec![AgentSignal::Title("new".to_owned())])
+    );
+
+    Ok(())
+}
+
+#[rstest::rstest]
+#[case::bell("\x07")]
+#[case::st("\x1b\\")]
+fn test_program_status_when_query_is_fragmented_replies_once_with_same_terminator(
+    #[case] end: &str,
+) -> rootcause::Result<()> {
+    let mut terminal = terminal_state(&terminal_size()?);
+
+    let start = terminal.process(b"\x1b]7501;");
+    terminal.attachment_changed();
+    let finish = terminal.process(format!("?{end}").as_bytes());
+
+    let reply = format!("\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth{end}");
+
+    assert_replies_eq(&start.into_replies(), &[]);
+    assert_replies_eq(&finish.into_replies(), &[reply.into_bytes()]);
+    assert_that!(terminal.take_agent_signals(), eq(Vec::new()));
+
+    Ok(())
+}
+
+#[rstest::rstest]
+#[case::bell(b"\x1b]", b"\x07", 0)]
+#[case::st(b"\x1b]", b"\x1b\\", 0)]
+#[case::c1(b"\x9d", b"\x9c", 2)]
+fn test_program_status_when_frame_reaches_limit_accepts_only_complete_valid_frames(
+    #[case] start: &[u8],
+    #[case] end: &[u8],
+    #[case] normalization_growth: usize,
+) -> rootcause::Result<()> {
+    let mut terminal = terminal_state(&terminal_size()?);
+    let prefix = [start, b"7501;state=working:x="].concat();
+
+    for (size, count) in [(4096_usize, 1), (4097, 0), (10000, 0), (4096, 1)] {
+        let mut bytes = prefix.clone();
+
+        bytes.resize(
+            size.saturating_sub(normalization_growth).saturating_sub(end.len()),
+            b'a',
+        );
+
+        bytes.extend_from_slice(end);
+
+        let outcome = terminal.process(&bytes);
+
+        assert_replies_eq(&outcome.into_replies(), &[]);
+        assert_that!(terminal.take_agent_signals().len(), eq(count));
+    }
+
+    Ok(())
+}
+
+#[test]
+fn test_program_status_when_reports_and_prompts_are_interleaved_preserves_order_and_screen() -> rootcause::Result<()> {
+    let mut terminal = terminal_state(&terminal_size()?);
+    let _outcome = terminal.process(b"hello\x1b]2;original\x07");
+    let before = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
+    let outcome = terminal.process(b"\x1b]7501;state=working:app=codex\x1b\\\x1b]133;A\x07\x1b]133;AA\x07\x1b]133;N;x\x07\x1b]7501;state=invalid\x07");
+
+    assert_replies_eq(&outcome.into_replies(), &[]);
+
+    let signals = terminal.take_agent_signals();
+
+    assert_that!(
+        matches!(signals.as_slice(), [AgentSignal::Status(status), AgentSignal::Prompt, AgentSignal::Prompt] if status.state == rio_vt::event::ProgramState::Working),
+        eq(true)
+    );
+    assert_that!(terminal.render_snapshot(TerminalSnapshotScope::Full)?, eq(before));
+    assert_that!(terminal.title(), eq(Some("original".to_owned())));
+
+    Ok(())
+}
+
+#[test]
+fn test_title_when_truncated_or_osc_two_does_not_emit_agent_signal() -> rootcause::Result<()> {
+    let mut terminal = terminal_state(&terminal_size()?);
+    let bytes = format!("\x1b]0;{}\x07\x1b]2;chat - ✅ Ready\x07", "x".repeat(9000));
+    let _outcome = terminal.process(bytes.as_bytes());
+
+    assert_that!(terminal.take_agent_signals(), eq(Vec::new()));
+    assert_that!(terminal.title(), eq(Some("chat - ✅ Ready".to_owned())));
+
+    Ok(())
+}
+
 fn assert_replies_eq(replies: &TerminalReplies, expected: &[Vec<u8>]) {
     test_that::assert_that!(replies.as_ref(), eq(expected));
 }
@@ -701,76 +836,10 @@ fn terminal_state(size: &TerminalSize) -> TerminalState {
     TerminalState::with_scrollback(size, MuxrConfig::new().unwrap().scrollback)
 }
 
-fn test_scrollback_dump(terminal: &mut TerminalState, style: ScrollbackDumpStyle) -> Vec<u8> {
-    terminal.scrollback_dump(style)
-}
-
 fn snapshot_text(snapshot: &TerminalSnapshot) -> String {
     snapshot
         .rows()
         .iter()
         .flat_map(|row| row.cells().iter().map(RenderCell::text))
         .collect()
-}
-
-#[rstest::rstest]
-#[case::bell("\x07")]
-#[case::st("\x1b\\")]
-fn test_program_status_when_query_is_fragmented_replies_once_with_same_terminator(
-    #[case] end: &str,
-) -> rootcause::Result<()> {
-    let mut terminal = terminal_state(&terminal_size()?);
-    assert_replies_eq(&terminal.process(b"\x1b]7501;").into_replies(), &[]);
-    terminal.attachment_changed();
-    let reply = format!("\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth{end}");
-    assert_replies_eq(
-        &terminal.process(format!("?{end}").as_bytes()).into_replies(),
-        &[reply.into_bytes()],
-    );
-    assert_that!(terminal.take_agent_signals(), eq(Vec::new()));
-    Ok(())
-}
-
-#[rstest::rstest]
-#[case::bell("\x07")]
-#[case::st("\x1b\\")]
-fn test_program_status_when_frame_reaches_limit_accepts_only_complete_valid_frames(
-    #[case] end: &str,
-) -> rootcause::Result<()> {
-    let mut terminal = terminal_state(&terminal_size()?);
-    let prefix = "\x1b]7501;state=working:x=";
-    for (size, count) in [(4096_usize, 1), (4097, 0), (10000, 0), (4096, 1)] {
-        let padding = "a".repeat(size.saturating_sub(prefix.len()).saturating_sub(end.len()));
-        let bytes = format!("{prefix}{padding}{end}");
-        assert_replies_eq(&terminal.process(bytes.as_bytes()).into_replies(), &[]);
-        assert_that!(terminal.take_agent_signals().len(), eq(count));
-    }
-    Ok(())
-}
-
-#[test]
-fn test_program_status_when_reports_and_prompts_are_interleaved_preserves_order_and_screen() -> rootcause::Result<()> {
-    let mut terminal = terminal_state(&terminal_size()?);
-    let _outcome = terminal.process(b"hello\x1b]2;original\x07");
-    let before = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
-    let outcome = terminal.process(b"\x1b]7501;state=working:app=codex\x1b\\\x1b]133;A\x07\x1b]133;AA\x07\x1b]133;N;x\x07\x1b]7501;state=invalid\x07");
-    assert_replies_eq(&outcome.into_replies(), &[]);
-    let signals = terminal.take_agent_signals();
-    assert_that!(
-        matches!(signals.as_slice(), [AgentSignal::Status(status), AgentSignal::Prompt, AgentSignal::Prompt] if status.state == rio_vt::event::ProgramState::Working),
-        eq(true)
-    );
-    assert_that!(terminal.render_snapshot(TerminalSnapshotScope::Full)?, eq(before));
-    assert_that!(terminal.title(), eq(Some("original".to_owned())));
-    Ok(())
-}
-
-#[test]
-fn test_title_when_truncated_or_osc_two_does_not_emit_agent_signal() -> rootcause::Result<()> {
-    let mut terminal = terminal_state(&terminal_size()?);
-    let bytes = format!("\x1b]0;{}\x07\x1b]2;chat - ✅ Ready\x07", "x".repeat(9000));
-    let _outcome = terminal.process(bytes.as_bytes());
-    assert_that!(terminal.take_agent_signals(), eq(Vec::new()));
-    assert_that!(terminal.title(), eq(Some("chat - ✅ Ready".to_owned())));
-    Ok(())
 }

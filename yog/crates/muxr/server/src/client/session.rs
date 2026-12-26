@@ -367,6 +367,7 @@ fn attach_pane_sinks(
     processes: &PaneTrackedProcesses,
 ) -> rootcause::Result<Vec<ClientPtySink>> {
     let gate = Arc::new(AtomicBool::new(false));
+
     runtimes
         .pane_ids()
         .into_iter()
@@ -384,6 +385,7 @@ fn attach_pane_sink(
 ) -> rootcause::Result<ClientPtySink> {
     let handle = runtimes.handle(pane_id)?;
     let observer = processes.observer(Arc::clone(&config.user_config), pane_id, &handle);
+
     Ok(ClientPtySink {
         guard: handle.attach_observer(sender.clone(), Arc::clone(output_wakeup_pending), observer),
         pane_id,

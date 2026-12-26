@@ -17,6 +17,26 @@ pub enum CommandInput {
     Submit,
 }
 
+impl CommandInput {
+    pub fn from_key_input(key: &ClientKey, bytes: &[u8]) -> Self {
+        if matches!(key.code, ClientKeyCode::Enter) && key.modifiers == ClientKeyModifiers::NONE {
+            Self::Submit
+        } else {
+            Self::from(bytes)
+        }
+    }
+}
+
+impl From<&[u8]> for CommandInput {
+    fn from(bytes: &[u8]) -> Self {
+        if bytes.contains(&b'\r') || bytes.contains(&b'\n') {
+            Self::Submit
+        } else {
+            Self::MayEcho
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ClientCmd {
     ClosePane,
@@ -141,26 +161,6 @@ impl From<ServerInputMode> for BorderRenderMode {
         match input_mode {
             ServerInputMode::Normal => Self::Focus,
             ServerInputMode::Resize => Self::Resize,
-        }
-    }
-}
-
-impl From<&[u8]> for CommandInput {
-    fn from(bytes: &[u8]) -> Self {
-        if bytes.contains(&b'\r') || bytes.contains(&b'\n') {
-            Self::Submit
-        } else {
-            Self::MayEcho
-        }
-    }
-}
-
-impl CommandInput {
-    pub fn from_key_input(key: &ClientKey, bytes: &[u8]) -> Self {
-        if matches!(key.code, ClientKeyCode::Enter) && key.modifiers == ClientKeyModifiers::NONE {
-            Self::Submit
-        } else {
-            Self::from(bytes)
         }
     }
 }

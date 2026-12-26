@@ -431,7 +431,19 @@ impl SelectionState {
     }
 
     pub fn refresh_visible_rows(&mut self, frame_buffer: &FrameBuffer) -> rootcause::Result<()> {
-        self.rebuild_selected_text(frame_buffer)
+        if self.selected.is_none() {
+            self.cached_rows.clear();
+
+            return Ok(());
+        }
+
+        self.retain_cached_rows();
+
+        if let Some(selection) = self.selected.as_ref() {
+            cache_visible_selected_rows(&mut self.cached_rows, frame_buffer, selection)?;
+        }
+
+        Ok(())
     }
 
     pub(crate) fn clear(&mut self) {
@@ -515,25 +527,7 @@ impl SelectionState {
 
     fn set_selected(&mut self, selected: Option<SelectionRange>, frame_buffer: &FrameBuffer) -> rootcause::Result<()> {
         self.selected = selected;
-        self.rebuild_selected_text(frame_buffer)?;
-
-        Ok(())
-    }
-
-    fn rebuild_selected_text(&mut self, frame_buffer: &FrameBuffer) -> rootcause::Result<()> {
-        if self.selected.is_none() {
-            self.cached_rows.clear();
-
-            return Ok(());
-        }
-
-        self.retain_cached_rows();
-
-        if let Some(selection) = self.selected.as_ref() {
-            cache_visible_selected_rows(&mut self.cached_rows, frame_buffer, selection)?;
-        }
-
-        Ok(())
+        self.refresh_visible_rows(frame_buffer)
     }
 
     fn retain_cached_rows(&mut self) {

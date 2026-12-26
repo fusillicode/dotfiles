@@ -41,11 +41,11 @@ async fn test_handle_cmd_handoff_sample_when_output_sample_is_pending_removes_st
 
     let mut render_dmg = ClientRenderDmg::Clean;
 
-    test_that::assert_that!(
-        crate::screen_render::handle_cmd_handoff_sample(&mut timers, &mut event_writer, &mut state, &mut render_dmg,)
-            .await?,
-        eq(ClientSessionFlow::Continue)
-    );
+    let flow =
+        crate::screen_render::handle_cmd_handoff_sample(&mut timers, &mut event_writer, &mut state, &mut render_dmg)
+            .await?;
+
+    test_that::assert_that!(flow, eq(ClientSessionFlow::Continue));
 
     tokio::time::advance(Duration::from_millis(500)).await;
 
@@ -100,21 +100,22 @@ async fn test_handle_output_activity_sample_when_runtime_process_is_tracked_stay
 
     tokio::time::advance(Duration::from_millis(500)).await;
 
-    test_that::assert_that!(
-        crate::screen_render::handle_output_activity_sample(
-            &mut timers,
-            &mut event_writer,
-            &mut state,
-            &mut render_dmg,
-        )
-        .await?,
-        eq(ClientSessionFlow::Continue)
-    );
+    let flow = crate::screen_render::handle_output_activity_sample(
+        &mut timers,
+        &mut event_writer,
+        &mut state,
+        &mut render_dmg,
+    )
+    .await?;
+
+    test_that::assert_that!(flow, eq(ClientSessionFlow::Continue));
     test_that::assert_that!(
         self::tracked_process_snapshot_state(&state.pane_tracked_processes.snapshot(state.layout), fixture.pane_id)?,
         eq(TrackedProcessState::Seen)
     );
+
     abort_client_drain(client_drain).await;
+
     Ok(())
 }
 
@@ -128,20 +129,47 @@ fn test_pty_observer_when_matched_process_reports_status_updates_attached_snapsh
     let _guard = handle.attach_observer(sender, Arc::default(), observer);
     let _viewport = handle.write_input(b"\x1b]7501;state=working:app=codex\x07\n")?;
     let start = Instant::now();
+
     loop {
         let remaining = Duration::from_secs(3)
             .checked_sub(start.elapsed())
             .ok_or_else(|| rootcause::report!("Missing status wakeup"))?;
+
         let _event = receiver.recv_timeout(remaining)?;
         fixture.runtimes.acknowledge_output_wakeups();
+
         if handle.take_status_dirty() {
             break;
         }
     }
+
     assert_that!(
         tracked_process_snapshot_state(&tracker.snapshot(&fixture.layout), fixture.pane_id)?,
         eq(TrackedProcessState::Busy)
     );
+
+    Ok(())
+}
+
+#[test]
+fn test_pty_observer_when_discovery_splits_first_report_preserves_busy() -> rootcause::Result<()> {
+    let fixture = tracked_cat_runtime_fixture()?;
+    let tracker = PaneTrackedProcesses::default();
+    let (sender, _receiver) = kanal::bounded(1);
+    let handle = fixture.runtimes.handle(fixture.pane_id)?;
+    let observer = tracker.observer(Arc::clone(&fixture.config.user_config), fixture.pane_id, &handle);
+    let _guard = handle.attach_observer(sender, Arc::default(), observer);
+
+    handle.inject_output(b"\x1b]7501;state=")?;
+    tracker.observe_runtime_pane_cmds(&fixture.config.user_config, &fixture.runtimes, &[fixture.pane_id])?;
+    handle.inject_output(b"working:app=codex\x07")?;
+
+    assert_that!(handle.take_status_dirty(), eq(true));
+    assert_that!(
+        tracked_process_snapshot_state(&tracker.snapshot(&fixture.layout), fixture.pane_id)?,
+        eq(TrackedProcessState::Busy)
+    );
+
     Ok(())
 }
 
@@ -150,6 +178,7 @@ async fn test_handle_pane_output_when_exit_fills_channel_delivers_status_only_la
     let mut fixture = tracked_cat_runtime_fixture()?;
     let mut timers = ClientTimers::new(&fixture.config)?;
     let pane_tracked_processes = PaneTrackedProcesses::default();
+
     let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
         &fixture.config,
         &mut fixture.layout,
@@ -165,6 +194,7 @@ async fn test_handle_pane_output_when_exit_fills_channel_delivers_status_only_la
     let delete_sessions = DeleteSessions::default();
     let (pty_event_sender, receiver) = kanal::bounded(1);
     pty_event_sender.send(PtyEvent::Exited)?;
+
     let mut sink_guards = vec![attach_pane_sink(
         &fixture.runtimes,
         &pty_event_sender,
@@ -194,12 +224,15 @@ async fn test_handle_pane_output_when_exit_fills_channel_delivers_status_only_la
 
     let handle = state.runtimes.handle(fixture.pane_id)?;
     handle.inject_output(b"\x1b]7501;state=working:app=codex\x07")?;
+
     assert_that!(state.runtimes.take_screen_dirty_panes(), eq(Vec::new()));
+
     for (queued, event) in [
         (PtyEvent::Exited, SessionPaneOutputMessage::PaneExited),
         (PtyEvent::OutputReady, SessionPaneOutputMessage::PaneOutputReady),
     ] {
         assert_that!(receiver.try_recv()?, eq(Some(queued)));
+
         let flow = crate::pty_output::handle_pane_output_message(
             Some(event),
             &mut event_writer,
@@ -208,8 +241,10 @@ async fn test_handle_pane_output_when_exit_fills_channel_delivers_status_only_la
             &mut render_dmg,
         )
         .await?;
+
         assert_that!(flow, eq(ClientSessionFlow::Continue));
     }
+
     let status = state
         .last_layout_snapshot
         .tabs()
@@ -217,7 +252,10 @@ async fn test_handle_pane_output_when_exit_fills_channel_delivers_status_only_la
         .flat_map(muxr_core::TabSnapshot::panes)
         .find(|pane| pane.id == fixture.pane_id)
         .map(|pane| pane.tracked_process_state);
+
     assert_that!(status, eq(Some(TrackedProcessState::Busy)));
+
     abort_client_drain(client_drain).await;
+
     Ok(())
 }

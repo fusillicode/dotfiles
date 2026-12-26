@@ -55,14 +55,6 @@ pub struct PaneCmdSnapshot {
     pub shell_pid: Option<u32>,
 }
 
-impl TryFrom<&PtyHandle> for PaneCmdSnapshot {
-    type Error = Report;
-
-    fn try_from(handle: &PtyHandle) -> rootcause::Result<Self> {
-        Ok(Self::sample(handle.fg_process_group(), handle.process_id()))
-    }
-}
-
 impl PaneCmdSnapshot {
     pub(crate) fn sample(fg_process_group: Option<u32>, shell_pid: Option<u32>) -> Self {
         Self {
@@ -70,6 +62,14 @@ impl PaneCmdSnapshot {
             fg_process_group_leader: fg_process_group.and_then(PaneProcess::from_pid),
             shell_pid,
         }
+    }
+}
+
+impl TryFrom<&PtyHandle> for PaneCmdSnapshot {
+    type Error = Report;
+
+    fn try_from(handle: &PtyHandle) -> rootcause::Result<Self> {
+        Ok(Self::sample(handle.fg_process_group(), handle.process_id()))
     }
 }
 
@@ -147,10 +147,6 @@ pub struct FgCmd {
 }
 
 impl FgCmd {
-    pub(crate) const fn group_id(&self) -> u32 {
-        self.process_group.pid
-    }
-
     pub const fn leader_cmd(&self) -> Option<&PaneCmd> {
         self.leader_cmd.as_ref()
     }
@@ -168,6 +164,7 @@ impl FgCmd {
         let pid = cmd.pid;
         let mut group = Self::from_test_group(Some(cmd), Ok(Vec::new()));
         group.process_group.pid = pid;
+
         group
     }
 
@@ -184,6 +181,10 @@ impl FgCmd {
             },
             process_group_cmds: Some(process_group_cmds),
         }
+    }
+
+    pub(crate) const fn group_id(&self) -> u32 {
+        self.process_group.pid
     }
 
     const fn live(leader_cmd: Option<PaneCmd>, process_group: u32, shell_pid: Option<u32>) -> Self {

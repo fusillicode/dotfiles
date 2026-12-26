@@ -538,7 +538,7 @@ mod tests {
             make_public_session_dirs(&paths)?;
             let handle = spawn_test_server(&session, &paths, 1);
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             wait_for_path(&paths.layout)?;
 
             assert_that!(paths.root.is_dir(), eq(true));
@@ -561,7 +561,7 @@ mod tests {
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
             let handle = spawn_test_server(&session, &paths, 2);
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             drop(open_attached_client(&session, &paths).await?);
             tokio::time::sleep(Duration::from_millis(25)).await;
 
@@ -578,7 +578,7 @@ mod tests {
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
             let handle = spawn_test_server(&session, &paths, 2);
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
 
             attach_and_detach(&session, &paths).await?;
             attach_and_detach(&session, &paths).await?;
@@ -594,7 +594,7 @@ mod tests {
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
             let handle = spawn_test_server(&session, &paths, 1);
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut connection = connect_client(&paths).await?;
             connection.send_request(&attach_request(&session)?).await?;
 
@@ -631,7 +631,7 @@ mod tests {
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
             let handle = spawn_test_server(&session, &paths, 2);
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut first_client = open_attached_client(&session, &paths).await?;
             let mut second_client = connect_client(&paths).await?;
 
@@ -656,7 +656,7 @@ mod tests {
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
             let handle = spawn_test_server(&session, &paths, 2);
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let idle_client = connect_client(&paths).await?;
 
             attach_and_detach(&session, &paths).await?;
@@ -680,7 +680,7 @@ mod tests {
                 crate::server::tests::shell_cmd_with_args("/bin/sh", &["-c", "sleep 2; exit 0"]),
             );
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
 
             let mut stream = tokio::net::UnixStream::connect(&paths.socket)
                 .await
@@ -721,7 +721,7 @@ mod tests {
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
             let handle = spawn_test_server(&session, &paths, 2);
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut stuck_client = connect_client(&paths).await?;
             stuck_client.send_request(&attach_request(&session)?).await?;
 
@@ -749,7 +749,7 @@ mod tests {
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
             let handle = spawn_test_server(&session, &paths, 2);
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut probe = connect_client(&paths).await?;
             probe.send_request(&ClientRequest::Ping).await?;
 
@@ -768,7 +768,7 @@ mod tests {
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
             let handle = spawn_test_server(&session, &paths, 2);
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             wait_for_path(&paths.layout)?;
             let mut delete_client = connect_client(&paths).await?;
 
@@ -795,7 +795,7 @@ mod tests {
             let handle =
                 spawn_test_server_with_shell(&session, &paths, None, crate::server::tests::shell_cmd("/bin/cat"));
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let _attached_client = open_attached_client(&session, &paths).await?;
             let mut delete_client = connect_client(&paths).await?;
 
@@ -882,7 +882,7 @@ mod tests {
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
 
             client
@@ -923,7 +923,7 @@ mod tests {
                 ),
             );
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
             read_until_render_contains(&mut client, b"ready").await?;
 
@@ -963,7 +963,7 @@ mod tests {
                 user_config,
             );
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
 
             client
@@ -1051,7 +1051,7 @@ mod tests {
                 user_config,
             );
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
             read_until_render_contains(&mut client, b"ready").await?;
 
@@ -1123,7 +1123,7 @@ mod tests {
                 user_config,
             );
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
 
             client
@@ -1231,7 +1231,7 @@ mod tests {
                 user_config,
             );
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
 
             client
@@ -1301,7 +1301,7 @@ mod tests {
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
 
             client
@@ -1346,7 +1346,7 @@ mod tests {
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
 
             client
@@ -1393,7 +1393,7 @@ mod tests {
                 ),
             );
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
             read_until_render_contains(&mut client, b"ready").await?;
 
@@ -1450,7 +1450,7 @@ mod tests {
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let client = open_attached_client(&session, &paths).await?;
 
             assert_that!(client.layout.active_tab().to_string(), eq("tab-2"));
@@ -1479,7 +1479,7 @@ mod tests {
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
 
             client
@@ -1528,7 +1528,7 @@ mod tests {
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/sh"));
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
 
             client
@@ -1639,7 +1639,7 @@ mod tests {
                 ),
             );
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
 
             assert_that!(client.layout.active_tab().to_string(), eq("tab-2"));
@@ -1744,7 +1744,7 @@ mod tests {
                 ),
             );
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             fs::write(&trigger_path, b"exit")?;
             let started_at = Instant::now();
 
@@ -1802,7 +1802,7 @@ mod tests {
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
 
             client
@@ -1860,7 +1860,7 @@ mod tests {
                 ),
             );
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
             read_until_render_contains(&mut client, b"line-79").await?;
 
@@ -1966,7 +1966,7 @@ mod tests {
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
             let position = ClientMousePosition { row: 0, col: 0 };
 
@@ -2015,7 +2015,7 @@ mod tests {
                 ),
             );
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
             read_until_render_contains(&mut client, b"ready").await?;
 
@@ -2072,7 +2072,7 @@ mod tests {
                 ),
             );
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
             read_until_render_contains(&mut client, b"ready").await?;
 
@@ -2103,7 +2103,7 @@ mod tests {
             let handle =
                 spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
 
             client
@@ -2163,7 +2163,7 @@ mod tests {
             spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
 
         runtime()?.block_on(async {
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
 
             client
@@ -2201,7 +2201,7 @@ mod tests {
 
             let size = TerminalSize::new(80, 24)?;
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
 
             client
@@ -2323,7 +2323,7 @@ mod tests {
                 ),
             );
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut first_client = open_attached_client(&session, &paths).await?;
             read_until_render_contains(&mut first_client, b"first").await?;
             detach_client(first_client).await?;
@@ -2355,7 +2355,7 @@ mod tests {
                 ),
             );
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
 
             let read_result = tokio::time::timeout(SERVER_READY_TIMEOUT, flood_input_until_ready(&mut client)).await;
@@ -2389,7 +2389,7 @@ mod tests {
                 ),
             );
 
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut connection = connect_client(&paths).await?;
             connection.send_request(&attach_request(&session)?).await?;
 
@@ -2439,7 +2439,7 @@ mod tests {
         );
 
         runtime()?.block_on(async {
-            wait_for_socket(&paths.socket)?;
+            wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
             let started_at = Instant::now();
 
@@ -2772,10 +2772,6 @@ mod tests {
         assert_that!(mode, eq(expected_mode));
 
         Ok(())
-    }
-
-    fn wait_for_socket(path: &Path) -> rootcause::Result<()> {
-        wait_for_path(path)
     }
 
     fn wait_for_path(path: &Path) -> rootcause::Result<()> {

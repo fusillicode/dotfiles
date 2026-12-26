@@ -201,6 +201,7 @@ pub fn write_active_pane_focus_events(previous_pane: PaneId, state: &ClientSessi
     let next_pane = state.layout.active_pane_id()?;
 
     state.pane_tracked_processes.acknowledge_attention(next_pane);
+
     write_pane_focus_transition(previous_pane, next_pane, state.runtimes)
 }
 

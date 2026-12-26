@@ -574,18 +574,17 @@ mod tests {
         let pane_id = PaneId::new(1)?;
         let tracked_processes = PaneTrackedProcesses::default();
 
-        assert_that!(
-            tracked_processes.observe_pane_cmd(
-                &MuxrConfig::new()?,
-                pane_id,
-                &PaneCmdObservation::FgCmd(crate::pane::cmd::FgCmd::from_test_cmd(PaneCmd {
-                    executable: "codex".to_owned(),
-                    path: None,
-                    pid: 42,
-                })),
-            ) == TrackedProcessStateChange::Changed,
-            eq(true)
+        let change = tracked_processes.observe_pane_cmd(
+            &MuxrConfig::new()?,
+            pane_id,
+            &PaneCmdObservation::FgCmd(crate::pane::cmd::FgCmd::from_test_cmd(PaneCmd {
+                executable: "codex".to_owned(),
+                path: None,
+                pid: 42,
+            })),
         );
+
+        assert_that!(change, eq(TrackedProcessStateChange::Changed));
 
         let tracked_snapshot = tracked_processes.snapshot(&layout);
 

@@ -174,10 +174,7 @@ fn test_terminal_state_scrollback_dump_when_partial_history_precedes_normal_outp
     let _ = terminal.process(b"\x1b[1;2r\x1b[2;1H\x1b[S\x1b[r");
     let _ = terminal.process(b"\x1b[3;1Hnormal-new-1\r\nnormal-new-2\r\nnormal-new-3\r\n");
 
-    let dump = String::from_utf8(crate::terminal::tests::scrollback::test_scrollback_dump(
-        &mut terminal,
-        ScrollbackDumpStyle::PlainText,
-    ))?;
+    let dump = String::from_utf8(terminal.scrollback_dump(ScrollbackDumpStyle::PlainText))?;
 
     test_that::assert_that!(
         dump.find("partial-old").is_some_and(|partial_index| {
@@ -197,13 +194,9 @@ fn test_terminal_state_scrollback_dump_when_output_exceeds_viewport_returns_hist
 
     let _ = terminal.process(b"one\r\ntwo\r\nthree");
 
-    test_that::assert_that!(
-        String::from_utf8(self::test_scrollback_dump(
-            &mut terminal,
-            ScrollbackDumpStyle::PlainText
-        ))?,
-        eq("one\ntwo\nthree\n")
-    );
+    let dump = String::from_utf8(terminal.scrollback_dump(ScrollbackDumpStyle::PlainText))?;
+
+    test_that::assert_that!(dump, eq("one\ntwo\nthree\n"));
 
     Ok(())
 }
@@ -216,10 +209,7 @@ fn test_terminal_state_scrollback_dump_when_alternate_screen_is_active_includes_
     let before = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
     let mode_before = terminal.application_mode();
 
-    let dump = String::from_utf8(crate::terminal::tests::scrollback::test_scrollback_dump(
-        &mut terminal,
-        ScrollbackDumpStyle::PlainText,
-    ))?;
+    let dump = String::from_utf8(terminal.scrollback_dump(ScrollbackDumpStyle::PlainText))?;
 
     test_that::assert_that!(dump.as_str(), contains_substring("one"));
     test_that::assert_that!(dump.as_str(), contains_substring("alt"));
@@ -238,7 +228,7 @@ fn test_terminal_state_scrollback_dump_when_viewport_is_scrolled_preserves_viewp
 
     let before = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
 
-    let _dump = crate::terminal::tests::scrollback::test_scrollback_dump(&mut terminal, ScrollbackDumpStyle::PlainText);
+    let _dump = terminal.scrollback_dump(ScrollbackDumpStyle::PlainText);
     let after = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
 
     test_that::assert_that!(after, eq(before));
@@ -254,13 +244,9 @@ fn test_terminal_state_scrollback_dump_when_top_partial_scroll_region_moves_rows
     let _ = terminal.process(b"\x1b[1;1Hone\x1b[2;1Htwo\x1b[3;1Hthree\x1b[4;1Hprompt");
     let _ = terminal.process(b"\x1b[1;3r\x1b[2S\x1b[r");
 
-    test_that::assert_that!(
-        String::from_utf8(self::test_scrollback_dump(
-            &mut terminal,
-            ScrollbackDumpStyle::PlainText
-        ))?,
-        eq("one\ntwo\nthree\n\n\nprompt\n")
-    );
+    let dump = String::from_utf8(terminal.scrollback_dump(ScrollbackDumpStyle::PlainText))?;
+
+    test_that::assert_that!(dump, eq("one\ntwo\nthree\n\n\nprompt\n"));
 
     Ok(())
 }
@@ -271,10 +257,9 @@ fn test_terminal_state_scrollback_dump_when_ansi_style_requested_preserves_rende
 
     let _ = terminal.process(b"\x1b[31mred\x1b[0m");
 
-    test_that::assert_that!(
-        String::from_utf8(self::test_scrollback_dump(&mut terminal, ScrollbackDumpStyle::Ansi))?,
-        eq("\x1b[0;38;5;1mred\x1b[0m\n\n")
-    );
+    let dump = String::from_utf8(terminal.scrollback_dump(ScrollbackDumpStyle::Ansi))?;
+
+    test_that::assert_that!(dump, eq("\x1b[0;38;5;1mred\x1b[0m\n\n"));
 
     Ok(())
 }

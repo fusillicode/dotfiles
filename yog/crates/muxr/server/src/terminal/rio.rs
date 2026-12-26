@@ -192,25 +192,36 @@ impl RioTerminal {
         let mut controls = controls.iter().copied().peekable();
         let mut markers = markers.into_iter().peekable();
         let mut start = 0;
-        while controls.peek().is_some() || markers.peek().is_some() {
+
+        loop {
             if let Some((end, control)) = controls.next_if(|(end, _)| markers.peek().is_none_or(|(pos, _)| end <= pos))
             {
-                if let Some(chunk) = bytes.get(start..end) {
-                    events.append(self.advance(chunk));
-                    self.apply_alternate_screen_control(control);
-                    start = end;
-                }
-            } else if let Some((end, signal)) = markers.next()
-                && let Some(chunk) = bytes.get(start..end)
-            {
+                let Some(chunk) = bytes.get(start..end) else {
+                    continue;
+                };
+
                 events.append(self.advance(chunk));
-                events.signals.push(signal);
+                self.apply_alternate_screen_control(control);
                 start = end;
+                continue;
             }
+
+            let Some((end, signal)) = markers.next() else {
+                break;
+            };
+            let Some(chunk) = bytes.get(start..end) else {
+                continue;
+            };
+
+            events.append(self.advance(chunk));
+            events.signals.push(signal);
+            start = end;
         }
+
         if let Some(rest) = bytes.get(start..) {
             events.append(self.advance(rest));
         }
+
         events
     }
 

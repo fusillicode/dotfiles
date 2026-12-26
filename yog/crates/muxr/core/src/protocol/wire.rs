@@ -619,7 +619,7 @@ mod tests {
     #[case::pong(ClientRequest::Pong)]
     #[case::detach(ClientRequest::Detach)]
     #[case::render_resync(ClientRequest::RenderResync)]
-    #[case::resize(ClientRequest::Resize(terminal_size(120, 40)?))]
+    #[case::resize(ClientRequest::Resize(TerminalSize::new(120, 40)?))]
     #[case::input(ClientRequest::Input(vec![b'a', b'b', b'\n']))]
     #[case::paste(ClientRequest::Paste(vec![b'a', b'\n', b'b', b'\n']))]
     #[case::key(ClientRequest::Key(client_key()))]
@@ -816,7 +816,7 @@ mod tests {
 
         let event = ServerEvent::Render(RenderUpdate::Baseline(RenderBaseline::new(
             1,
-            terminal_size(320, 1)?,
+            TerminalSize::new(320, 1)?,
             RenderCursor {
                 row: 0,
                 col: 0,
@@ -840,7 +840,7 @@ mod tests {
     fn client_attach_request() -> rootcause::Result<AttachRequest> {
         Ok(AttachRequest {
             session: "work".parse()?,
-            terminal_size: terminal_size(80, 24)?,
+            terminal_size: TerminalSize::new(80, 24)?,
         })
     }
 
@@ -917,14 +917,10 @@ mod tests {
         })
     }
 
-    fn terminal_size(cols: u16, rows: u16) -> rootcause::Result<TerminalSize> {
-        TerminalSize::new(cols, rows)
-    }
-
     fn render_baseline() -> rootcause::Result<RenderBaseline> {
         RenderBaseline::new(
             1,
-            terminal_size(4, 2)?,
+            TerminalSize::new(4, 2)?,
             RenderCursor {
                 row: 1,
                 col: 2,
@@ -959,7 +955,7 @@ mod tests {
     fn linked_render_baseline() -> rootcause::Result<RenderBaseline> {
         RenderBaseline::new(
             1,
-            terminal_size(4, 2)?,
+            TerminalSize::new(4, 2)?,
             RenderCursor {
                 row: 1,
                 col: 2,
@@ -995,7 +991,7 @@ mod tests {
         RenderDiff::new(
             1,
             2,
-            terminal_size(4, 2)?,
+            TerminalSize::new(4, 2)?,
             RenderCursor {
                 row: 1,
                 col: 3,
@@ -1015,7 +1011,7 @@ mod tests {
             pane_render_test_helpers::raw_render_diff(
                 1,
                 2,
-                terminal_size(4, 2)?,
+                TerminalSize::new(4, 2)?,
                 RenderCursor {
                     row: 0,
                     col: 0,
@@ -1059,7 +1055,7 @@ mod tests {
                 },
                 rows: vec![HyperlinkTableRenderRowSpan { cells, col: 0, row: 0 }],
                 seq: 1,
-                size: terminal_size(2, 1)?,
+                size: TerminalSize::new(2, 1)?,
             },
             hyperlinks: hyperlinks.into_iter().map(str::to_owned).collect(),
         })

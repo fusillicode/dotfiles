@@ -293,14 +293,6 @@ impl PaneRuntimes {
         title_changes
     }
 
-    pub(crate) fn take_status_dirty_panes(&self) -> Vec<PaneId> {
-        self.panes
-            .iter()
-            .filter(|pane| pane.session.handle().take_status_dirty())
-            .map(|pane| pane.id)
-            .collect()
-    }
-
     pub fn take_screen_dirty_panes(&self) -> Vec<PaneId> {
         let mut screen_dirty_panes = Vec::new();
 
@@ -327,6 +319,14 @@ impl PaneRuntimes {
         }
 
         Ok(())
+    }
+
+    pub(crate) fn take_status_dirty_panes(&self) -> Vec<PaneId> {
+        self.panes
+            .iter()
+            .filter(|pane| pane.session.handle().take_status_dirty())
+            .map(|pane| pane.id)
+            .collect()
     }
 }
 
@@ -485,17 +485,19 @@ mod tests {
 
         let tracked_processes = PaneTrackedProcesses::default();
 
+        let change = tracked_processes.observe_pane_cmd(
+            &MuxrConfig::new()?,
+            pane_1,
+            &PaneCmdObservation::FgCmd(crate::pane::cmd::FgCmd::from_test_cmd(PaneCmd {
+                executable: "claude".to_owned(),
+                path: None,
+                pid: 42,
+            })),
+        );
+
         assert_that!(
-            tracked_processes.observe_pane_cmd(
-                &MuxrConfig::new()?,
-                pane_1,
-                &PaneCmdObservation::FgCmd(crate::pane::cmd::FgCmd::from_test_cmd(PaneCmd {
-                    executable: "claude".to_owned(),
-                    path: None,
-                    pid: 42,
-                })),
-            ) == crate::pane::tracked_process::TrackedProcessStateChange::Changed,
-            eq(true)
+            change,
+            eq(crate::pane::tracked_process::TrackedProcessStateChange::Changed)
         );
 
         let metadata = PaneRuntimeMetadata::from_sources(

@@ -27,6 +27,7 @@ pub(in crate::terminal) struct RioInputFilter {
     c1_normalizer: C1Normalizer,
     markers: Vec<(usize, AgentSignal)>,
     stale_frame: bool,
+    stale_escape: bool,
     output: Vec<u8>,
     pending: SmallVec<[u8; DCS_HEADER_LIMIT]>,
     state: InputFilterState,
@@ -45,11 +46,7 @@ impl RioInputFilter {
 
     pub(in crate::terminal) fn invalidate_partial_frame(&mut self) {
         self.stale_frame = self.state != InputFilterState::Ground;
-    }
-
-    #[cfg(test)]
-    fn process<'a>(&'a mut self, bytes: &'a [u8]) -> FilteredInput<'a> {
-        self.process_with_markers(bytes, &mut Vec::new())
+        self.stale_escape = self.pending.last() == Some(&ESCAPE);
     }
 
     pub(in crate::terminal) fn process_with_markers<'a>(
@@ -69,13 +66,20 @@ impl RioInputFilter {
 
         for byte in bytes {
             self.process_byte(*byte);
-            if self.state == InputFilterState::Ground {
-                self.stale_frame = false;
+
+            if *byte == ESCAPE {
+                self.stale_escape = false;
             }
         }
 
         std::mem::swap(markers, &mut self.markers);
+
         FilteredInput::Filtered(&self.output)
+    }
+
+    #[cfg(test)]
+    fn process<'a>(&'a mut self, bytes: &'a [u8]) -> FilteredInput<'a> {
+        self.process_with_markers(bytes, &mut Vec::new())
     }
 
     fn process_byte(&mut self, byte: u8) {
@@ -116,6 +120,10 @@ impl RioInputFilter {
     }
 
     fn process_escape(&mut self, byte: u8) {
+        // ESC can terminate the previous string or start a new sequence. Only
+        // inherit the attachment of the ESC once we know it starts a sequence.
+        self.stale_frame = self.stale_escape;
+
         match byte {
             b'_' => {
                 self.pending.clear();
@@ -564,26 +572,36 @@ impl RioInputFilter {
 
     fn finish_osc(&mut self, complete: bool) {
         let frame = self.pending.as_slice();
+
         let body = frame
             .strip_suffix(b"\x07")
             .or_else(|| frame.strip_suffix(b"\x1b\\"))
             .unwrap_or(frame);
+
         let query = body == b"\x1b]7501;?";
+
         if self.stale_frame && !query && !body.starts_with(b"\x1b]8;") && !body.starts_with(b"\x1b]50;") {
             self.pending.clear();
+
             return;
         }
+
         if let Some(params) = body.strip_prefix(b"\x1b]133;") {
             if complete && matches!(params.split(|byte| *byte == b';').next(), Some(b"A" | b"N")) {
                 self.markers.push((self.output.len(), AgentSignal::Prompt));
             }
+
             self.pending.clear();
+
             return;
         }
+
         if frame.starts_with(b"\x1b]7501;") && (!complete || frame.len() > 4096) {
             self.pending.clear();
+
             return;
         }
+
         if complete
             && let Some(title) = body.strip_prefix(b"\x1b]0;")
             && let Ok(title) = std::str::from_utf8(title)
@@ -591,6 +609,7 @@ impl RioInputFilter {
             self.markers
                 .push((self.output.len(), AgentSignal::Title(title.to_owned())));
         }
+
         self.flush_pending();
     }
 
@@ -599,6 +618,7 @@ impl RioInputFilter {
             // Rio emits ProgramStatus::Reset only after a native report. Titles need RIS too.
             self.markers.push((self.output.len(), AgentSignal::Reset));
         }
+
         self.output.extend_from_slice(&self.pending);
         self.pending.clear();
     }

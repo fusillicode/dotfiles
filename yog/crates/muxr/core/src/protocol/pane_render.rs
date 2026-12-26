@@ -887,6 +887,7 @@ mod tests {
     use rstest::rstest;
     use test_that::prelude::*;
 
+    use super::test_helpers::raw_render_row_span;
     use super::*;
 
     #[derive(rkyv::Archive, rkyv::Serialize)]
@@ -1198,10 +1199,6 @@ mod tests {
         (0..rows)
             .map(|row| raw_render_row_span(row, 0, render_cells(cols)))
             .collect()
-    }
-
-    fn raw_render_row_span(row: u16, col: u16, cells: Vec<RenderCell>) -> RenderRowSpan {
-        test_helpers::raw_render_row_span(row, col, cells)
     }
 
     fn render_cells(cols: u16) -> Vec<RenderCell> {

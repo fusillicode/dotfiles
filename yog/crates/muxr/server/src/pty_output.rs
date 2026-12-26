@@ -50,6 +50,7 @@ pub async fn handle_pane_output_message(
             // Start the coalescing window before bounded writer sends below; otherwise slow sends add another frame.
             timers.sync_render_deadline(render_dmg)?;
             let status_panes = state.runtimes.take_status_dirty_panes();
+
             if screen_dirty {
                 timers.schedule_output_activity_samples(&screen_dirty_panes)?;
             }
@@ -68,6 +69,7 @@ pub async fn handle_pane_output_message(
                     &state.terminal_size,
                     &status_panes,
                 )?;
+
                 if crate::screen_render::flush_tracked_process_runtime_layout(
                     timers,
                     event_writer,
@@ -91,6 +93,7 @@ pub async fn handle_pane_output_message(
             }
 
             state.runtimes.retry_output_wakeups()?;
+
             Ok(ClientSessionFlow::Continue)
         }
         None => Ok(ClientSessionFlow::Disconnect),

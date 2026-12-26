@@ -8,6 +8,7 @@ use bbtree::unsync::bbtree_map::Entry;
 use muxr_core::PaneId;
 use rootcause::report;
 use tokio::time;
+use tokio::time::Instant;
 use tokio::time::Interval;
 use tokio::time::Sleep;
 
@@ -25,17 +26,17 @@ pub struct ClientTimers {
     pub cmd_handoff_sample: Pin<Box<Sleep>>,
     cmd_handoff_sample_panes: BBTreeSet<PaneId>,
     pub(crate) output_activity_sample: Pin<Box<Sleep>>,
-    output_activity_sample_panes: BBTreeMap<PaneId, tokio::time::Instant>,
-    interactive_render_until: Option<tokio::time::Instant>,
-    last_render_at: Option<tokio::time::Instant>,
-    render_deadline: Option<tokio::time::Instant>,
+    output_activity_sample_panes: BBTreeMap<PaneId, Instant>,
+    interactive_render_until: Option<Instant>,
+    last_render_at: Option<Instant>,
+    render_deadline: Option<Instant>,
     pub render_sleep: Pin<Box<Sleep>>,
     pub heartbeat: Interval,
 }
 
 impl ClientTimers {
     pub fn new(config: &ServerConfig) -> rootcause::Result<Self> {
-        let heartbeat_start = tokio::time::Instant::now()
+        let heartbeat_start = Instant::now()
             .checked_add(config.client_heartbeat_interval)
             .ok_or_else(|| report!("Heartbeat interval overflowed"))?;
 
@@ -53,7 +54,7 @@ impl ClientTimers {
     }
 
     pub fn schedule_cmd_handoff_sample(&mut self, pane_id: PaneId) -> rootcause::Result<()> {
-        let deadline = tokio::time::Instant::now()
+        let deadline = Instant::now()
             .checked_add(CMD_HANDOFF_SAMPLE_DELAY)
             .ok_or_else(|| report!("Command handoff sample deadline overflowed"))?;
 
@@ -96,7 +97,7 @@ impl ClientTimers {
             return self.schedule_render_frame();
         };
 
-        let next_deadline = self.next_render_deadline(tokio::time::Instant::now())?;
+        let next_deadline = self.next_render_deadline(Instant::now())?;
 
         if next_deadline < current_deadline {
             self.set_render_deadline(next_deadline);
@@ -106,7 +107,7 @@ impl ClientTimers {
     }
 
     pub fn record_interactive_input(&mut self) -> rootcause::Result<()> {
-        let now = tokio::time::Instant::now();
+        let now = Instant::now();
 
         let interactive_render_until = now
             .checked_add(INTERACTIVE_RENDER_BOOST_FOR)
@@ -128,7 +129,7 @@ impl ClientTimers {
     pub fn complete_render_frame(&mut self) -> rootcause::Result<()> {
         // First dirty frame after idle renders immediately; completed frames move the next deadline forward so
         // continuous output remains capped by the normal frame interval.
-        self.last_render_at = Some(tokio::time::Instant::now());
+        self.last_render_at = Some(Instant::now());
 
         self.disable_render_sleep()
     }
@@ -141,7 +142,7 @@ impl ClientTimers {
     }
 
     pub(crate) fn schedule_output_activity_samples(&mut self, pane_ids: &[PaneId]) -> rootcause::Result<()> {
-        let deadline = tokio::time::Instant::now()
+        let deadline = Instant::now()
             .checked_add(OUTPUT_ACTIVITY_SAMPLE_DELAY)
             .ok_or_else(|| report!("Output activity sample deadline overflowed"))?;
 
@@ -180,7 +181,7 @@ impl ClientTimers {
     }
 
     pub(crate) fn take_due_output_activity_sample_panes(&mut self) -> rootcause::Result<Vec<PaneId>> {
-        let now = tokio::time::Instant::now();
+        let now = Instant::now();
 
         let pane_ids = self
             .output_activity_sample_panes
@@ -204,13 +205,13 @@ impl ClientTimers {
     // Avoid a separate user-input deadline path; the adaptive cap keeps one scheduler and tags only recent PTY-bound
     // input as latency-sensitive.
     fn schedule_render_frame(&mut self) -> rootcause::Result<()> {
-        let deadline = self.next_render_deadline(tokio::time::Instant::now())?;
+        let deadline = self.next_render_deadline(Instant::now())?;
         self.set_render_deadline(deadline);
 
         Ok(())
     }
 
-    fn next_render_deadline(&self, now: tokio::time::Instant) -> rootcause::Result<tokio::time::Instant> {
+    fn next_render_deadline(&self, now: Instant) -> rootcause::Result<Instant> {
         let Some(last_render_at) = self.last_render_at else {
             return Ok(now);
         };
@@ -228,14 +229,14 @@ impl ClientTimers {
         })
     }
 
-    fn render_frame_interval(&self, now: tokio::time::Instant) -> Duration {
+    fn render_frame_interval(&self, now: Instant) -> Duration {
         match self.interactive_render_until {
             Some(deadline) if deadline >= now => INTERACTIVE_RENDER_FRAME_INTERVAL,
             _ => RENDER_FRAME_INTERVAL,
         }
     }
 
-    fn set_render_deadline(&mut self, deadline: tokio::time::Instant) {
+    fn set_render_deadline(&mut self, deadline: Instant) {
         self.render_deadline = Some(deadline);
         self.render_sleep.as_mut().reset(deadline);
     }
@@ -251,8 +252,8 @@ impl ClientTimers {
     }
 }
 
-fn disabled_sleep_deadline() -> rootcause::Result<tokio::time::Instant> {
-    tokio::time::Instant::now()
+fn disabled_sleep_deadline() -> rootcause::Result<Instant> {
+    Instant::now()
         .checked_add(SLEEP_DISABLED_FOR)
         .ok_or_else(|| report!("Disabled timer deadline overflowed"))
 }

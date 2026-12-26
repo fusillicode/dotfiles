@@ -16,10 +16,6 @@ pub enum PaneAttentionChange {
 
 impl Pane {
     pub const fn acknowledge_attention(&mut self) -> PaneAttentionChange {
-        self.clear_attention()
-    }
-
-    pub const fn clear_attention(&mut self) -> PaneAttentionChange {
         if !matches!(self.attention_state, PaneAttentionState::NeedsAttention) {
             return PaneAttentionChange::Unchanged;
         }

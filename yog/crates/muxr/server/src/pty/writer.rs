@@ -42,7 +42,15 @@ impl PtyWriter {
         write_context: &'static str,
         flush_context: &'static str,
     ) -> rootcause::Result<()> {
-        queue_pty_write(self, bytes, write_context, flush_context)
+        if bytes.is_empty() {
+            return Ok(());
+        }
+
+        for chunk in bytes.chunks(PTY_WRITE_MAX_MESSAGE_BYTES) {
+            self.enqueue(PtyWrite::new(chunk.to_vec(), write_context, flush_context))?;
+        }
+
+        Ok(())
     }
 
     pub fn write_focus_event(
@@ -80,14 +88,11 @@ impl PtyWriter {
             bytes.extend_from_slice(reply);
         }
 
-        queue_pty_write(
-            self,
+        self.write_bytes(
             &bytes,
             "failed to write muxr terminal reply to shell pty",
             "failed to flush muxr terminal reply to shell pty",
-        )?;
-
-        Ok(())
+        )
     }
 
     pub fn shutdown(&self) -> rootcause::Result<()> {
@@ -377,23 +382,6 @@ enum PtyWriteReservation {
 
 const fn advance_queue_progress(queue: &mut PtyWriteQueueState) {
     queue.progress_version = queue.progress_version.wrapping_add(1);
-}
-
-fn queue_pty_write(
-    writer: &PtyWriter,
-    bytes: &[u8],
-    write_context: &'static str,
-    flush_context: &'static str,
-) -> rootcause::Result<()> {
-    if bytes.is_empty() {
-        return Ok(());
-    }
-
-    for chunk in bytes.chunks(PTY_WRITE_MAX_MESSAGE_BYTES) {
-        writer.enqueue(PtyWrite::new(chunk.to_vec(), write_context, flush_context))?;
-    }
-
-    Ok(())
 }
 
 fn run_writer_loop(writer: &mut dyn Write, receiver: &Receiver<PtyWriteRequest>, state: &PtyWriteState) {

@@ -11,6 +11,7 @@ use muxr_core::TerminalSize;
 use rio_vt::crosswords::Mode;
 use rio_vt::crosswords::grid::Dimensions;
 use rio_vt::crosswords::grid::Scroll;
+use rio_vt::event::ProgramStatus;
 use rio_vt::event::TerminalDamage;
 use rootcause::prelude::ResultExt;
 use smallvec::SmallVec;
@@ -118,7 +119,7 @@ impl TerminalSnapshot {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum AgentSignal {
-    Status(rio_vt::event::ProgramStatus),
+    Status(ProgramStatus),
     Prompt,
     Reset,
     Title(String),
@@ -149,18 +150,6 @@ impl TerminalState {
         }
     }
 
-    pub(crate) fn take_agent_signals(&mut self) -> Vec<AgentSignal> {
-        std::mem::take(&mut self.agent_signals)
-    }
-
-    pub(crate) const fn pending_osc(&self) -> bool {
-        self.input_filter.pending_osc()
-    }
-
-    pub(crate) fn attachment_changed(&mut self) {
-        self.input_filter.invalidate_partial_frame();
-    }
-
     pub fn process(&mut self, bytes: &[u8]) -> TerminalProcessOutcome {
         if bytes.is_empty() {
             return TerminalProcessOutcome::Clean {
@@ -189,6 +178,7 @@ impl TerminalState {
         let events = self
             .rio
             .advance_with_controls(bytes, &terminal_control.alternate_screen, markers);
+
         self.agent_signals = events.signals;
 
         let terminal = self.rio.terminal();
@@ -395,6 +385,18 @@ impl TerminalState {
         dump.extend_from_slice(&alternate_dump);
 
         dump
+    }
+
+    pub(crate) fn take_agent_signals(&mut self) -> Vec<AgentSignal> {
+        std::mem::take(&mut self.agent_signals)
+    }
+
+    pub(crate) const fn pending_osc(&self) -> bool {
+        self.input_filter.pending_osc()
+    }
+
+    pub(crate) fn attachment_changed(&mut self) {
+        self.input_filter.invalidate_partial_frame();
     }
 
     fn scroll_lines(&mut self, direction: PaneScrollDirection, lines: usize) -> TerminalScrollMove {
