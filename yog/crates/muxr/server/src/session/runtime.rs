@@ -106,7 +106,6 @@ pub enum SessionRuntimeTimerMessage {
     CmdHandoffSampleReady,
     HeartbeatTick,
     RenderDeadlineReached,
-    TrackedProcessQuietDeadlineReached,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

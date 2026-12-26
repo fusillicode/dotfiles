@@ -524,17 +524,12 @@ mod tests {
 
     use muxr_config::MuxrConfig;
     use muxr_core::RenderCell;
-    use muxr_core::TrackedProcessState;
     use test_that::prelude::*;
 
     use super::*;
     use crate::keyboard_input::TabCmd;
-    use crate::pane::cmd::PaneCmd;
-    use crate::pane::cmd::PaneCmdObservation;
     use crate::pane::focus::PaneFocusDirection;
     use crate::pane::split::PaneSplitAxis;
-    use crate::pane::tracked_process::PaneTrackedProcesses;
-    use crate::pane::tracked_process::TrackedProcessAttention;
     use crate::server::test_helpers as server_test_helpers;
     use crate::session::start_seed::SessionStartSeed;
     use crate::state::test_helpers as state_test_helpers;
@@ -822,68 +817,6 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn test_tracked_process_quiet_sweep_when_editor_is_active_preserves_hidden_original_pane() -> rootcause::Result<()>
-    {
-        let user_config = MuxrConfig::new()?;
-        let mut layout = state_test_helpers::layout("work")?;
-
-        layout.split_active_pane(
-            user_config.layout,
-            state_test_helpers::metadata("sh", 2),
-            PaneSplitAxis::Vertical,
-        )?;
-
-        let original_layout = layout.clone();
-        let hidden_original_pane_id = layout.active_pane_id()?;
-        let visible_pane_id = PaneId::new(1)?;
-        let mut tracked_processes = PaneTrackedProcesses::default();
-        let then = Instant::now();
-        tracked_processes.observe_pane_cmd(&user_config, visible_pane_id, &fg_tracked_process("claude"), then);
-
-        tracked_processes.observe_pane_cmd(
-            &user_config,
-            hidden_original_pane_id,
-            &fg_tracked_process("claude"),
-            then,
-        );
-
-        layout.replace_active_pane_with_scrollback_editor(state_test_helpers::metadata(SCROLLBACK_EDITOR_TITLE, 3))?;
-
-        let attention =
-            tracked_processes.mark_quiet_deadlines(&layout, instant_after(then, Duration::from_secs(3))?)?;
-
-        assert_that!(
-            attention,
-            eq(TrackedProcessAttention::Unseen {
-                pane_ids: vec![visible_pane_id]
-            })
-        );
-
-        let editor_snapshot = tracked_processes.snapshot(&layout);
-
-        assert_that!(
-            editor_snapshot
-                .panes()
-                .map(|(pane_id, _pane)| pane_id)
-                .collect::<Vec<_>>(),
-            eq(vec![visible_pane_id])
-        );
-        assert_that!(tracked_processes.next_quiet_deadline(&layout)?, eq(None));
-
-        let snapshot = tracked_processes.snapshot(&original_layout);
-
-        let hidden_original = snapshot
-            .panes()
-            .find(|(pane_id, _pane)| *pane_id == hidden_original_pane_id)
-            .map(|(_pane_id, pane)| pane)
-            .ok_or_else(|| report!("Expected hidden original pane tracked state"))?;
-
-        assert_that!(hidden_original.state(), eq(TrackedProcessState::Busy));
-
-        Ok(())
-    }
-
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     enum SnapshotMatch {
         Contains,
@@ -939,19 +872,5 @@ mod tests {
 
             thread::sleep(Duration::from_millis(10));
         }
-    }
-
-    fn fg_tracked_process(executable: &str) -> PaneCmdObservation {
-        PaneCmdObservation::FgCmd(crate::pane::cmd::FgCmd::from_test_cmd(PaneCmd {
-            executable: executable.to_owned(),
-            path: None,
-            pid: 42,
-        }))
-    }
-
-    fn instant_after(instant: Instant, duration: Duration) -> rootcause::Result<Instant> {
-        instant
-            .checked_add(duration)
-            .ok_or_else(|| report!("Test instant overflowed"))
     }
 }

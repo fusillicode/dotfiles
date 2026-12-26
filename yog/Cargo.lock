@@ -2657,7 +2657,6 @@ name = "muxr-config"
 version = "0.1.0"
 dependencies = [
  "bbtree",
- "lazy-regex",
  "muxr-core",
  "nutype",
  "rootcause",
@@ -2690,7 +2689,6 @@ dependencies = [
  "bbtree",
  "jiff",
  "kanal",
- "lazy-regex",
  "libproc",
  "muxr-config",
  "muxr-core",

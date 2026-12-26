@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::iter;
 use std::ops::Range;
 
 use muxr_config::ScrollbackDumpStyle;
@@ -18,7 +17,6 @@ use rio_vt::ansi::CursorShape;
 use rio_vt::config::colors::AnsiColor;
 use rio_vt::config::colors::NamedColor;
 use rio_vt::crosswords::Crosswords;
-use rio_vt::crosswords::Mode;
 use rio_vt::crosswords::grid::Grid;
 use rio_vt::crosswords::grid::row::Row;
 use rio_vt::crosswords::pos::Column;
@@ -35,10 +33,8 @@ use rootcause::prelude::ResultExt;
 use smallvec::SmallVec;
 
 use crate::terminal::CursorShapeSource;
-use crate::terminal::TerminalScreenMode;
 use crate::terminal::TerminalSnapshot;
 use crate::terminal::TerminalSnapshotScope;
-use crate::terminal::TerminalTextTail;
 
 const RENDER_CELL_TEXT_INLINE_BYTES: usize = 24;
 
@@ -103,51 +99,6 @@ pub(super) fn visible_line<U: EventListener>(terminal: &Crosswords<U>, row: usiz
     let offset = i32::try_from(terminal.display_offset()).unwrap_or(i32::MAX);
 
     Line(row.saturating_sub(offset))
-}
-
-pub(super) fn live_tail_text<U: EventListener>(terminal: &Crosswords<U>, row_limit: usize) -> TerminalTextTail {
-    let first_row = terminal.screen_lines().saturating_sub(row_limit);
-
-    let mut tail = TerminalTextTail {
-        screen_mode: if terminal.mode().contains(Mode::ALT_SCREEN) {
-            TerminalScreenMode::Alternate
-        } else {
-            TerminalScreenMode::Normal
-        },
-        ..TerminalTextTail::default()
-    };
-
-    let mut logical_line_start = 0;
-
-    for row in first_row..terminal.screen_lines() {
-        // Direct live-grid coordinates deliberately ignore display_offset().
-        let line = Line(i32::try_from(row).unwrap_or(i32::MAX));
-        let start = tail.text.len();
-        let grid_row = &terminal.grid[line];
-
-        for (col, square) in grid_row.inner.iter().take(terminal.columns()).enumerate() {
-            with_cell_text(&terminal.grid, line, Column(col), *square, |text| {
-                tail.text.push_str(text);
-            });
-        }
-
-        let padding = terminal.columns().saturating_sub(grid_row.inner.len());
-        tail.text.extend(iter::repeat_n(' ', padding));
-        let end = tail.text.len();
-        tail.lines.push(start..end);
-
-        if row_wrap(grid_row) != RowWrap::EndsWithSoftWrap || row.saturating_add(1) == terminal.screen_lines() {
-            // Cursor painting can leave an earlier WRAPLINE flag intact. Keep each physical start as well as
-            // the joined logical line, borrowing all candidates from one text buffer.
-            for range in tail.lines.iter_mut().skip(logical_line_start) {
-                range.end = end;
-            }
-
-            logical_line_start = tail.lines.len();
-        }
-    }
-
-    tail
 }
 
 pub(super) fn scrollback_grid_dump<U: EventListener>(

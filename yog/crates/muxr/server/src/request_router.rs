@@ -30,12 +30,9 @@ use crate::pane::scroll;
 use crate::pane::scroll::PaneScrollLineRequestOutcome;
 use crate::pane::split;
 use crate::pane::split::PaneSplitClientOutcome;
-use crate::pane::tracked_process::TrackedProcessChanges;
-use crate::pane::tracked_process::TrackedProcessClientChange;
 use crate::render_state::ClientRenderDmg;
 use crate::render_state::ClientSessionFlow;
 use crate::render_state::PaneInputRenderPriority;
-use crate::render_state::PaneRenderDeadlineSync;
 use crate::scrollback_editor::ScrollbackEditorOpenClientOutcome;
 use crate::session::delete;
 use crate::session::runtime::SessionClientMessage;
@@ -79,12 +76,12 @@ async fn handle_client_request(
         ClientRequest::Input(bytes) => {
             let outcome = input::handle_client_input(&bytes, state)?;
 
-            apply_pane_input_outcome(outcome, event_writer, state, timers, render_dmg).await
+            apply_pane_input_outcome(&outcome, timers, render_dmg)
         }
         ClientRequest::Paste(bytes) => {
             let outcome = input::handle_client_paste(&bytes, state)?;
 
-            apply_pane_input_outcome(outcome, event_writer, state, timers, render_dmg).await
+            apply_pane_input_outcome(&outcome, timers, render_dmg)
         }
         ClientRequest::Key(key) => handle_key_request(key, event_writer, state, timers, render_dmg).await,
         ClientRequest::OpenFile {
@@ -92,7 +89,7 @@ async fn handle_client_request(
             path,
             line,
             column,
-        } => handle_open_file_request(pane_id, &path, line, column, event_writer, state, timers).await,
+        } => handle_open_file_request(pane_id, &path, line, column, event_writer, state).await,
         ClientRequest::Mouse(event) => {
             apply_pane_mouse_outcome(
                 mouse::handle_mouse_event_client_request(event, state)?,
@@ -118,7 +115,6 @@ async fn handle_client_request(
                 focus::handle_focus_pane_at_client_request(position, state)?,
                 event_writer,
                 state,
-                timers,
             )
             .await
         }
@@ -127,7 +123,6 @@ async fn handle_client_request(
                 crate::tab::focus::handle_focus_tab_client_request(tab_id, state)?,
                 event_writer,
                 state,
-                timers,
             )
             .await
         }
@@ -169,7 +164,6 @@ async fn handle_open_file_request(
     column: Option<u32>,
     event_writer: &mut impl crate::event_writer::ServerEventSink,
     state: &mut ClientSessionState<'_>,
-    timers: &mut ClientTimers,
 ) -> rootcause::Result<ClientSessionFlow> {
     if state.scrollback_editor.is_some() || !state.layout.active_tab()?.contains_pane(source_pane_id) {
         return Ok(ClientSessionFlow::Continue);
@@ -191,7 +185,7 @@ async fn handle_open_file_request(
 
     match route {
         crate::client::session::OpenFilePaneRoute::ExistingNvim(editor_pane_id) => {
-            state.focus_pane_for_open_file(editor_pane_id, timers)?;
+            state.focus_pane_for_open_file(editor_pane_id)?;
 
             if crate::screen_render::send_layout_and_baseline(event_writer, state).await?
                 == ClientSessionFlow::Disconnect
@@ -209,11 +203,11 @@ async fn handle_open_file_request(
         crate::client::session::OpenFilePaneRoute::NewRightSplit => {}
     }
 
-    state.focus_pane_for_open_file(source_pane_id, timers)?;
+    state.focus_pane_for_open_file(source_pane_id)?;
     let split = split::handle_split_pane_cmd_client(crate::pane::split::PaneSplitAxis::Vertical, state)?;
     let new_pane_id = split.new_pane_id;
 
-    if apply_pane_split_outcome(split, event_writer, state, timers).await? == ClientSessionFlow::Disconnect {
+    if apply_pane_split_outcome(split, event_writer, state).await? == ClientSessionFlow::Disconnect {
         return Ok(ClientSessionFlow::Disconnect);
     }
 
@@ -287,21 +281,12 @@ fn vimscript_quote(raw: &str) -> String {
     raw.replace('\'', "''")
 }
 
-async fn apply_pane_input_outcome(
-    outcome: PaneInputOutcome,
-    event_writer: &mut impl crate::event_writer::ServerEventSink,
-    state: &mut ClientSessionState<'_>,
+fn apply_pane_input_outcome(
+    outcome: &PaneInputOutcome,
     timers: &mut ClientTimers,
     render_dmg: &mut ClientRenderDmg,
 ) -> rootcause::Result<ClientSessionFlow> {
-    apply_pane_input_timers(&outcome, timers, render_dmg)?;
-
-    if let Some(tracked_process_change) = outcome.tracked_process_change
-        && apply_tracked_process_client_change(tracked_process_change, event_writer, state, timers, render_dmg).await?
-            == ClientSessionFlow::Disconnect
-    {
-        return Ok(ClientSessionFlow::Disconnect);
-    }
+    apply_pane_input_timers(outcome, timers, render_dmg)?;
 
     Ok(ClientSessionFlow::Continue)
 }
@@ -351,11 +336,7 @@ async fn apply_pane_mouse_outcome(
     timers: &mut ClientTimers,
     render_dmg: &mut ClientRenderDmg,
 ) -> rootcause::Result<ClientSessionFlow> {
-    let PaneMouseClientOutcome {
-        focus,
-        render_signal,
-        tracked_process_change,
-    } = outcome;
+    let PaneMouseClientOutcome { focus, render_signal } = outcome;
 
     render_dmg.include_signal(&render_signal);
 
@@ -363,79 +344,17 @@ async fn apply_pane_mouse_outcome(
         timers.sync_render_deadline(render_dmg)?;
     }
 
-    if let Some(tracked_process_change) = tracked_process_change
-        && apply_tracked_process_client_change(tracked_process_change, event_writer, state, timers, render_dmg).await?
-            == ClientSessionFlow::Disconnect
-    {
-        return Ok(ClientSessionFlow::Disconnect);
-    }
-
-    apply_pane_focus_outcome(focus, event_writer, state, timers).await
-}
-
-async fn apply_tracked_process_client_change(
-    tracked_process_change: TrackedProcessClientChange,
-    event_writer: &mut impl crate::event_writer::ServerEventSink,
-    state: &mut ClientSessionState<'_>,
-    timers: &mut ClientTimers,
-    render_dmg: &mut ClientRenderDmg,
-) -> rootcause::Result<ClientSessionFlow> {
-    let changes = tracked_process_change.changes();
-
-    if tracked_process_change_deadline_sync(changes, timers) == PaneRenderDeadlineSync::Sync {
-        timers.sync_tracked_process_quiet_deadline_for_layout(&state.pane_tracked_processes, state.layout)?;
-    }
-
-    if changes.state_change() == crate::pane::tracked_process::TrackedProcessStateChange::Unchanged {
-        return Ok(ClientSessionFlow::Continue);
-    }
-
-    let pane_id = tracked_process_change.pane_id();
-
-    let pane_surface_dirty = crate::screen_render::pane_ids_visible_render_dmg(
-        state.layout,
-        &state.pane_fullscreen,
-        &state.terminal_size,
-        &[pane_id],
-    )?;
-
-    crate::screen_render::flush_tracked_process_runtime_layout(
-        timers,
-        event_writer,
-        state,
-        render_dmg,
-        pane_surface_dirty,
-    )
-    .await
-}
-
-fn tracked_process_change_deadline_sync(
-    changes: TrackedProcessChanges,
-    timers: &ClientTimers,
-) -> PaneRenderDeadlineSync {
-    // Deadline-only local echo can wait for the existing sleep to re-check; sync immediately only when that sleep is
-    // already ready, or when a sidebar state change must publish a new Busy/Seen/Unseen snapshot.
-    if changes.state_change() == crate::pane::tracked_process::TrackedProcessStateChange::Changed
-        || (changes.deadline_change() == crate::pane::tracked_process::TrackedProcessDeadlineChange::Changed
-            && timers.tracked_process_quiet_deadline() == crate::client::timers::QuietDeadline::Elapsed)
-    {
-        PaneRenderDeadlineSync::Sync
-    } else {
-        PaneRenderDeadlineSync::Skip
-    }
+    apply_pane_focus_outcome(focus, event_writer, state).await
 }
 
 async fn apply_pane_focus_outcome(
     outcome: PaneFocusClientOutcome,
     event_writer: &mut impl crate::event_writer::ServerEventSink,
     state: &mut ClientSessionState<'_>,
-    timers: &mut ClientTimers,
 ) -> rootcause::Result<ClientSessionFlow> {
     let PaneFocusClientOutcome::Focused { render } = outcome else {
         return Ok(ClientSessionFlow::Continue);
     };
-
-    timers.sync_tracked_process_quiet_deadline_for_layout(&state.pane_tracked_processes, state.layout)?;
 
     match render {
         PaneFocusRender::ResizePanesAndRender => {
@@ -479,16 +398,7 @@ async fn handle_key_request(
 
             handle_cmd_request(cmd, event_writer, state, timers).await
         }
-        KeyResolution::Raw => {
-            apply_pane_input_outcome(
-                input::handle_client_key(&key, state)?,
-                event_writer,
-                state,
-                timers,
-                render_dmg,
-            )
-            .await
-        }
+        KeyResolution::Raw => apply_pane_input_outcome(&input::handle_client_key(&key, state)?, timers, render_dmg),
     }
 }
 
@@ -515,7 +425,6 @@ async fn handle_cmd_request(
             crate::scrollback_editor::write_focus_lost_if_live(state.scrollback_editor.as_ref(), state.runtimes)?;
             restore_scrollback_editor_without_render(state, timers)?;
             focus::write_active_pane_focus_events(previous_pane, state)?;
-            timers.sync_tracked_process_quiet_deadline_for_layout(&state.pane_tracked_processes, state.layout)?;
 
             return crate::screen_render::resize_panes_and_render(event_writer, state).await;
         }
@@ -523,13 +432,12 @@ async fn handle_cmd_request(
     };
 
     match cmd {
-        ClientCmd::Tab(cmd) => handle_tab_cmd_request(cmd, event_writer, state, timers).await,
+        ClientCmd::Tab(cmd) => handle_tab_cmd_request(cmd, event_writer, state).await,
         ClientCmd::SplitPane(split_axis) => {
             apply_pane_split_outcome(
                 split::handle_split_pane_cmd_client(split_axis, state)?,
                 event_writer,
                 state,
-                timers,
             )
             .await
         }
@@ -552,7 +460,6 @@ async fn handle_cmd_request(
                 )?,
                 event_writer,
                 state,
-                timers,
             )
             .await
         }
@@ -561,7 +468,6 @@ async fn handle_cmd_request(
                 focus::handle_focus_pane_cmd_client(direction, state)?,
                 event_writer,
                 state,
-                timers,
             )
             .await
         }
@@ -595,7 +501,6 @@ async fn apply_scrollback_editor_open_outcome(
     outcome: ScrollbackEditorOpenClientOutcome,
     event_writer: &mut impl crate::event_writer::ServerEventSink,
     state: &mut ClientSessionState<'_>,
-    timers: &mut ClientTimers,
 ) -> rootcause::Result<ClientSessionFlow> {
     match outcome {
         ScrollbackEditorOpenClientOutcome::AlreadyOpen => Ok(ClientSessionFlow::Continue),
@@ -612,7 +517,6 @@ async fn apply_scrollback_editor_open_outcome(
 
             state.scrollback_editor = Some(editor);
             focus::write_active_pane_focus_events(previous_pane, state)?;
-            timers.sync_tracked_process_quiet_deadline_for_layout(&state.pane_tracked_processes, state.layout)?;
 
             crate::screen_render::resize_panes_and_render(event_writer, state).await
         }
@@ -623,7 +527,6 @@ async fn apply_pane_split_outcome(
     outcome: PaneSplitClientOutcome,
     event_writer: &mut impl crate::event_writer::ServerEventSink,
     state: &mut ClientSessionState<'_>,
-    timers: &mut ClientTimers,
 ) -> rootcause::Result<ClientSessionFlow> {
     let PaneSplitClientOutcome {
         new_pane_id,
@@ -632,7 +535,6 @@ async fn apply_pane_split_outcome(
 
     session::attach_pane_sink_to_state(state, new_pane_id)?;
     focus::write_active_pane_focus_events(previous_pane, state)?;
-    timers.sync_tracked_process_quiet_deadline_for_layout(&state.pane_tracked_processes, state.layout)?;
 
     crate::screen_render::resize_panes_and_render(event_writer, state).await
 }
@@ -654,8 +556,6 @@ async fn apply_pane_close_outcome(
         ClosePaneClientOutcome::Removed { pane_id, previous_pane } => {
             session::remove_pane_from_client_state(state, timers, pane_id)?;
             focus::write_active_pane_focus_events(previous_pane, state)?;
-            session::acknowledge_active_tracked_process(state)?;
-            timers.sync_tracked_process_quiet_deadline_for_layout(&state.pane_tracked_processes, state.layout)?;
 
             crate::screen_render::resize_panes_and_render(event_writer, state).await
         }
@@ -682,25 +582,17 @@ async fn handle_tab_cmd_request(
     cmd: TabCmd,
     event_writer: &mut impl crate::event_writer::ServerEventSink,
     state: &mut ClientSessionState<'_>,
-    timers: &mut ClientTimers,
 ) -> rootcause::Result<ClientSessionFlow> {
-    // Tab moves only reorder and redraw. Create/focus carry pane ids for sinks, focus events, and timer sync.
+    // Tab moves only reorder and redraw. Create/focus carry pane ids for sinks, focus events.
     match cmd {
         TabCmd::Create => {
-            apply_tab_create_outcome(
-                create::handle_create_tab_cmd_client(state)?,
-                event_writer,
-                state,
-                timers,
-            )
-            .await
+            apply_tab_create_outcome(create::handle_create_tab_cmd_client(state)?, event_writer, state).await
         }
         TabCmd::FocusAt(tab_index) => {
             apply_tab_focus_outcome(
                 crate::tab::focus::handle_focus_tab_at_index_cmd_client(tab_index, state)?,
                 event_writer,
                 state,
-                timers,
             )
             .await
         }
@@ -709,7 +601,6 @@ async fn handle_tab_cmd_request(
                 crate::tab::focus::handle_focus_previous_tab_cmd_client(state)?,
                 event_writer,
                 state,
-                timers,
             )
             .await
         }
@@ -718,7 +609,6 @@ async fn handle_tab_cmd_request(
                 crate::tab::focus::handle_focus_next_tab_cmd_client(state)?,
                 event_writer,
                 state,
-                timers,
             )
             .await
         }
@@ -739,7 +629,6 @@ async fn apply_tab_create_outcome(
     outcome: TabCreateClientOutcome,
     event_writer: &mut impl crate::event_writer::ServerEventSink,
     state: &mut ClientSessionState<'_>,
-    timers: &mut ClientTimers,
 ) -> rootcause::Result<ClientSessionFlow> {
     let TabCreateClientOutcome {
         new_pane_id,
@@ -748,7 +637,6 @@ async fn apply_tab_create_outcome(
 
     session::attach_pane_sink_to_state(state, new_pane_id)?;
     focus::write_active_pane_focus_events(previous_pane, state)?;
-    timers.sync_tracked_process_quiet_deadline_for_layout(&state.pane_tracked_processes, state.layout)?;
 
     crate::screen_render::resize_panes_and_render(event_writer, state).await
 }
@@ -757,12 +645,10 @@ async fn apply_tab_focus_outcome(
     outcome: TabFocusClientOutcome,
     event_writer: &mut impl crate::event_writer::ServerEventSink,
     state: &mut ClientSessionState<'_>,
-    timers: &mut ClientTimers,
 ) -> rootcause::Result<ClientSessionFlow> {
     match outcome {
         TabFocusClientOutcome::Render { previous_pane } => {
             focus::write_active_pane_focus_events(previous_pane, state)?;
-            timers.sync_tracked_process_quiet_deadline_for_layout(&state.pane_tracked_processes, state.layout)?;
 
             crate::screen_render::resize_panes_and_render(event_writer, state).await
         }
@@ -772,63 +658,14 @@ async fn apply_tab_focus_outcome(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-    use std::time::Instant;
 
-    use muxr_core::PaneId;
     use test_that::prelude::*;
 
     use super::*;
     use crate::pane::cmd::NvimState;
     use crate::pane::cmd::PaneCmd;
     use crate::pane::cmd::PaneCmdObservation;
-    use crate::pane::split::PaneSplitAxis;
-    use crate::pane::tracked_process::PaneTrackedProcesses;
-    use crate::pane::tracked_process::TrackedProcessUserInteraction;
     use crate::render_state::PaneRenderSignal;
-    use crate::state::SessionLayout;
-    use crate::state::SessionMetadata;
-
-    #[tokio::test(start_paused = true)]
-    async fn test_sync_tracked_process_quiet_deadline_when_focus_changes_shortens_focused_input_deadline()
-    -> rootcause::Result<()> {
-        let tempdir = tempfile::tempdir()?;
-        let config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
-        let mut timers = ClientTimers::new(&config)?;
-        let mut layout = layout(&config)?;
-        let pane_id = PaneId::new(1)?;
-        let other_pane_id = PaneId::new(2)?;
-        layout.active_tab_mut()?.focus_pane(pane_id)?;
-        let mut pane_tracked_processes = PaneTrackedProcesses::default();
-        let then = Instant::now();
-
-        pane_tracked_processes.observe_pane_cmd(
-            config.user_config.as_ref(),
-            pane_id,
-            &fg_tracked_process("claude"),
-            then,
-        );
-
-        pane_tracked_processes.record_user_interaction(
-            &layout,
-            pane_id,
-            TrackedProcessUserInteraction::MayEcho,
-            instant_after(then, Duration::from_secs(2))?,
-        )?;
-
-        timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
-        let focused_deadline = timers.tracked_process_quiet_sleep.deadline();
-
-        layout.active_tab_mut()?.focus_pane(other_pane_id)?;
-        timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
-
-        assert_that!(
-            timers.tracked_process_quiet_sleep.deadline() < focused_deadline,
-            eq(true)
-        );
-
-        Ok(())
-    }
 
     #[tokio::test(start_paused = true)]
     async fn test_apply_pane_input_timers_when_input_is_interactive_shortens_pending_bulk_render_deadline()
@@ -847,7 +684,6 @@ mod tests {
                 cmd_handoff_pane_id: None,
                 render_priority: PaneInputRenderPriority::Interactive,
                 render_signal: PaneRenderSignal::DeadlineOnly,
-                tracked_process_change: None,
             },
             &mut timers,
             &mut render_dmg,
@@ -855,51 +691,6 @@ mod tests {
 
         assert_that!(timers.render_sleep.deadline(), lt(bulk_deadline));
         assert_that!(render_dmg, eq(ClientRenderDmg::Full));
-
-        Ok(())
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn test_tracked_process_change_needs_deadline_sync_when_deadline_only_waits_for_ready_sleep()
-    -> rootcause::Result<()> {
-        let tempdir = tempfile::tempdir()?;
-        let config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
-        let mut layout = layout(&config)?;
-        let pane_id = PaneId::new(1)?;
-        layout.active_tab_mut()?.focus_pane(pane_id)?;
-        let mut pane_tracked_processes = PaneTrackedProcesses::default();
-        let then = Instant::now();
-
-        pane_tracked_processes.observe_pane_cmd(
-            config.user_config.as_ref(),
-            pane_id,
-            &fg_tracked_process("claude"),
-            then,
-        );
-
-        let changes = pane_tracked_processes.record_user_interaction(
-            &layout,
-            pane_id,
-            TrackedProcessUserInteraction::MayEcho,
-            instant_after(then, Duration::from_secs(2))?,
-        )?;
-
-        let mut timers = ClientTimers::new(&config)?;
-
-        assert_that!(
-            self::tracked_process_change_deadline_sync(changes, &timers),
-            eq(PaneRenderDeadlineSync::Skip)
-        );
-
-        timers
-            .tracked_process_quiet_sleep
-            .as_mut()
-            .reset(tokio::time::Instant::now());
-
-        assert_that!(
-            self::tracked_process_change_deadline_sync(changes, &timers),
-            eq(PaneRenderDeadlineSync::Sync)
-        );
 
         Ok(())
     }
@@ -921,7 +712,6 @@ mod tests {
                 cmd_handoff_pane_id: None,
                 render_priority: PaneInputRenderPriority::Bulk,
                 render_signal: PaneRenderSignal::DeadlineOnly,
-                tracked_process_change: None,
             },
             &mut timers,
             &mut render_dmg,
@@ -979,32 +769,11 @@ mod tests {
         );
     }
 
-    fn layout(config: &crate::server::ServerConfig) -> rootcause::Result<SessionLayout> {
-        let mut layout = SessionLayout::initial(&config.session, metadata("sh", 1))?;
-        layout.split_active_pane(config.user_config.layout, metadata("sh", 2), PaneSplitAxis::Vertical)?;
-
-        Ok(layout)
-    }
-
-    fn metadata(cmd_label: &str, started_at: u64) -> SessionMetadata {
-        SessionMetadata {
-            cmd_label: cmd_label.to_owned(),
-            cwd: "/tmp".to_owned(),
-            started_at,
-        }
-    }
-
     fn fg_tracked_process(executable: &str) -> PaneCmdObservation {
         PaneCmdObservation::FgCmd(crate::pane::cmd::FgCmd::from_test_cmd(PaneCmd {
             executable: executable.to_owned(),
             path: None,
             pid: 42,
         }))
-    }
-
-    fn instant_after(instant: Instant, duration: Duration) -> rootcause::Result<Instant> {
-        instant
-            .checked_add(duration)
-            .ok_or_else(|| rootcause::report!("Test instant overflowed"))
     }
 }

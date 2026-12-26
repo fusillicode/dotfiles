@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use muxr_core::ClientMousePosition;
 use muxr_core::PaneId;
 use muxr_core::TerminalSize;
@@ -154,9 +152,8 @@ pub fn handle_focus_pane_at_client_request(
         state.config,
         state.layout,
         state.runtimes,
-        &mut state.pane_tracked_processes,
+        &state.pane_tracked_processes,
         &state.terminal_size,
-        Instant::now(),
     )? != PaneFocusChange::Changed
     {
         return Ok(PaneFocusClientOutcome::Unchanged);
@@ -180,9 +177,8 @@ pub fn handle_focus_pane_cmd_client(
         state.config,
         state.layout,
         state.runtimes,
-        &mut state.pane_tracked_processes,
+        &state.pane_tracked_processes,
         &state.terminal_size,
-        Instant::now(),
     )? != PaneFocusChange::Changed
     {
         return Ok(PaneFocusClientOutcome::Unchanged);
@@ -204,6 +200,7 @@ pub fn handle_focus_pane_cmd_client(
 pub fn write_active_pane_focus_events(previous_pane: PaneId, state: &ClientSessionState<'_>) -> rootcause::Result<()> {
     let next_pane = state.layout.active_pane_id()?;
 
+    state.pane_tracked_processes.acknowledge_attention(next_pane);
     write_pane_focus_transition(previous_pane, next_pane, state.runtimes)
 }
 
@@ -212,19 +209,13 @@ fn handle_focus_pane_cmd_with_tracked_process_ack(
     config: &ServerConfig,
     layout: &mut SessionLayout,
     runtimes: &PaneRuntimes,
-    pane_tracked_processes: &mut PaneTrackedProcesses,
+    pane_tracked_processes: &PaneTrackedProcesses,
     terminal_size: &TerminalSize,
-    now: Instant,
 ) -> rootcause::Result<PaneFocusChange> {
     let focus_change = handle_focus_pane_cmd(direction, config, layout, terminal_size)?;
 
     if focus_change == PaneFocusChange::Changed {
-        let _acknowledged = pane_tracked_processes.acknowledge_active_pane_attention(
-            config.user_config.as_ref(),
-            layout,
-            runtimes,
-            now,
-        )?;
+        pane_tracked_processes.acknowledge_active_pane_attention(config.user_config.as_ref(), layout, runtimes)?;
     }
 
     Ok(focus_change)
@@ -250,19 +241,13 @@ fn handle_focus_pane_at_request_with_tracked_process_ack(
     config: &ServerConfig,
     layout: &mut SessionLayout,
     runtimes: &PaneRuntimes,
-    pane_tracked_processes: &mut PaneTrackedProcesses,
+    pane_tracked_processes: &PaneTrackedProcesses,
     terminal_size: &TerminalSize,
-    now: Instant,
 ) -> rootcause::Result<PaneFocusChange> {
     let focus_change = handle_focus_pane_at_request(position, config, layout, terminal_size)?;
 
     if focus_change == PaneFocusChange::Changed {
-        let _acknowledged = pane_tracked_processes.acknowledge_active_pane_attention(
-            config.user_config.as_ref(),
-            layout,
-            runtimes,
-            now,
-        )?;
+        pane_tracked_processes.acknowledge_active_pane_attention(config.user_config.as_ref(), layout, runtimes)?;
     }
 
     Ok(focus_change)

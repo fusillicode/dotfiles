@@ -1,920 +1,279 @@
-use std::time::Duration;
-
-use muxr_config::TrackedProcessId;
-use muxr_core::SessionName;
-use muxr_core::TerminalSize;
+use muxr_core::TrackedProcessState::Busy;
+use muxr_core::TrackedProcessState::Seen;
+use muxr_core::TrackedProcessState::Unseen;
 use test_that::prelude::*;
 
+use super::*;
 use crate::pane::cmd::PaneCmd;
-use crate::pane::cmd::PaneCmdUnknownReason;
-use crate::pane::split::PaneSplitAxis;
-use crate::pane::tracked_process::screen::ScreenObservation;
-use crate::pane::tracked_process::*;
-use crate::state::SessionMetadata;
-use crate::terminal::TerminalState;
 
-#[test]
-fn test_lifecycle_when_screen_observation_is_disabled_uses_activity_tracking() -> rootcause::Result<()> {
-    let mut config = MuxrConfig::new()?;
-
-    let codex = config
-        .tracked_processes
-        .processes
-        .iter_mut()
-        .find(|process| process.id == TrackedProcessId::Codex)
-        .ok_or_else(|| rootcause::report!("Missing Codex config"))?;
-
-    codex.screen_observation = None;
-    let mut processes = PaneTrackedProcesses::default();
-    let pane_id = pane_id()?;
-    processes.observe_pane_cmd(&config, pane_id, &fg_tracked_process("codex"), Instant::now());
-
-    test_that::assert_that!(
-        pane_tracked_process_status(&processes, pane_id),
-        eq(TrackedProcessState::Busy)
-    );
-
-    Ok(())
-}
-
-#[test]
-fn test_observe_pane_cmd_when_tracked_process_is_fg_marks_busy() -> rootcause::Result<()> {
-    let layout = layout()?;
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-    let pane_id = pane_id()?;
-
-    test_that::assert_that!(
-        pane_tracked_processes
-            .observe_pane_cmd(
-                &MuxrConfig::new()?,
-                pane_id,
-                &self::fg_tracked_process("claude"),
-                Instant::now(),
-            )
-            .state_change()
-            == TrackedProcessStateChange::Changed,
-        eq(true)
-    );
-
-    test_that::assert_that!(
-        pane_tracked_process_status(&pane_tracked_processes, pane_id),
-        eq(TrackedProcessState::Busy)
-    );
-
-    let snapshot = pane_tracked_processes.snapshot(&layout);
-    let pane = tracked_process_snapshot_pane(&snapshot, pane_id)?;
-
-    test_that::assert_that!(pane.label(), eq("cl"));
-    test_that::assert_that!(pane.state(), eq(TrackedProcessState::Busy));
-
-    Ok(())
-}
-
-#[test]
-fn test_observe_pane_cmd_when_tracked_process_is_fg_group_member_marks_busy() -> rootcause::Result<()> {
-    let layout = layout()?;
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-    let pane_id = pane_id()?;
-
-    test_that::assert_that!(
-        pane_tracked_processes
-            .observe_pane_cmd(
-                &MuxrConfig::new()?,
-                pane_id,
-                &PaneCmdObservation::FgCmd(FgCmd::from_test_group(
-                    Some(self::cmd(17869, "agg")),
-                    Ok(vec![self::cmd(17989, "claude")]),
-                )),
-                Instant::now(),
-            )
-            .state_change()
-            == TrackedProcessStateChange::Changed,
-        eq(true)
-    );
-
-    let snapshot = pane_tracked_processes.snapshot(&layout);
-    let pane = tracked_process_snapshot_pane(&snapshot, pane_id)?;
-
-    test_that::assert_that!(pane.label(), eq("cl"));
-    test_that::assert_that!(pane.state(), eq(TrackedProcessState::Busy));
-
-    Ok(())
-}
-
-#[rstest::rstest]
-#[case::shell(self::shell())]
-#[case::non_tracked(self::fg_cmd("nvim"))]
-fn test_observe_pane_cmd_when_trusted_untracked_cmd_clears_state(
-    #[case] observation: PaneCmdObservation,
-) -> rootcause::Result<()> {
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-    let pane_id = pane_id()?;
-    let then = Instant::now();
-    pane_tracked_processes.observe_pane_cmd(&MuxrConfig::new()?, pane_id, &fg_tracked_process("claude"), then);
-    mark_pane_quiet(&mut pane_tracked_processes, pane_id, TrackedProcessPaneFocus::Unfocused)?;
-
-    test_that::assert_that!(
-        pane_tracked_processes
-            .observe_pane_cmd(
-                &MuxrConfig::new()?,
-                pane_id,
-                &observation,
-                self::instant_after(then, Duration::from_secs(1))?,
-            )
-            .state_change()
-            == TrackedProcessStateChange::Changed,
-        eq(true)
-    );
-
-    test_that::assert_that!(
-        pane_tracked_process_status(&pane_tracked_processes, pane_id),
-        eq(TrackedProcessState::None)
-    );
-
-    Ok(())
-}
-
-#[rstest::rstest]
-#[case::shell(self::shell())]
-#[case::non_tracked(self::fg_cmd("nvim"))]
-fn test_observe_visible_activity_when_trusted_untracked_cmd_clears_state(
-    #[case] observation: PaneCmdObservation,
-) -> rootcause::Result<()> {
-    let layout = layout()?;
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-    let pane_id = pane_id()?;
-    let then = Instant::now();
-    pane_tracked_processes.observe_pane_cmd(&MuxrConfig::new()?, pane_id, &fg_tracked_process("claude"), then);
-
-    test_that::assert_that!(
-        pane_tracked_processes.observe_visible_activity(
-            &MuxrConfig::new()?,
-            pane_id,
-            &observation,
-            self::instant_after(then, Duration::from_secs(1))?,
-        ),
-        eq(TrackedProcessChanges::state_and_deadline())
-    );
-
-    test_that::assert_that!(
-        pane_tracked_process_status(&pane_tracked_processes, pane_id),
-        eq(TrackedProcessState::None)
-    );
-
-    let snapshot = pane_tracked_processes.snapshot(&layout);
-
-    test_that::assert_that!(self::tracked_process_snapshot_pane(&snapshot, pane_id), err(anything()));
-    test_that::assert_that!(pane_tracked_processes.next_quiet_deadline(&layout)?, eq(None));
-
-    Ok(())
-}
-
-#[test]
-fn test_observe_pane_cmd_when_unknown_preserves_state() -> rootcause::Result<()> {
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-    let pane_id = pane_id()?;
-    let then = Instant::now();
-    pane_tracked_processes.observe_pane_cmd(&MuxrConfig::new()?, pane_id, &fg_tracked_process("claude"), then);
-    mark_pane_quiet(&mut pane_tracked_processes, pane_id, TrackedProcessPaneFocus::Unfocused)?;
-
-    test_that::assert_that!(
-        pane_tracked_processes
-            .observe_pane_cmd(
-                &MuxrConfig::new()?,
-                pane_id,
-                &self::unknown(),
-                self::instant_after(then, Duration::from_secs(1))?,
-            )
-            .presence()
-            == TrackedProcessChangePresence::Empty,
-        eq(true)
-    );
-
-    test_that::assert_that!(
-        pane_tracked_process_status(&pane_tracked_processes, pane_id),
-        eq(TrackedProcessState::Unseen)
-    );
-
-    Ok(())
-}
-
-#[test]
-fn test_observe_visible_activity_when_unseen_tracked_process_repaints_without_prompt_keeps_attention()
--> rootcause::Result<()> {
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-    let pane_id = pane_id()?;
-
-    pane_tracked_processes.observe_pane_cmd(
-        &MuxrConfig::new()?,
-        pane_id,
-        &fg_tracked_process("claude"),
-        Instant::now(),
-    );
-
-    mark_pane_quiet(&mut pane_tracked_processes, pane_id, TrackedProcessPaneFocus::Unfocused)?;
-
-    test_that::assert_that!(
-        pane_tracked_processes.observe_visible_activity(
-            &MuxrConfig::new()?,
-            pane_id,
-            &self::fg_tracked_process("claude"),
-            Instant::now(),
-        ),
-        eq(TrackedProcessChanges::default())
-    );
-
-    test_that::assert_that!(
-        pane_tracked_process_status(&pane_tracked_processes, pane_id),
-        eq(TrackedProcessState::Unseen)
-    );
-
-    Ok(())
-}
-
-#[test]
-fn test_observe_visible_activity_when_cursor_repaints_after_seen_does_not_mark_busy() -> rootcause::Result<()> {
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-    let pane_id = pane_id()?;
-
-    pane_tracked_processes.observe_pane_cmd(
-        &MuxrConfig::new()?,
-        pane_id,
-        &fg_tracked_process("cursor-agent"),
-        Instant::now(),
-    );
-
-    mark_pane_quiet(&mut pane_tracked_processes, pane_id, TrackedProcessPaneFocus::Focused)?;
-
-    test_that::assert_that!(
-        pane_tracked_processes.observe_visible_activity(
-            &MuxrConfig::new()?,
-            pane_id,
-            &self::fg_tracked_process("cursor-agent"),
-            Instant::now(),
-        ),
-        eq(TrackedProcessChanges::default())
-    );
-
-    test_that::assert_that!(
-        pane_tracked_process_status(&pane_tracked_processes, pane_id),
-        eq(TrackedProcessState::Seen)
-    );
-
-    Ok(())
-}
-
-#[test]
-fn test_observe_visible_activity_when_user_echoes_output_does_not_mark_busy() -> rootcause::Result<()> {
-    let layout = layout()?;
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-    let pane_id = pane_id()?;
-    let then = Instant::now();
-    pane_tracked_processes.observe_pane_cmd(&MuxrConfig::new()?, pane_id, &fg_tracked_process("claude"), then);
-    mark_pane_quiet(&mut pane_tracked_processes, pane_id, TrackedProcessPaneFocus::Focused)?;
-    pane_tracked_processes.record_user_interaction(&layout, pane_id, TrackedProcessUserInteraction::MayEcho, then)?;
-
-    test_that::assert_that!(
-        pane_tracked_processes.observe_visible_activity(
-            &MuxrConfig::new()?,
-            pane_id,
-            &self::fg_tracked_process("claude"),
-            self::instant_after(then, Duration::from_millis(100))?,
-        ),
-        eq(TrackedProcessChanges::default())
-    );
-
-    test_that::assert_that!(
-        pane_tracked_process_status(&pane_tracked_processes, pane_id),
-        eq(TrackedProcessState::Seen)
-    );
-
-    Ok(())
-}
-
-#[test]
-fn test_observe_pane_cmd_when_delayed_after_user_echo_does_not_extend_quiet_deadline() -> rootcause::Result<()> {
-    let layout = layout()?;
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-    let pane_id = pane_id()?;
-    let then = Instant::now();
-    pane_tracked_processes.observe_pane_cmd(&MuxrConfig::new()?, pane_id, &fg_tracked_process("claude"), then);
-
-    pane_tracked_processes.record_user_interaction(
-        &layout,
-        pane_id,
-        TrackedProcessUserInteraction::MayEcho,
-        instant_after(then, Duration::from_millis(1))?,
-    )?;
-
-    let quiet_deadline = pane_tracked_processes.next_quiet_deadline(&layout)?;
-
-    test_that::assert_that!(
-        pane_tracked_processes.observe_pane_cmd(
-            &MuxrConfig::new()?,
-            pane_id,
-            &self::fg_tracked_process("claude"),
-            self::instant_after(then, Duration::from_millis(502))?,
-        ),
-        eq(TrackedProcessChanges::default())
-    );
-    test_that::assert_that!(pane_tracked_processes.next_quiet_deadline(&layout)?, eq(quiet_deadline));
-
-    Ok(())
-}
-
-#[test]
-fn test_observe_visible_activity_when_prompt_submit_precedes_output_marks_busy() -> rootcause::Result<()> {
-    let mut layout = layout()?;
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-    let pane_id = pane_id()?;
-    layout.active_tab_mut()?.focus_pane(pane_id)?;
-    let then = Instant::now();
-    pane_tracked_processes.observe_pane_cmd(&MuxrConfig::new()?, pane_id, &fg_tracked_process("claude"), then);
-    mark_pane_quiet(&mut pane_tracked_processes, pane_id, TrackedProcessPaneFocus::Focused)?;
-    pane_tracked_processes.record_user_interaction(&layout, pane_id, TrackedProcessUserInteraction::MayEcho, then)?;
-
-    pane_tracked_processes.record_user_interaction(
-        &layout,
-        pane_id,
-        TrackedProcessUserInteraction::StartsTrackedProcessWork,
-        instant_after(then, Duration::from_millis(100))?,
-    )?;
-
-    test_that::assert_that!(
-        pane_tracked_processes.observe_visible_activity(
-            &MuxrConfig::new()?,
-            pane_id,
-            &self::fg_tracked_process("claude"),
-            self::instant_after(then, Duration::from_millis(150))?,
-        ),
-        eq(TrackedProcessChanges::deadline_only())
-    );
-
-    test_that::assert_that!(
-        pane_tracked_process_status(&pane_tracked_processes, pane_id),
-        eq(TrackedProcessState::Busy)
-    );
-
-    Ok(())
-}
-
-#[test]
-fn test_observe_visible_activity_when_prompt_submit_precedes_output_keeps_busy() -> rootcause::Result<()> {
-    let mut layout = layout()?;
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-    let pane_id = pane_id()?;
-    layout.active_tab_mut()?.focus_pane(pane_id)?;
-    let then = Instant::now();
-    pane_tracked_processes.observe_pane_cmd(&MuxrConfig::new()?, pane_id, &fg_tracked_process("claude"), then);
-    mark_pane_quiet(&mut pane_tracked_processes, pane_id, TrackedProcessPaneFocus::Focused)?;
-
-    pane_tracked_processes.record_user_interaction(
-        &layout,
-        pane_id,
-        TrackedProcessUserInteraction::StartsTrackedProcessWork,
-        instant_after(then, Duration::from_millis(100))?,
-    )?;
-
-    test_that::assert_that!(
-        pane_tracked_processes.observe_visible_activity(
-            &MuxrConfig::new()?,
-            pane_id,
-            &self::fg_tracked_process("claude"),
-            self::instant_after(then, Duration::from_millis(150))?,
-        ),
-        eq(TrackedProcessChanges::deadline_only())
-    );
-    test_that::assert_that!(
-        pane_tracked_process_status(&pane_tracked_processes, pane_id),
-        eq(TrackedProcessState::Busy)
-    );
-
-    Ok(())
-}
-
-#[test]
-fn test_observe_pane_cmd_when_tracked_process_identity_changes_resets_state() -> rootcause::Result<()> {
-    let mut layout = layout()?;
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-    let pane_id = pane_id()?;
-    layout.active_tab_mut()?.focus_pane(pane_id)?;
-    let then = Instant::now();
-    pane_tracked_processes.observe_pane_cmd(&MuxrConfig::new()?, pane_id, &fg_tracked_process("claude"), then);
-
-    pane_tracked_processes.record_user_interaction(
-        &layout,
-        pane_id,
-        TrackedProcessUserInteraction::MayEcho,
-        instant_after(then, Duration::from_millis(100))?,
-    )?;
-
-    test_that::assert_that!(
-        pane_tracked_processes
-            .observe_pane_cmd(
-                &MuxrConfig::new()?,
-                pane_id,
-                &self::fg_tracked_process("cursor-agent"),
-                self::instant_after(then, Duration::from_millis(150))?,
-            )
-            .state_change()
-            == TrackedProcessStateChange::Changed,
-        eq(true)
-    );
-
-    mark_pane_quiet(&mut pane_tracked_processes, pane_id, TrackedProcessPaneFocus::Focused)?;
-
-    pane_tracked_processes.record_user_interaction(
-        &layout,
-        pane_id,
-        TrackedProcessUserInteraction::StartsTrackedProcessWork,
-        instant_after(then, Duration::from_millis(175))?,
-    )?;
-
-    test_that::assert_that!(
-        pane_tracked_processes.observe_visible_activity(
-            &MuxrConfig::new()?,
-            pane_id,
-            &self::fg_tracked_process("cursor-agent"),
-            self::instant_after(then, Duration::from_millis(200))?,
-        ),
-        eq(TrackedProcessChanges::deadline_only())
-    );
-
-    test_that::assert_that!(
-        pane_tracked_process_status(&pane_tracked_processes, pane_id),
-        eq(TrackedProcessState::Busy)
-    );
-
-    let snapshot = pane_tracked_processes.snapshot(&layout);
-    let pane = tracked_process_snapshot_pane(&snapshot, pane_id)?;
-
-    test_that::assert_that!(pane.label(), eq("cu"));
-    test_that::assert_that!(pane.state(), eq(TrackedProcessState::Busy));
-
-    Ok(())
-}
-
-#[test]
-fn test_mark_quiet_deadlines_when_unfocused_busy_tracked_process_is_quiet_marks_unseen() -> rootcause::Result<()> {
-    let layout = layout()?;
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-    let pane_id = PaneId::new(1)?;
-    let then = Instant::now();
-    pane_tracked_processes.observe_pane_cmd(&MuxrConfig::new()?, pane_id, &fg_tracked_process("claude"), then);
-
-    test_that::assert_that!(
-        pane_tracked_processes.next_quiet_deadline(&layout)?,
-        eq(Some(self::instant_after(then, Duration::from_secs(3))?))
-    );
-
-    let outcome = pane_tracked_processes.mark_quiet_deadlines(&layout, instant_after(then, Duration::from_secs(3))?)?;
-
-    test_that::assert_that!(
-        outcome,
-        eq(TrackedProcessAttention::Unseen {
-            pane_ids: vec![pane_id]
-        })
-    );
-
-    test_that::assert_that!(
-        pane_tracked_process_status(&pane_tracked_processes, pane_id),
-        eq(TrackedProcessState::Unseen)
-    );
-    test_that::assert_that!(pane_tracked_processes.attention_pane_ids(&layout), eq(vec![pane_id]));
-    test_that::assert_that!(pane_tracked_processes.next_quiet_deadline(&layout)?, eq(None));
-
-    Ok(())
-}
-
-#[test]
-fn test_next_quiet_deadline_when_focused_user_input_is_recent_uses_user_input() -> rootcause::Result<()> {
-    let mut layout = layout()?;
-    let pane_id = PaneId::new(1)?;
-    layout.active_tab_mut()?.focus_pane(pane_id)?;
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-    let then = Instant::now();
-    pane_tracked_processes.observe_pane_cmd(&MuxrConfig::new()?, pane_id, &fg_tracked_process("claude"), then);
-
-    pane_tracked_processes.record_user_interaction(
-        &layout,
-        pane_id,
-        TrackedProcessUserInteraction::MayEcho,
-        instant_after(then, Duration::from_secs(2))?,
-    )?;
-
-    test_that::assert_that!(
-        pane_tracked_processes.next_quiet_deadline(&layout)?,
-        eq(Some(self::instant_after(then, Duration::from_secs(5))?))
-    );
-
-    Ok(())
-}
-
-#[test]
-fn test_next_quiet_deadline_when_unfocused_user_input_precedes_focus_uses_visible_activity() -> rootcause::Result<()> {
-    let mut layout = layout()?;
-    let pane_id = PaneId::new(1)?;
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-    let then = Instant::now();
-    pane_tracked_processes.observe_pane_cmd(&MuxrConfig::new()?, pane_id, &fg_tracked_process("claude"), then);
-
-    pane_tracked_processes.record_user_interaction(
-        &layout,
-        pane_id,
-        TrackedProcessUserInteraction::MayEcho,
-        instant_after(then, Duration::from_secs(2))?,
-    )?;
-
-    layout.active_tab_mut()?.focus_pane(pane_id)?;
-
-    test_that::assert_that!(
-        pane_tracked_processes.next_quiet_deadline(&layout)?,
-        eq(Some(self::instant_after(then, Duration::from_secs(3))?))
-    );
-
-    Ok(())
-}
-
-#[test]
-fn test_mark_quiet_deadlines_when_focused_busy_tracked_process_is_quiet_marks_seen() -> rootcause::Result<()> {
-    let mut layout = layout()?;
-    let pane_id = PaneId::new(1)?;
-    layout.active_tab_mut()?.focus_pane(pane_id)?;
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-    let then = Instant::now();
-    pane_tracked_processes.observe_pane_cmd(&MuxrConfig::new()?, pane_id, &fg_tracked_process("claude"), then);
-
-    let outcome = pane_tracked_processes.mark_quiet_deadlines(&layout, instant_after(then, Duration::from_secs(3))?)?;
-
-    test_that::assert_that!(outcome, eq(TrackedProcessAttention::Seen));
-    test_that::assert_that!(
-        pane_tracked_process_status(&pane_tracked_processes, pane_id),
-        eq(TrackedProcessState::Seen)
-    );
-
-    Ok(())
-}
-
-#[test]
-fn test_remove_pane_when_reused_id_does_not_project_stale_tracked_state() -> rootcause::Result<()> {
-    let mut layout = layout()?;
-    let reused_pane_id = PaneId::new(2)?;
-    layout.active_tab_mut()?.focus_pane(reused_pane_id)?;
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-
-    pane_tracked_processes.observe_pane_cmd(
-        &MuxrConfig::new()?,
-        reused_pane_id,
-        &fg_tracked_process("claude"),
-        Instant::now(),
-    );
-
-    test_that::assert_that!(
-        pane_tracked_processes.remove_pane(reused_pane_id).state_change() == TrackedProcessStateChange::Changed,
-        eq(true)
-    );
-
-    layout.remove_exited_pane(
-        reused_pane_id,
-        0,
-        crate::pty::PtyExitStatus {
-            code: 0,
-            signal: None,
-            result: crate::pty::PtyExitResult::Succeeded,
-        },
-    )?;
-
-    let new_pane_id =
-        layout.split_active_pane(MuxrConfig::new()?.layout, metadata("sh", 3), PaneSplitAxis::Vertical)?;
-
-    test_that::assert_that!(new_pane_id, eq(reused_pane_id));
-
-    let snapshot = pane_tracked_processes.snapshot(&layout);
-
-    test_that::assert_that!(
-        self::tracked_process_snapshot_pane(&snapshot, reused_pane_id),
-        err(anything())
-    );
-    test_that::assert_that!(pane_tracked_processes.next_quiet_deadline(&layout)?, eq(None));
-
-    Ok(())
-}
-
-#[test]
-fn test_next_quiet_deadline_when_state_references_removed_pane_ignores_stale_pane() -> rootcause::Result<()> {
-    let mut layout = layout()?;
-    let stale_pane_id = PaneId::new(2)?;
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-
-    pane_tracked_processes.observe_pane_cmd(
-        &MuxrConfig::new()?,
-        stale_pane_id,
-        &fg_tracked_process("claude"),
-        Instant::now(),
-    );
-
-    layout.remove_exited_pane(stale_pane_id, 0, successful_exit_status())?;
-
-    test_that::assert_that!(pane_tracked_processes.next_quiet_deadline(&layout)?, eq(None));
-
-    Ok(())
-}
-
-#[test]
-fn test_next_quiet_deadline_when_stale_pane_deadline_is_earlier_uses_live_pane() -> rootcause::Result<()> {
-    let mut layout = layout()?;
-    let live_pane_id = PaneId::new(1)?;
-    let stale_pane_id = PaneId::new(2)?;
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-    let then = Instant::now();
-    pane_tracked_processes.observe_pane_cmd(&MuxrConfig::new()?, stale_pane_id, &fg_tracked_process("claude"), then);
-
-    pane_tracked_processes.observe_pane_cmd(
-        &MuxrConfig::new()?,
-        live_pane_id,
-        &fg_tracked_process("claude"),
-        instant_after(then, Duration::from_secs(1))?,
-    );
-
-    layout.remove_exited_pane(stale_pane_id, 0, successful_exit_status())?;
-
-    test_that::assert_that!(
-        pane_tracked_processes.next_quiet_deadline(&layout)?,
-        eq(Some(self::instant_after(then, Duration::from_secs(4))?))
-    );
-
-    Ok(())
-}
-
-#[test]
-fn test_acknowledge_attention_when_tracked_process_is_unseen_marks_seen() -> rootcause::Result<()> {
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-    let pane_id = pane_id()?;
-
-    pane_tracked_processes.observe_pane_cmd(
-        &MuxrConfig::new()?,
-        pane_id,
-        &fg_tracked_process("claude"),
-        Instant::now(),
-    );
-
-    mark_pane_quiet(&mut pane_tracked_processes, pane_id, TrackedProcessPaneFocus::Unfocused)?;
-
-    test_that::assert_that!(
-        pane_tracked_processes.acknowledge_attention(pane_id).state_change() == TrackedProcessStateChange::Changed,
-        eq(true)
-    );
-
-    test_that::assert_that!(
-        pane_tracked_process_status(&pane_tracked_processes, pane_id),
-        eq(TrackedProcessState::Seen)
-    );
-
-    Ok(())
-}
-
-#[rstest::rstest]
-#[case(false)]
-#[case(true)]
-fn test_guard_quiet_deadlines_when_identity_is_unknown_keeps_busy_until_confirmed(
-    #[case] focused: bool,
-) -> rootcause::Result<()> {
-    let mut layout = layout()?;
-    let pane_id = pane_id()?;
-
-    if focused {
-        layout.active_tab_mut()?.focus_pane(pane_id)?;
-    }
-
-    let then = Instant::now();
-    let due = instant_after(then, Duration::from_secs(3))?;
-    let mut processes = PaneTrackedProcesses::default();
-    let process = tracked_process("codex")?;
-    processes.apply_cmd_observation(pane_id, TrackedProcessCmdObservation::Tracked(&process), then);
-
-    processes
-        .by_pane
-        .get_mut(&pane_id)
-        .ok_or_else(|| rootcause::report!("Missing lifecycle"))?
-        .record_screen_activity(ScreenObservation::Busy, then);
-
-    test_that::assert_that!(
-        processes.guard_observed_quiet_deadlines(
-            &layout,
-            due,
-            |_| Ok(TrackedProcessCmdObservation::Unknown),
-            |_, _| Err(rootcause::report!("unconfirmed identity must not read stale screen")),
-        )?,
-        eq(TrackedProcessChanges::deadline_only())
-    );
-    test_that::assert_that!(
-        processes.mark_quiet_deadlines(&layout, due)?,
-        eq(TrackedProcessAttention::Unchanged)
-    );
-
-    let retry = instant_after(due, Duration::from_secs(3))?;
-
-    test_that::assert_that!(processes.next_quiet_deadline(&layout)?, eq(Some(retry)));
-
-    processes.guard_observed_quiet_deadlines(
-        &layout,
-        retry,
-        |_| Ok(TrackedProcessCmdObservation::Tracked(&process)),
-        |_, _| screen_tail("Working (1s • esc to interrupt)").map(Some),
-    )?;
-
-    test_that::assert_that!(
-        processes.mark_quiet_deadlines(&layout, retry)?,
-        eq(TrackedProcessAttention::Unchanged)
-    );
-
-    let completed = instant_after(retry, Duration::from_secs(3))?;
-
-    processes.guard_observed_quiet_deadlines(
-        &layout,
-        completed,
-        |_| Ok(TrackedProcessCmdObservation::Tracked(&process)),
-        |_, _| screen_tail("Something.").map(Some),
-    )?;
-
-    let expected = if focused {
-        TrackedProcessAttention::Seen
-    } else {
-        TrackedProcessAttention::Unseen {
-            pane_ids: vec![pane_id],
-        }
-    };
-
-    test_that::assert_that!(processes.mark_quiet_deadlines(&layout, completed)?, eq(expected));
-    test_that::assert_that!(processes.next_quiet_deadline(&layout)?, eq(None));
-
-    Ok(())
-}
-
-#[rstest::rstest]
-#[case(false)]
-#[case(true)]
-fn test_guard_quiet_deadlines_when_cancellation_splits_words_clears_work(
-    #[case] focused: bool,
-) -> rootcause::Result<()> {
-    let mut layout = layout()?;
-    let pane_id = pane_id()?;
-
-    if focused {
-        layout.active_tab_mut()?.focus_pane(pane_id)?;
-    }
-
-    let now = Instant::now();
-    let due = instant_after(now, Duration::from_secs(3))?;
-    let process = tracked_process("codex")?;
-    let mut processes = PaneTrackedProcesses::default();
-    processes.apply_cmd_observation(pane_id, TrackedProcessCmdObservation::Tracked(&process), now);
-
-    processes
-        .by_pane
-        .get_mut(&pane_id)
-        .ok_or_else(|| rootcause::report!("Missing lifecycle"))?
-        .record_screen_activity(ScreenObservation::Busy, now);
-
-    let mut terminal = TerminalState::with_scrollback(&TerminalSize::new(10, 12)?, MuxrConfig::new()?.scrollback);
-
-    let _output = terminal.process(
-        "■\r\nConversati\r\non\r\ninterrupte\r\nd - use\r\n/feedback\r\nif\r\nsomething\r\nwent wrong".as_bytes(),
-    );
-
-    test_that::assert_that!(
-        processes.guard_observed_quiet_deadlines(
-            &layout,
-            due,
-            |_| Ok(TrackedProcessCmdObservation::Tracked(&process)),
-            |_, _| Ok(Some(terminal.live_tail_text(screen::SCREEN_TAIL_ROWS))),
-        )?,
-        eq(TrackedProcessChanges::state_and_deadline())
-    );
-
-    let snapshot = processes.snapshot(&layout);
-
-    test_that::assert_that!(
-        self::tracked_process_snapshot_pane(&snapshot, pane_id)?.state(),
-        eq(TrackedProcessState::Seen)
-    );
-    test_that::assert_that!(processes.next_quiet_deadline(&layout)?, eq(None));
-    test_that::assert_that!(
-        processes.mark_quiet_deadlines(&layout, due)?,
-        eq(TrackedProcessAttention::Unchanged)
-    );
-    test_that::assert_that!(processes.attention_pane_ids(&layout), eq(Vec::new()));
-
-    Ok(())
-}
-
-pub(super) fn tracked_process(executable: &str) -> rootcause::Result<TrackedProcess> {
-    MuxrConfig::new()?
-        .tracked_process_for_cmd(executable, None)
-        .cloned()
-        .ok_or_else(|| rootcause::report!("Expected configured tracked process"))
-}
-
-pub(super) fn instant_after(instant: Instant, duration: Duration) -> rootcause::Result<Instant> {
-    instant
-        .checked_add(duration)
-        .ok_or_else(|| rootcause::report!("Test instant overflowed"))
-}
-
-fn pane_tracked_process_status(pane_tracked_processes: &PaneTrackedProcesses, pane_id: PaneId) -> TrackedProcessState {
-    pane_tracked_processes
-        .by_pane
-        .get(&pane_id)
-        .map_or(TrackedProcessState::None, PaneTrackedProcessLifecycle::state)
-}
-
-fn mark_pane_quiet(
-    processes: &mut PaneTrackedProcesses,
-    pane_id: PaneId,
-    focus: TrackedProcessPaneFocus,
-) -> rootcause::Result<()> {
-    let lifecycle = processes
-        .by_pane
-        .get_mut(&pane_id)
-        .ok_or_else(|| rootcause::report!("Missing test lifecycle"))?;
-
-    let deadline = lifecycle
-        .quiet_deadline(focus)?
-        .ok_or_else(|| rootcause::report!("Test lifecycle has no quiet deadline"))?;
-
-    lifecycle.mark_quiet_if_due(deadline, focus);
-
-    Ok(())
-}
-
-fn screen_tail(text: &str) -> rootcause::Result<TerminalTextTail> {
-    let mut terminal = TerminalState::with_scrollback(&TerminalSize::new(80, 1)?, MuxrConfig::new()?.scrollback);
-    let _output = terminal.process(text.as_bytes());
-
-    Ok(terminal.live_tail_text(screen::SCREEN_TAIL_ROWS))
-}
-
-fn pane_id() -> rootcause::Result<PaneId> {
-    PaneId::new(1)
-}
-
-fn tracked_process_snapshot_pane(
-    snapshot: &PaneTrackedProcessSnapshot,
-    pane_id: PaneId,
-) -> rootcause::Result<&PaneTrackedProcessSnapshotEntry> {
-    snapshot
-        .panes()
-        .find(|(snapshot_pane_id, _pane)| *snapshot_pane_id == pane_id)
-        .map(|(_pane_id, pane)| pane)
-        .ok_or_else(|| rootcause::report!("Expected tracked process pane snapshot"))
-}
-
-fn layout() -> rootcause::Result<SessionLayout> {
-    let session: SessionName = "work".parse()?;
-    let mut layout = SessionLayout::initial(&session, metadata("sh", 1))?;
-    layout.split_active_pane(MuxrConfig::new()?.layout, metadata("sh", 2), PaneSplitAxis::Vertical)?;
-
-    Ok(layout)
-}
-
-fn metadata(cmd_label: &str, started_at: u64) -> SessionMetadata {
-    SessionMetadata {
-        cmd_label: cmd_label.to_owned(),
-        cwd: "/tmp".to_owned(),
-        started_at,
-    }
-}
-
-fn fg_tracked_process(executable: &str) -> PaneCmdObservation {
-    fg_cmd(executable)
-}
-
-fn fg_cmd(executable: &str) -> PaneCmdObservation {
-    PaneCmdObservation::FgCmd(FgCmd::from_test_cmd(cmd(42, executable)))
-}
-
-fn cmd(pid: u32, executable: &str) -> PaneCmd {
-    PaneCmd {
+fn command(executable: &str, pid: u32) -> PaneCmdObservation {
+    PaneCmdObservation::FgCmd(FgCmd::from_test_cmd(PaneCmd {
         executable: executable.to_owned(),
         path: None,
         pid,
-    }
+    }))
 }
 
-fn shell() -> PaneCmdObservation {
-    PaneCmdObservation::Shell
+fn state(tracker: &PaneTrackedProcesses, pane: PaneId) -> Option<TrackedProcessState> {
+    tracker
+        .inner
+        .lock()
+        .by_pane
+        .get(&pane)
+        .and_then(|slot| slot.process.as_ref())
+        .map(|p| p.lifecycle.state())
 }
 
-fn unknown() -> PaneCmdObservation {
-    PaneCmdObservation::Unknown {
-        reason: PaneCmdUnknownReason::MissingFgProcessGroup,
+#[rstest::rstest]
+#[case::codex("codex", "codex")]
+#[case::claude("claude", "claude")]
+#[case::claude_code("claude", "claude-code")]
+#[case::opencode("opencode", "opencode")]
+fn test_native_reports_when_background_agent_changes_phase_tracks_unread_results(
+    #[case] name: &str,
+    #[case] app: &str,
+) -> rootcause::Result<()> {
+    let config = MuxrConfig::new()?;
+    let pane = PaneId::new(1)?;
+    let tracker = PaneTrackedProcesses::default();
+    let cmd = command(name, 42);
+    for (phase, expected) in [
+        ("idle", Seen),
+        ("working", Busy),
+        ("blocked", Unseen),
+        ("working", Busy),
+        ("done", Unseen),
+        ("idle", Unseen),
+        ("clear", Seen),
+        ("error", Unseen),
+    ] {
+        tracker.observe_test_status(
+            &config,
+            pane,
+            &cmd,
+            format!("\x1b]7501;state={phase}:app={app}\x1b\\").as_bytes(),
+        )?;
+        assert_that!(state(&tracker, pane), eq(Some(expected)));
     }
+    tracker.observe_test_status(
+        &config,
+        pane,
+        &cmd,
+        b"\x1b]133;A\x07\x1b]7501;state=working:app=other\x07",
+    )?;
+    assert_that!(state(&tracker, pane), eq(Some(Unseen)));
+    tracker.observe_test_status(&config, pane, &cmd, b"\x1bc")?;
+    assert_that!(state(&tracker, pane), eq(Some(Seen)));
+    Ok(())
 }
 
-fn successful_exit_status() -> crate::pty::PtyExitStatus {
-    crate::pty::PtyExitStatus {
-        code: 0,
-        signal: None,
-        result: crate::pty::PtyExitResult::Succeeded,
+#[rstest::rstest]
+#[case::start("A")]
+#[case::new_prompt("N")]
+fn test_prompt_when_fragmented_with_reports_respects_stream_order(#[case] marker: &str) -> rootcause::Result<()> {
+    let config = MuxrConfig::new()?;
+    let pane = PaneId::new(1)?;
+    let tracker = PaneTrackedProcesses::default();
+    let mut term =
+        crate::terminal::TerminalState::with_scrollback(&muxr_core::TerminalSize::new(80, 24)?, config.scrollback);
+    let work = "\x1b]7501;state=working:app=codex\x1b\\";
+    let prompt = format!("\x1b]133;{marker}\x07");
+    for (frames, expected) in [(format!("{work}{prompt}"), Seen), (format!("{prompt}{work}"), Busy)] {
+        for byte in frames.bytes() {
+            let _result = term.process(&[byte]);
+            let signals = term.take_agent_signals();
+            if !signals.is_empty() {
+                tracker.refresh(&config, pane, || command("codex", 42), signals);
+            }
+        }
+        assert_that!(state(&tracker, pane), eq(Some(expected)));
     }
+    Ok(())
+}
+
+#[rstest::rstest]
+#[case::cursor(
+    "cursor",
+    "chat - ⏳ Working .·· (main)",
+    "chat - ❓ Waiting for you",
+    "chat - 📝 Reviewing changes",
+    "chat - ✅ Ready"
+)]
+#[case::gemini(
+    "gemini",
+    "✦  reading a file   ",
+    "✋  Action Required (repo)   ",
+    "◇  Ready (repo)",
+    "◇  Ready"
+)]
+fn test_status_title_when_agent_finishes_requests_attention_only_once(
+    #[case] name: &str,
+    #[case] work: &str,
+    #[case] block: &str,
+    #[case] end: &str,
+    #[case] ready: &str,
+) -> rootcause::Result<()> {
+    let config = MuxrConfig::new()?;
+    let pane = PaneId::new(1)?;
+    let tracker = PaneTrackedProcesses::default();
+    let cmd = command(name, 42);
+    tracker.observe_test_status(&config, pane, &cmd, b"Working ...\x1b]7501;state=working\x07")?;
+    assert_that!(state(&tracker, pane), eq(Some(Seen)));
+    let title =
+        |label: &str| tracker.observe_test_status(&config, pane, &cmd, format!("\x1b]0;{label}\x07").as_bytes());
+    for (label, expected) in [
+        (ready, Seen),
+        (work, Busy),
+        ("static", Busy),
+        (block, Unseen),
+        (work, Busy),
+        (end, Unseen),
+        (ready, Unseen),
+    ] {
+        title(label)?;
+        assert_that!(state(&tracker, pane), eq(Some(expected)));
+    }
+    tracker.acknowledge_attention(pane);
+    tracker.acknowledge_attention(PaneId::new(2)?);
+    title(ready)?;
+    assert_that!(state(&tracker, pane), eq(Some(Seen)));
+    Ok(())
+}
+
+#[test]
+fn test_observation_when_replaced_drops_stale_sample_and_preserves_continuous_identity() -> rootcause::Result<()> {
+    let config = MuxrConfig::new()?;
+    let pane = PaneId::new(1)?;
+    let tracker = PaneTrackedProcesses::default();
+    let cmd = command("codex", 42);
+    tracker.observe_test_status(&config, pane, &cmd, b"\x1b]7501;state=working\x07")?;
+    tracker.observe_pane_cmd(&config, pane, &cmd);
+    tracker.observe_test_status(
+        &config,
+        pane,
+        &PaneCmdObservation::Unknown {
+            reason: crate::pane::cmd::PaneCmdUnknownReason::MissingFgProcessGroup,
+        },
+        b"\x1b]7501;state=done\x07",
+    )?;
+    assert_that!(state(&tracker, pane), eq(Some(Busy)));
+    tracker.refresh(
+        &config,
+        pane,
+        || {
+            tracker.observe_pane_cmd(&config, pane, &command("codex", 43));
+            cmd.clone()
+        },
+        vec![],
+    );
+    let current_group = tracker
+        .inner
+        .lock()
+        .by_pane
+        .get(&pane)
+        .and_then(|slot| slot.process.as_ref())
+        .map(|p| p.identity.group);
+    assert_that!(current_group, eq(Some(43)));
+    assert_that!(state(&tracker, pane), eq(Some(Seen)));
+    tracker.observe_test_status(&config, pane, &command("codex", 43), b"\x1b]7501;state=working\x07")?;
+    tracker.observe_pane_cmd(&config, pane, &command("claude", 43));
+    assert_that!(state(&tracker, pane), eq(Some(Seen)));
+    tracker.observe_pane_cmd(&config, pane, &PaneCmdObservation::Shell);
+    assert_that!(state(&tracker, pane), eq(None));
+    Ok(())
+}
+
+#[test]
+fn test_focus_when_siblings_have_masked_alerts_acknowledges_only_focused_pane() -> rootcause::Result<()> {
+    let config = MuxrConfig::new()?;
+    let pane = PaneId::new(1)?;
+    let other = PaneId::new(2)?;
+    let tracker = PaneTrackedProcesses::default();
+    let cmd = command("codex", 42);
+    tracker.acknowledge_attention(other);
+    for id in [pane, other] {
+        tracker.observe_test_status(
+            &config,
+            id,
+            &cmd,
+            b"\x1b]7501;state=blocked\x07\x1b]7501;state=blocked:id=a\x07",
+        )?;
+    }
+    assert_that!(state(&tracker, pane), eq(Some(Unseen)));
+    assert_that!(state(&tracker, other), eq(Some(Seen)));
+    tracker.acknowledge_attention(pane);
+    tracker.observe_test_status(&config, other, &cmd, b"\x1b]7501;state=blocked:id=a/b\x07")?;
+    tracker.acknowledge_attention(PaneId::new(3)?);
+    tracker.observe_test_status(
+        &config,
+        pane,
+        &cmd,
+        b"\x1b]7501;state=blocked:id=a\x07\x1b]7501;state=clear:id=a\x07",
+    )?;
+    assert_that!(state(&tracker, pane), eq(Some(Seen)));
+    assert_that!(state(&tracker, other), eq(Some(Unseen)));
+    Ok(())
+}
+
+#[rstest::rstest]
+#[case::working("working", Busy)]
+#[case::blocked("blocked", Unseen)]
+#[case::done("done", Unseen)]
+fn test_status_when_ui_is_delayed_projects_last_root_after_child_burst(
+    #[case] phase: &str,
+    #[case] expected: TrackedProcessState,
+) -> rootcause::Result<()> {
+    let config = MuxrConfig::new()?;
+    let pane = PaneId::new(1)?;
+    let tracker = PaneTrackedProcesses::default();
+    let burst = "\x1b]7501;state=blocked:id=a/b\x07\x1b]7501;state=clear:id=a\x07".repeat(1000);
+    let frames = format!("\x1b]7501;state={phase}\x07{burst}");
+    tracker.observe_test_status(&config, pane, &command("claude", 42), frames.as_bytes())?;
+    assert_that!(state(&tracker, pane), eq(Some(expected)));
+    Ok(())
+}
+
+#[test]
+fn test_child_blocks_when_full_ignores_new_ids_until_capacity_returns() -> rootcause::Result<()> {
+    use std::fmt::Write as _;
+    let config = MuxrConfig::new()?;
+    let pane = PaneId::new(1)?;
+    let tracker = PaneTrackedProcesses::default();
+    let cmd = command("codex", 42);
+    let mut frames = String::from("\x1b]7501;state=working\x07");
+    for i in 0..65 {
+        write!(frames, "\x1b]7501;state=blocked:id=c{i}\x07")?;
+    }
+    tracker.observe_test_status(&config, pane, &cmd, frames.as_bytes())?;
+    frames.clear();
+    for i in 0..64 {
+        write!(frames, "\x1b]7501;state=done:id=c{i}\x07")?;
+    }
+    tracker.observe_test_status(&config, pane, &cmd, frames.as_bytes())?;
+    assert_that!(state(&tracker, pane), eq(Some(Busy)));
+    tracker.observe_test_status(&config, pane, &cmd, b"\x1b]7501;state=blocked:id=c64\x07")?;
+    assert_that!(state(&tracker, pane), eq(Some(Unseen)));
+    tracker.observe_test_status(
+        &config,
+        pane,
+        &command("opencode", 43),
+        b"\x1b]7501;state=blocked:id=a\x07",
+    )?;
+    assert_that!(state(&tracker, pane), eq(Some(Seen)));
+    Ok(())
+}
+
+#[test]
+fn test_pane_when_reused_or_untracked_drops_old_status() -> rootcause::Result<()> {
+    let config = MuxrConfig::new()?;
+    let pane = PaneId::new(1)?;
+    let tracker = PaneTrackedProcesses::default();
+    let cmd = command("codex", 42);
+    tracker.observe_test_status(&config, pane, &cmd, b"\x1b]7501;state=blocked\x07")?;
+    tracker.remove_pane(pane);
+    tracker.observe_pane_cmd(&config, pane, &cmd);
+    assert_that!(state(&tracker, pane), eq(Some(Seen)));
+    tracker.observe_test_status(&config, pane, &command("vim", 43), b"\x1b]7501;state=working\x07")?;
+    assert_that!(state(&tracker, pane), eq(None));
+    Ok(())
 }

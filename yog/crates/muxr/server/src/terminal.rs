@@ -1,6 +1,3 @@
-use std::ops::Range;
-use std::time::Instant;
-
 use muxr_config::ScrollbackConfig;
 use muxr_config::ScrollbackDumpStyle;
 use muxr_core::ClientMouseEvent;
@@ -119,53 +116,16 @@ impl TerminalSnapshot {
     }
 }
 
-/// Text candidates starting at each physical row, including any soft-wrapped successors.
-#[derive(Default)]
-#[cfg_attr(test, derive(Debug, Eq, PartialEq))]
-pub struct TerminalTextTail {
-    pub(crate) dmg: Option<ScreenDmg>,
-    pub(crate) screen_mode: TerminalScreenMode,
-    text: String,
-    lines: Vec<Range<usize>>,
-}
-
-impl TerminalTextTail {
-    #[cfg(test)]
-    pub(crate) fn candidate_lines(&self) -> impl DoubleEndedIterator<Item = &str> {
-        self.lines
-            .iter()
-            .filter_map(|range| self.text.get(range.clone()))
-            .map(str::trim_end)
-    }
-
-    /// Each physical-row candidate followed by non-overlapping logical lines below it, retaining right-edge padding.
-    pub(crate) fn candidate_line_spans(&self) -> impl DoubleEndedIterator<Item = impl Iterator<Item = &str>> {
-        self.lines.iter().enumerate().map(move |(index, range)| {
-            let mut previous_end = range.start;
-
-            self.lines.iter().skip(index).filter_map(move |line| {
-                // Soft-wrapped candidates overlap. Their suffix rows must not be appended a second time.
-                if line.start < previous_end {
-                    return None;
-                }
-
-                previous_end = line.end;
-
-                self.text.get(line.clone())
-            })
-        })
-    }
-}
-
-/// Screen text and its dmg stamp are sampled under the same PTY lock.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ScreenDmg {
-    pub(crate) generation: u64,
-    pub(crate) arrived_at: Instant,
+#[derive(Debug, PartialEq, Eq)]
+pub enum AgentSignal {
+    Status(rio_vt::event::ProgramStatus),
+    Prompt,
+    Reset,
+    Title(String),
 }
 
 pub struct TerminalState {
-    dmg: Option<ScreenDmg>,
+    agent_signals: Vec<AgentSignal>,
     input_filter: RioInputFilter,
     control_parser: ControlParser,
     cursor_shape_source: CursorShapeSource,
@@ -178,8 +138,8 @@ pub struct TerminalState {
 impl TerminalState {
     pub fn with_scrollback(size: &TerminalSize, scrollback: ScrollbackConfig) -> Self {
         Self {
-            dmg: None,
             input_filter: RioInputFilter::default(),
+            agent_signals: Vec::new(),
             control_parser: ControlParser::default(),
             cursor_shape_source: CursorShapeSource::Default,
             rendered_viewport: None,
@@ -189,14 +149,24 @@ impl TerminalState {
         }
     }
 
+    pub(crate) fn take_agent_signals(&mut self) -> Vec<AgentSignal> {
+        std::mem::take(&mut self.agent_signals)
+    }
+
+    pub(crate) const fn pending_osc(&self) -> bool {
+        self.input_filter.pending_osc()
+    }
+
+    pub(crate) fn attachment_changed(&mut self) {
+        self.input_filter.invalidate_partial_frame();
+    }
+
     pub fn process(&mut self, bytes: &[u8]) -> TerminalProcessOutcome {
         if bytes.is_empty() {
             return TerminalProcessOutcome::Clean {
                 replies: TerminalReplies::default(),
             };
         }
-
-        let arrived_at = Instant::now();
 
         // Measure this write independently. Grid rows keep their dirty flags until rendered.
         // A pending full redraw also invalidates the previous viewport snapshot.
@@ -211,13 +181,15 @@ impl TerminalState {
         let cursor_visibility_before = self.rio.terminal().cursor().is_visible();
         let mouse_protocol_before = self.mouse_protocol();
 
-        let filtered_input = self.input_filter.process(bytes);
+        let mut markers = Vec::new();
+        let filtered_input = self.input_filter.process_with_markers(bytes, &mut markers);
         let bytes = filtered_input.as_ref();
         let terminal_control = self.control_parser.process(bytes);
 
         let events = self
             .rio
-            .advance_with_alternate_screen_controls(bytes, &terminal_control.alternate_screen);
+            .advance_with_controls(bytes, &terminal_control.alternate_screen, markers);
+        self.agent_signals = events.signals;
 
         let terminal = self.rio.terminal();
 
@@ -261,11 +233,6 @@ impl TerminalState {
             if control::is_cursor_redraw(bytes) {
                 return TerminalProcessOutcome::MetadataDirty { replies };
             }
-
-            self.dmg = Some(ScreenDmg {
-                generation: self.dmg.map_or(1, |dmg| dmg.generation.wrapping_add(1)),
-                arrived_at,
-            });
 
             TerminalProcessOutcome::ScreenDirty { replies }
         } else if mouse_protocol_before != self.mouse_protocol() {
@@ -428,18 +395,6 @@ impl TerminalState {
         dump.extend_from_slice(&alternate_dump);
 
         dump
-    }
-
-    pub(crate) const fn latest_dmg(&self) -> Option<ScreenDmg> {
-        self.dmg
-    }
-
-    /// Read the bottom live rows without moving the viewport or consuming render damage.
-    pub(crate) fn live_tail_text(&self, row_limit: usize) -> TerminalTextTail {
-        TerminalTextTail {
-            dmg: self.dmg,
-            ..render::live_tail_text(self.rio.terminal(), row_limit)
-        }
     }
 
     fn scroll_lines(&mut self, direction: PaneScrollDirection, lines: usize) -> TerminalScrollMove {

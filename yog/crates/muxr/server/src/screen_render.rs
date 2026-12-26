@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use bbtree::unsync::BBTreeMap;
 use muxr_core::ClientMousePosition;
 use muxr_core::LayoutSnapshot;
@@ -20,7 +18,6 @@ use crate::pane::runtime::PaneRuntimeMetadata;
 use crate::pane::runtime::PaneRuntimes;
 use crate::pane::tracked_process::PaneTrackedProcessSnapshot;
 use crate::pane::tracked_process::PaneTrackedProcesses;
-use crate::pane::tracked_process::TrackedProcessAttention;
 use crate::pane::tracked_process::TrackedProcessStateChange;
 use crate::render_state::ClientRenderDmg;
 use crate::render_state::ClientSessionFlow;
@@ -237,13 +234,11 @@ pub async fn handle_cmd_handoff_sample(
         state.config.user_config.as_ref(),
         state.runtimes,
         &pane_ids,
-        Instant::now(),
     )?;
 
     timers.remove_output_activity_sample_panes(&pane_ids)?;
-    timers.sync_tracked_process_quiet_deadline_for_layout(&state.pane_tracked_processes, state.layout)?;
 
-    if changes.state_change() == TrackedProcessStateChange::Changed {
+    if changes == TrackedProcessStateChange::Changed {
         let pane_surface_dirty =
             pane_ids_visible_render_dmg(state.layout, &state.pane_fullscreen, &state.terminal_size, &pane_ids)?;
 
@@ -265,19 +260,14 @@ pub async fn handle_output_activity_sample(
         return Ok(ClientSessionFlow::Continue);
     }
 
-    // The PTY-output turn already recorded activity at the time the bytes arrived. This delayed sample only refreshes
-    // foreground-process discovery; recording visible activity again would let local-echo suppression expire and
-    // extend Busy for output that was already attributed to the user.
+    // A delayed sample refreshes the foreground label only.
     let changes = state.pane_tracked_processes.observe_runtime_pane_cmds(
         state.config.user_config.as_ref(),
         state.runtimes,
         &pane_ids,
-        Instant::now(),
     )?;
 
-    timers.sync_tracked_process_quiet_deadline_for_layout(&state.pane_tracked_processes, state.layout)?;
-
-    if changes.state_change() == TrackedProcessStateChange::Changed {
+    if changes == TrackedProcessStateChange::Changed {
         let pane_surface_dirty =
             pane_ids_visible_render_dmg(state.layout, &state.pane_fullscreen, &state.terminal_size, &pane_ids)?;
 
@@ -302,44 +292,6 @@ pub async fn flush_tracked_process_runtime_layout(
 
     render_dmg.include_dmg(pane_surface_dirty);
     timers.sync_render_deadline(render_dmg)?;
-
-    send_sidebar_layout_if_changed(event_writer, state, layout_snapshot).await
-}
-
-pub async fn flush_pane_attention(
-    timers: &mut ClientTimers,
-    event_writer: &mut impl crate::event_writer::ServerEventSink,
-    state: &mut ClientSessionState<'_>,
-    render_dmg: &mut ClientRenderDmg,
-) -> rootcause::Result<ClientSessionFlow> {
-    let now = Instant::now();
-
-    let process_changes = state.pane_tracked_processes.guard_quiet_deadlines(
-        &state.config.user_config,
-        state.layout,
-        state.runtimes,
-        now,
-    )?;
-
-    let pane_surface_dirty = match state.pane_tracked_processes.mark_quiet_deadlines(state.layout, now)? {
-        TrackedProcessAttention::Unchanged
-            if process_changes.state_change() == TrackedProcessStateChange::Unchanged =>
-        {
-            return Ok(ClientSessionFlow::Continue);
-        }
-        TrackedProcessAttention::Seen | TrackedProcessAttention::Unchanged => ClientRenderDmg::Clean,
-        TrackedProcessAttention::Unseen { pane_ids } => {
-            pane_ids_visible_render_dmg(state.layout, &state.pane_fullscreen, &state.terminal_size, &pane_ids)?
-        }
-    };
-
-    render_dmg.include_dmg(pane_surface_dirty);
-    timers.sync_render_deadline(render_dmg)?;
-    let runtime_metadata = runtime_pane_metadata(state);
-
-    let layout_snapshot = state
-        .layout
-        .snapshot_with_runtime_metadata(&runtime_metadata.pane_snapshot_fields())?;
 
     send_sidebar_layout_if_changed(event_writer, state, layout_snapshot).await
 }
@@ -620,22 +572,18 @@ mod tests {
         let mut layout = SessionLayout::initial(&session, metadata("zsh", 1))?;
         let runtimes = pane_runtime_test_helpers::empty_runtimes();
         let pane_id = PaneId::new(1)?;
-        let mut tracked_processes = PaneTrackedProcesses::default();
+        let tracked_processes = PaneTrackedProcesses::default();
 
         assert_that!(
-            tracked_processes
-                .observe_pane_cmd(
-                    &MuxrConfig::new()?,
-                    pane_id,
-                    &PaneCmdObservation::FgCmd(crate::pane::cmd::FgCmd::from_test_cmd(PaneCmd {
-                        executable: "codex".to_owned(),
-                        path: None,
-                        pid: 42,
-                    })),
-                    Instant::now(),
-                )
-                .state_change()
-                == TrackedProcessStateChange::Changed,
+            tracked_processes.observe_pane_cmd(
+                &MuxrConfig::new()?,
+                pane_id,
+                &PaneCmdObservation::FgCmd(crate::pane::cmd::FgCmd::from_test_cmd(PaneCmd {
+                    executable: "codex".to_owned(),
+                    path: None,
+                    pid: 42,
+                })),
+            ) == TrackedProcessStateChange::Changed,
             eq(true)
         );
 

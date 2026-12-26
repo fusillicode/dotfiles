@@ -1,6 +1,5 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
 
 use bbtree::unsync::BBTreeSet;
 use kanal::Receiver;
@@ -14,14 +13,11 @@ use muxr_core::TerminalSize;
 use muxr_transport::ServerConnection;
 use muxr_transport::ServerRequestReader;
 use rootcause::report;
-use tokio::sync::mpsc::error::TryRecvError;
 use tokio::task::JoinHandle;
 
 use crate::client::heartbeat::HeartbeatStatus;
 use crate::client::heartbeat::HeartbeatTracker;
-use crate::client::quiet::QuietTurn;
 use crate::client::timers::ClientTimers;
-use crate::client::timers::QuietDeadline;
 use crate::keyboard_input::ServerInputMode;
 use crate::pane::cmd::NvimState;
 use crate::pane::cmd::PaneCmdObservation;
@@ -49,10 +45,6 @@ use crate::state::SessionLayout;
 
 #[cfg(test)]
 mod tests;
-
-// A quiet-boundary batch coalesces many PTY wakeup markers into one handler call, but stays small enough to yield back
-// to the request/output select loop before quiet clearing if the channel is full.
-const QUIET_OUTPUT_DRAIN_BATCH_LIMIT: usize = 32;
 
 pub struct ClientSessionState<'a> {
     pub pane_tracked_processes: PaneTrackedProcesses,
@@ -82,11 +74,7 @@ impl ClientSessionState<'_> {
         Ok(open_file_pane_route_for_right_pane(right_pane, nvim_state))
     }
 
-    pub(crate) fn focus_pane_for_open_file(
-        &mut self,
-        pane_id: PaneId,
-        timers: &mut ClientTimers,
-    ) -> rootcause::Result<()> {
+    pub(crate) fn focus_pane_for_open_file(&mut self, pane_id: PaneId) -> rootcause::Result<()> {
         let previous_pane = self.layout.active_pane_id()?;
         self.layout.active_tab_mut()?.focus_pane(pane_id)?;
 
@@ -95,14 +83,11 @@ impl ClientSessionState<'_> {
             crate::state::persisted::write_metadata(&self.config.paths, self.layout)?;
         }
 
-        let _changes = self.pane_tracked_processes.acknowledge_active_pane_attention(
+        self.pane_tracked_processes.acknowledge_active_pane_attention(
             self.config.user_config.as_ref(),
             self.layout,
             self.runtimes,
-            Instant::now(),
         )?;
-
-        timers.sync_tracked_process_quiet_deadline_for_layout(&self.pane_tracked_processes, self.layout)?;
 
         Ok(())
     }
@@ -144,6 +129,8 @@ pub fn attach_pane_sink_to_state(state: &mut ClientSessionState<'_>, pane_id: Pa
         state.pty_event_sender,
         pane_id,
         &output_wakeup_pending,
+        state.config,
+        &state.pane_tracked_processes,
     )?);
 
     Ok(())
@@ -169,16 +156,11 @@ pub async fn handle_client(
 ) -> rootcause::Result<ClientSessionCompletion> {
     crate::screen_render::resize_panes_to_layout(layout, runtimes, &attach_request.terminal_size)?;
     let (pty_event_sender, pty_event_receiver) = kanal::bounded(PANE_OUTPUT_EVENT_CHANNEL_LIMIT);
-    let mut sink_guards = attach_pane_sinks(runtimes, &pty_event_sender)?;
+    let pane_tracked_processes = PaneTrackedProcesses::default();
+    pane_tracked_processes.acknowledge_attention(layout.active_pane_id()?);
+    let mut sink_guards = attach_pane_sinks(runtimes, &pty_event_sender, config, &pane_tracked_processes)?;
     let (mut request_reader, event_writer) = connection.split();
-    let mut pane_tracked_processes = PaneTrackedProcesses::default();
-
-    pane_tracked_processes.observe_all_runtime_pane_cmds(
-        config.user_config.as_ref(),
-        layout,
-        runtimes,
-        Instant::now(),
-    )?;
+    pane_tracked_processes.observe_runtime_pane_cmds(&config.user_config, runtimes, &layout.pane_ids())?;
 
     let mut render_worker = RenderWorker::default();
     let mut event_writer = render_worker.attach_writer(event_writer, config.client_write_timeout)?;
@@ -322,7 +304,6 @@ pub async fn handle_reaped_panes(
             }
 
             crate::pane::focus::write_active_pane_focus_events(previous_pane_before_restore, state)?;
-            acknowledge_active_tracked_process(state)?;
 
             match crate::screen_render::send_layout_and_baseline(event_writer, state).await? {
                 ClientSessionFlow::Continue => Ok(ReapedPanes::LayoutChanged),
@@ -330,10 +311,6 @@ pub async fn handle_reaped_panes(
             }
         }
         ReapResult::Removed { pane_ids } => {
-            for pane_id in &pane_ids {
-                remove_live_pane_tracking(state, timers, *pane_id)?;
-            }
-
             // Keep the common single-pane reap allocation-free. Batched reaps build membership once so cleanup does
             // not become sink_guards * removed_panes work.
             match pane_ids.as_slice() {
@@ -345,6 +322,12 @@ pub async fn handle_reaped_panes(
                 }
             }
 
+            // Drop the sinks before removing records. A final PTY read must finish
+            // before a pane ID can be reused by a subsequent split.
+            for pane_id in &pane_ids {
+                remove_live_pane_tracking(state, timers, *pane_id)?;
+            }
+
             let previous_pane =
                 if restored_editor.status() == crate::scrollback_editor::ScrollbackEditorRestoreStatus::Restored {
                     previous_pane_before_restore
@@ -353,7 +336,6 @@ pub async fn handle_reaped_panes(
                 };
 
             crate::pane::focus::write_active_pane_focus_events(previous_pane, state)?;
-            acknowledge_active_tracked_process(state)?;
 
             match crate::screen_render::resize_panes_and_render(event_writer, state).await? {
                 ClientSessionFlow::Continue => Ok(ReapedPanes::LayoutChanged),
@@ -361,16 +343,6 @@ pub async fn handle_reaped_panes(
             }
         }
     }
-}
-
-pub fn acknowledge_active_tracked_process(
-    state: &mut ClientSessionState<'_>,
-) -> rootcause::Result<crate::pane::tracked_process::TrackedProcessChanges> {
-    let active_pane = state.layout.active_pane_id()?;
-
-    // Close/reap fallback focus is not a runtime sample. Only acknowledge already-known attention here; command
-    // observation stays with output and explicit focus paths so a transient shell sample cannot clear unrelated work.
-    Ok(state.pane_tracked_processes.acknowledge_attention(active_pane))
 }
 
 struct ClientPtySink {
@@ -388,21 +360,17 @@ fn open_file_pane_route_for_right_pane(right_pane: PaneTreeRightPane, nvim_state
     }
 }
 
-fn attach_pane_sinks(runtimes: &PaneRuntimes, sender: &Sender<PtyEvent>) -> rootcause::Result<Vec<ClientPtySink>> {
-    let output_wakeup_pending = Arc::new(AtomicBool::new(false));
-
+fn attach_pane_sinks(
+    runtimes: &PaneRuntimes,
+    sender: &Sender<PtyEvent>,
+    config: &ServerConfig,
+    processes: &PaneTrackedProcesses,
+) -> rootcause::Result<Vec<ClientPtySink>> {
+    let gate = Arc::new(AtomicBool::new(false));
     runtimes
         .pane_ids()
         .into_iter()
-        .map(|pane_id| {
-            Ok(ClientPtySink {
-                guard: runtimes
-                    .handle(pane_id)?
-                    .attach_sink_with_output_wakeup(sender.clone(), Arc::clone(&output_wakeup_pending)),
-                pane_id,
-                output_wakeup_pending: Arc::clone(&output_wakeup_pending),
-            })
-        })
+        .map(|pane| attach_pane_sink(runtimes, sender, pane, &gate, config, processes))
         .collect()
 }
 
@@ -411,11 +379,13 @@ fn attach_pane_sink(
     sender: &Sender<PtyEvent>,
     pane_id: PaneId,
     output_wakeup_pending: &Arc<AtomicBool>,
+    config: &ServerConfig,
+    processes: &PaneTrackedProcesses,
 ) -> rootcause::Result<ClientPtySink> {
+    let handle = runtimes.handle(pane_id)?;
+    let observer = processes.observer(Arc::clone(&config.user_config), pane_id, &handle);
     Ok(ClientPtySink {
-        guard: runtimes
-            .handle(pane_id)?
-            .attach_sink_with_output_wakeup(sender.clone(), Arc::clone(output_wakeup_pending)),
+        guard: handle.attach_observer(sender.clone(), Arc::clone(output_wakeup_pending), observer),
         pane_id,
         output_wakeup_pending: Arc::clone(output_wakeup_pending),
     })
@@ -424,12 +394,12 @@ fn attach_pane_sink(
 fn remove_pane_client_resources(state: &mut ClientSessionState<'_>, pane_id: PaneId) {
     // This cleanup is used during attach/session teardown paths without live client timers.
     state.sink_guards.retain(|sink| sink.pane_id != pane_id);
-    // Pane IDs are allocated from the live layout max, so a removed high ID can be reused before the next quiet sweep.
+    // Pane IDs are allocated from the live layout max, so a removed high ID can be reused on the next split.
     state.pane_tracked_processes.remove_pane(pane_id);
 }
 
 fn remove_live_pane_tracking(
-    state: &mut ClientSessionState<'_>,
+    state: &ClientSessionState<'_>,
     timers: &mut ClientTimers,
     pane_id: PaneId,
 ) -> rootcause::Result<()> {
@@ -489,28 +459,6 @@ async fn run_client_session(
     .await
 }
 
-#[cfg(test)]
-async fn run_test_client_session(
-    request_reader: &mut ServerRequestReader,
-    event_writer: &mut impl crate::event_writer::ServerEventSink,
-    state: &mut ClientSessionState<'_>,
-    pty_event_receiver: &mut tokio::sync::mpsc::Receiver<SessionPaneOutputMessage>,
-    select_bias: ClientSessionSelectBias,
-) -> rootcause::Result<()> {
-    let result = crate::client::session::run_client_session_loop(
-        request_reader,
-        event_writer,
-        state,
-        pty_event_receiver,
-        select_bias,
-    )
-    .await;
-
-    state.render_worker.shutdown().await?;
-
-    result
-}
-
 #[expect(
     clippy::too_many_lines,
     reason = "the two biased select branches keep request/output priority ordering explicit"
@@ -523,10 +471,8 @@ async fn run_client_session_loop(
     mut select_bias: ClientSessionSelectBias,
 ) -> rootcause::Result<()> {
     let mut timers = ClientTimers::new(state.config)?;
-    timers.sync_tracked_process_quiet_deadline_for_layout(&state.pane_tracked_processes, state.layout)?;
     let mut heartbeat = HeartbeatTracker::default();
     let mut render_dmg = ClientRenderDmg::Clean;
-    let mut quiet_turn = QuietTurn::default();
 
     loop {
         if heartbeat.sync_delivery() == ClientSessionFlow::Disconnect {
@@ -544,52 +490,6 @@ async fn run_client_session_loop(
         }
 
         timers.sync_render_deadline(&render_dmg)?;
-        let ready_quiet = quiet_turn.take_ready(timers.tracked_process_quiet_deadline());
-        let mut skip_quiet_this_turn = false;
-
-        if ready_quiet == QuietTurn::DrainBeforeClear {
-            match drain_queued_output_before_quiet(
-                pty_event_receiver,
-                event_writer,
-                state,
-                &mut timers,
-                &mut render_dmg,
-            )
-            .await?
-            {
-                OutputDrain::NoOutput => {}
-                OutputDrain::Output => select_bias = ClientSessionSelectBias::Request,
-                OutputDrain::BatchLimitReached => {
-                    select_bias = ClientSessionSelectBias::Request;
-                    // A full drain batch means output stayed hot. Re-arm quiet so requests get a turn before Busy can
-                    // clear.
-                    quiet_turn.defer_if_elapsed(timers.tracked_process_quiet_deadline());
-                    skip_quiet_this_turn = true;
-                }
-                OutputDrain::Detached => return Ok(()),
-            }
-        }
-
-        if !skip_quiet_this_turn
-            && ready_quiet == QuietTurn::DrainBeforeClear
-            && timers.tracked_process_quiet_deadline() == crate::client::timers::QuietDeadline::Elapsed
-        {
-            if handle_session_runtime_timer_message(
-                SessionRuntimeTimerMessage::TrackedProcessQuietDeadlineReached,
-                event_writer,
-                state,
-                &mut timers,
-                &mut heartbeat,
-                &mut render_dmg,
-            )
-            .await?
-                == ClientSessionFlow::Disconnect
-            {
-                return Ok(());
-            }
-
-            continue;
-        }
 
         if select_bias == ClientSessionSelectBias::Request {
             tokio::select! {
@@ -641,24 +541,10 @@ async fn run_client_session_loop(
                         return Ok(());
                     }
                     select_bias = ClientSessionSelectBias::Output;
-                    quiet_turn.defer_if_elapsed(timers.tracked_process_quiet_deadline());
                 },
                 event = pty_event_receiver.recv() => {
                     select_bias = ClientSessionSelectBias::Request;
                     if crate::pty_output::handle_pane_output_message(event, event_writer, state, &mut timers, &mut render_dmg).await? == ClientSessionFlow::Disconnect {
-                        return Ok(());
-                    }
-                    quiet_turn.defer_if_elapsed(timers.tracked_process_quiet_deadline());
-                },
-                () = timers.tracked_process_quiet_sleep.as_mut() => {
-                    if self::handle_session_runtime_timer_message(
-                        SessionRuntimeTimerMessage::TrackedProcessQuietDeadlineReached,
-                        event_writer,
-                        state,
-                        &mut timers,
-                        &mut heartbeat,
-                        &mut render_dmg,
-                    ).await? == ClientSessionFlow::Disconnect {
                         return Ok(());
                     }
                 },
@@ -713,7 +599,6 @@ async fn run_client_session_loop(
                     if crate::pty_output::handle_pane_output_message(event, event_writer, state, &mut timers, &mut render_dmg).await? == ClientSessionFlow::Disconnect {
                         return Ok(());
                     }
-                    quiet_turn.defer_if_elapsed(timers.tracked_process_quiet_deadline());
                 },
                 request = request_reader.recv_request() => {
                     let message = SessionClientMessage::from_request(request?);
@@ -721,88 +606,10 @@ async fn run_client_session_loop(
                         return Ok(());
                     }
                     select_bias = ClientSessionSelectBias::Output;
-                    quiet_turn.defer_if_elapsed(timers.tracked_process_quiet_deadline());
-                },
-                () = timers.tracked_process_quiet_sleep.as_mut() => {
-                    if self::handle_session_runtime_timer_message(
-                        SessionRuntimeTimerMessage::TrackedProcessQuietDeadlineReached,
-                        event_writer,
-                        state,
-                        &mut timers,
-                        &mut heartbeat,
-                        &mut render_dmg,
-                    ).await? == ClientSessionFlow::Disconnect {
-                        return Ok(());
-                    }
                 },
             }
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum OutputDrain {
-    NoOutput,
-    Output,
-    BatchLimitReached,
-    Detached,
-}
-
-async fn drain_queued_output_before_quiet(
-    pty_event_receiver: &mut tokio::sync::mpsc::Receiver<SessionPaneOutputMessage>,
-    event_writer: &mut impl crate::event_writer::ServerEventSink,
-    state: &mut ClientSessionState<'_>,
-    timers: &mut ClientTimers,
-    render_dmg: &mut ClientRenderDmg,
-) -> rootcause::Result<OutputDrain> {
-    let mut pane_exited = false;
-    let mut pane_output_ready = false;
-    let mut batch_limit_reached = false;
-
-    for remaining_events in (1..=QUIET_OUTPUT_DRAIN_BATCH_LIMIT).rev() {
-        match pty_event_receiver.try_recv() {
-            Ok(SessionPaneOutputMessage::PaneExited) => pane_exited = true,
-            Ok(SessionPaneOutputMessage::PaneOutputReady) => pane_output_ready = true,
-            Err(TryRecvError::Empty) => break,
-            Err(TryRecvError::Disconnected) => {
-                if !pane_exited && !pane_output_ready {
-                    if crate::pty_output::handle_pane_output_message(None, event_writer, state, timers, render_dmg)
-                        .await?
-                        == ClientSessionFlow::Continue
-                    {
-                        return Ok(OutputDrain::NoOutput);
-                    }
-
-                    return Ok(OutputDrain::Detached);
-                }
-
-                break;
-            }
-        }
-
-        batch_limit_reached = remaining_events == 1;
-    }
-
-    let event = if pane_output_ready {
-        // PTY wakeups are sticky hints. One output-ready pass drains dirty panes, title changes, and exits.
-        Some(SessionPaneOutputMessage::PaneOutputReady)
-    } else if pane_exited {
-        Some(SessionPaneOutputMessage::PaneExited)
-    } else {
-        return Ok(OutputDrain::NoOutput);
-    };
-
-    if crate::pty_output::handle_pane_output_message(event, event_writer, state, timers, render_dmg).await?
-        == ClientSessionFlow::Disconnect
-    {
-        return Ok(OutputDrain::Detached);
-    }
-
-    if batch_limit_reached && timers.tracked_process_quiet_deadline() == QuietDeadline::Elapsed {
-        return Ok(OutputDrain::BatchLimitReached);
-    }
-
-    Ok(OutputDrain::Output)
 }
 
 async fn handle_session_runtime_timer_message(
@@ -827,19 +634,6 @@ async fn handle_session_runtime_timer_message(
         }
         SessionRuntimeTimerMessage::CmdHandoffSampleReady => {
             crate::screen_render::handle_cmd_handoff_sample(timers, event_writer, state, render_dmg).await
-        }
-        SessionRuntimeTimerMessage::TrackedProcessQuietDeadlineReached => {
-            timers.disable_tracked_process_quiet_sleep()?;
-
-            if crate::screen_render::flush_pane_attention(timers, event_writer, state, render_dmg).await?
-                == ClientSessionFlow::Disconnect
-            {
-                return Ok(ClientSessionFlow::Disconnect);
-            }
-
-            timers.sync_tracked_process_quiet_deadline_for_layout(&state.pane_tracked_processes, state.layout)?;
-
-            Ok(ClientSessionFlow::Continue)
         }
     }
 }

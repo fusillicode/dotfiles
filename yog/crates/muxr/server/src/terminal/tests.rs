@@ -712,3 +712,65 @@ fn snapshot_text(snapshot: &TerminalSnapshot) -> String {
         .flat_map(|row| row.cells().iter().map(RenderCell::text))
         .collect()
 }
+
+#[rstest::rstest]
+#[case::bell("\x07")]
+#[case::st("\x1b\\")]
+fn test_program_status_when_query_is_fragmented_replies_once_with_same_terminator(
+    #[case] end: &str,
+) -> rootcause::Result<()> {
+    let mut terminal = terminal_state(&terminal_size()?);
+    assert_replies_eq(&terminal.process(b"\x1b]7501;").into_replies(), &[]);
+    terminal.attachment_changed();
+    let reply = format!("\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth{end}");
+    assert_replies_eq(
+        &terminal.process(format!("?{end}").as_bytes()).into_replies(),
+        &[reply.into_bytes()],
+    );
+    assert_that!(terminal.take_agent_signals(), eq(Vec::new()));
+    Ok(())
+}
+
+#[rstest::rstest]
+#[case::bell("\x07")]
+#[case::st("\x1b\\")]
+fn test_program_status_when_frame_reaches_limit_accepts_only_complete_valid_frames(
+    #[case] end: &str,
+) -> rootcause::Result<()> {
+    let mut terminal = terminal_state(&terminal_size()?);
+    let prefix = "\x1b]7501;state=working:x=";
+    for (size, count) in [(4096_usize, 1), (4097, 0), (10000, 0), (4096, 1)] {
+        let padding = "a".repeat(size.saturating_sub(prefix.len()).saturating_sub(end.len()));
+        let bytes = format!("{prefix}{padding}{end}");
+        assert_replies_eq(&terminal.process(bytes.as_bytes()).into_replies(), &[]);
+        assert_that!(terminal.take_agent_signals().len(), eq(count));
+    }
+    Ok(())
+}
+
+#[test]
+fn test_program_status_when_reports_and_prompts_are_interleaved_preserves_order_and_screen() -> rootcause::Result<()> {
+    let mut terminal = terminal_state(&terminal_size()?);
+    let _outcome = terminal.process(b"hello\x1b]2;original\x07");
+    let before = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
+    let outcome = terminal.process(b"\x1b]7501;state=working:app=codex\x1b\\\x1b]133;A\x07\x1b]133;AA\x07\x1b]133;N;x\x07\x1b]7501;state=invalid\x07");
+    assert_replies_eq(&outcome.into_replies(), &[]);
+    let signals = terminal.take_agent_signals();
+    assert_that!(
+        matches!(signals.as_slice(), [AgentSignal::Status(status), AgentSignal::Prompt, AgentSignal::Prompt] if status.state == rio_vt::event::ProgramState::Working),
+        eq(true)
+    );
+    assert_that!(terminal.render_snapshot(TerminalSnapshotScope::Full)?, eq(before));
+    assert_that!(terminal.title(), eq(Some("original".to_owned())));
+    Ok(())
+}
+
+#[test]
+fn test_title_when_truncated_or_osc_two_does_not_emit_agent_signal() -> rootcause::Result<()> {
+    let mut terminal = terminal_state(&terminal_size()?);
+    let bytes = format!("\x1b]0;{}\x07\x1b]2;chat - ✅ Ready\x07", "x".repeat(9000));
+    let _outcome = terminal.process(bytes.as_bytes());
+    assert_that!(terminal.take_agent_signals(), eq(Vec::new()));
+    assert_that!(terminal.title(), eq(Some("chat - ✅ Ready".to_owned())));
+    Ok(())
+}

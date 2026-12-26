@@ -1,5 +1,7 @@
 use smallvec::SmallVec;
 
+use crate::terminal::AgentSignal;
+
 const DCS_HEADER_LIMIT: usize = 64;
 const CSI_SEQUENCE_LIMIT: usize = 256;
 const ESCAPE: u8 = b'\x1b';
@@ -23,13 +25,38 @@ impl AsRef<[u8]> for FilteredInput<'_> {
 #[derive(Default)]
 pub(in crate::terminal) struct RioInputFilter {
     c1_normalizer: C1Normalizer,
+    markers: Vec<(usize, AgentSignal)>,
+    stale_frame: bool,
     output: Vec<u8>,
     pending: SmallVec<[u8; DCS_HEADER_LIMIT]>,
     state: InputFilterState,
 }
 
 impl RioInputFilter {
-    pub(in crate::terminal) fn process<'a>(&'a mut self, bytes: &'a [u8]) -> FilteredInput<'a> {
+    pub(in crate::terminal) const fn pending_osc(&self) -> bool {
+        matches!(
+            self.state,
+            InputFilterState::Escape
+                | InputFilterState::OscPrefix
+                | InputFilterState::BufferedOsc { .. }
+                | InputFilterState::BufferedOscEscape { .. }
+        )
+    }
+
+    pub(in crate::terminal) fn invalidate_partial_frame(&mut self) {
+        self.stale_frame = self.state != InputFilterState::Ground;
+    }
+
+    #[cfg(test)]
+    fn process<'a>(&'a mut self, bytes: &'a [u8]) -> FilteredInput<'a> {
+        self.process_with_markers(bytes, &mut Vec::new())
+    }
+
+    pub(in crate::terminal) fn process_with_markers<'a>(
+        &'a mut self,
+        bytes: &'a [u8],
+        markers: &mut Vec<(usize, AgentSignal)>,
+    ) -> FilteredInput<'a> {
         let normalized = self.c1_normalizer.normalize(bytes);
 
         if normalized.is_none() && self.state == InputFilterState::Ground && !bytes.contains(&ESCAPE) {
@@ -42,8 +69,12 @@ impl RioInputFilter {
 
         for byte in bytes {
             self.process_byte(*byte);
+            if self.state == InputFilterState::Ground {
+                self.stale_frame = false;
+            }
         }
 
+        std::mem::swap(markers, &mut self.markers);
         FilteredInput::Filtered(&self.output)
     }
 
@@ -343,7 +374,7 @@ impl RioInputFilter {
         };
 
         match command {
-            b"0" | b"2" | b"8" | b"50" => OscCommandHandling::Passthrough,
+            b"0" | b"2" | b"8" | b"50" | b"133" | b"7501" => OscCommandHandling::Passthrough,
             _ => OscCommandHandling::Discard,
         }
     }
@@ -353,7 +384,7 @@ impl RioInputFilter {
             self.pending.clear();
             self.state = InputFilterState::Ground;
         } else if is_bell_terminator(last_byte, StringTerminator::BellOrStringTerminator) {
-            self.flush_pending();
+            self.finish_osc(true);
             self.state = InputFilterState::Ground;
         } else if last_byte == ESCAPE {
             self.state = InputFilterState::BufferedOscEscape {
@@ -376,7 +407,7 @@ impl RioInputFilter {
 
         if is_bell_terminator(byte, StringTerminator::BellOrStringTerminator) {
             self.pending.push(byte);
-            self.flush_pending();
+            self.finish_osc(true);
             self.state = InputFilterState::Ground;
 
             return;
@@ -391,7 +422,7 @@ impl RioInputFilter {
 
         if remaining == 0 {
             self.pending.extend_from_slice(b"\x1b\\");
-            self.flush_pending();
+            self.finish_osc(false);
             self.state = InputFilterState::DiscardString(StringTerminator::BellOrStringTerminator);
 
             return;
@@ -407,14 +438,14 @@ impl RioInputFilter {
     fn process_buffered_osc_escape(&mut self, byte: u8, _remaining: usize) {
         if byte == b'\\' {
             self.pending.push(byte);
-            self.flush_pending();
+            self.finish_osc(true);
             self.state = InputFilterState::Ground;
 
             return;
         }
 
         self.pending.push(b'\\');
-        self.flush_pending();
+        self.finish_osc(false);
         self.pending.push(ESCAPE);
         self.state = InputFilterState::Escape;
         self.process_escape(byte);
@@ -531,7 +562,43 @@ impl RioInputFilter {
         };
     }
 
+    fn finish_osc(&mut self, complete: bool) {
+        let frame = self.pending.as_slice();
+        let body = frame
+            .strip_suffix(b"\x07")
+            .or_else(|| frame.strip_suffix(b"\x1b\\"))
+            .unwrap_or(frame);
+        let query = body == b"\x1b]7501;?";
+        if self.stale_frame && !query && !body.starts_with(b"\x1b]8;") && !body.starts_with(b"\x1b]50;") {
+            self.pending.clear();
+            return;
+        }
+        if let Some(params) = body.strip_prefix(b"\x1b]133;") {
+            if complete && matches!(params.split(|byte| *byte == b';').next(), Some(b"A" | b"N")) {
+                self.markers.push((self.output.len(), AgentSignal::Prompt));
+            }
+            self.pending.clear();
+            return;
+        }
+        if frame.starts_with(b"\x1b]7501;") && (!complete || frame.len() > 4096) {
+            self.pending.clear();
+            return;
+        }
+        if complete
+            && let Some(title) = body.strip_prefix(b"\x1b]0;")
+            && let Ok(title) = std::str::from_utf8(title)
+        {
+            self.markers
+                .push((self.output.len(), AgentSignal::Title(title.to_owned())));
+        }
+        self.flush_pending();
+    }
+
     fn flush_pending(&mut self) {
+        if !self.stale_frame && self.pending.as_slice() == b"\x1bc" {
+            // Rio emits ProgramStatus::Reset only after a native report. Titles need RIS too.
+            self.markers.push((self.output.len(), AgentSignal::Reset));
+        }
         self.output.extend_from_slice(&self.pending);
         self.pending.clear();
     }

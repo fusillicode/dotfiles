@@ -9,8 +9,13 @@ use crate::pane::borders::BorderRenderMode;
 use crate::pane::focus::PaneFocusDirection;
 use crate::pane::resize::PaneResizeDirection;
 use crate::pane::split::PaneSplitAxis;
-use crate::pane::tracked_process::TrackedProcessUserInteraction;
 use crate::terminal::TerminalKeyboardProtocol;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CommandInput {
+    MayEcho,
+    Submit,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ClientCmd {
@@ -140,20 +145,20 @@ impl From<ServerInputMode> for BorderRenderMode {
     }
 }
 
-impl From<&[u8]> for TrackedProcessUserInteraction {
+impl From<&[u8]> for CommandInput {
     fn from(bytes: &[u8]) -> Self {
         if bytes.contains(&b'\r') || bytes.contains(&b'\n') {
-            Self::StartsTrackedProcessWork
+            Self::Submit
         } else {
             Self::MayEcho
         }
     }
 }
 
-impl TrackedProcessUserInteraction {
+impl CommandInput {
     pub fn from_key_input(key: &ClientKey, bytes: &[u8]) -> Self {
         if matches!(key.code, ClientKeyCode::Enter) && key.modifiers == ClientKeyModifiers::NONE {
-            Self::StartsTrackedProcessWork
+            Self::Submit
         } else {
             Self::from(bytes)
         }
@@ -353,14 +358,14 @@ mod tests {
     use super::*;
 
     #[rstest::rstest]
-    #[case::typing(b"abc", TrackedProcessUserInteraction::MayEcho)]
-    #[case::enter(b"\r", TrackedProcessUserInteraction::StartsTrackedProcessWork)]
-    #[case::input_with_newline(b"one\ntwo", TrackedProcessUserInteraction::StartsTrackedProcessWork)]
+    #[case::typing(b"abc", CommandInput::MayEcho)]
+    #[case::enter(b"\r", CommandInput::Submit)]
+    #[case::input_with_newline(b"one\ntwo", CommandInput::Submit)]
     fn test_input_interaction_when_bytes_vary_classifies_prompt_submission(
         #[case] bytes: &[u8],
-        #[case] expected: TrackedProcessUserInteraction,
+        #[case] expected: CommandInput,
     ) {
-        assert_that!(TrackedProcessUserInteraction::from(bytes), eq(expected));
+        assert_that!(CommandInput::from(bytes), eq(expected));
     }
 
     #[rstest::rstest]
@@ -476,19 +481,19 @@ mod tests {
     #[case::plain_enter(
         self::key(ClientKeyCode::Enter, ClientKeyModifiers::NONE, b"\x1b[13u"),
         b"\x1b[13u",
-        TrackedProcessUserInteraction::StartsTrackedProcessWork
+        CommandInput::Submit
     )]
     #[case::shift_enter(
         self::key(ClientKeyCode::Enter, ClientKeyModifiers::SHIFT, b"\x1b[13;2u"),
         b"\x1b[13;2u",
-        TrackedProcessUserInteraction::MayEcho
+        CommandInput::MayEcho
     )]
     fn test_key_input_interaction_when_key_varies_classifies_prompt_submission(
         #[case] key: ClientKey,
         #[case] bytes: &[u8],
-        #[case] expected: TrackedProcessUserInteraction,
+        #[case] expected: CommandInput,
     ) {
-        assert_that!(TrackedProcessUserInteraction::from_key_input(&key, bytes), eq(expected));
+        assert_that!(CommandInput::from_key_input(&key, bytes), eq(expected));
     }
 
     #[rstest::rstest]

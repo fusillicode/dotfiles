@@ -1,7 +1,6 @@
 use std::mem;
 use std::pin::Pin;
 use std::time::Duration;
-use std::time::Instant;
 
 use bbtree::unsync::BBTreeMap;
 use bbtree::unsync::BBTreeSet;
@@ -12,10 +11,8 @@ use tokio::time;
 use tokio::time::Interval;
 use tokio::time::Sleep;
 
-use crate::pane::tracked_process::PaneTrackedProcesses;
 use crate::render_state::ClientRenderDmg;
 use crate::server::ServerConfig;
-use crate::state::SessionLayout;
 
 const CMD_HANDOFF_SAMPLE_DELAY: Duration = Duration::from_millis(50);
 const OUTPUT_ACTIVITY_SAMPLE_DELAY: Duration = Duration::from_millis(500);
@@ -23,7 +20,6 @@ const INTERACTIVE_RENDER_BOOST_FOR: Duration = Duration::from_millis(250);
 const INTERACTIVE_RENDER_FRAME_INTERVAL: Duration = Duration::from_millis(10);
 const RENDER_FRAME_INTERVAL: Duration = Duration::from_millis(16);
 const SLEEP_DISABLED_FOR: Duration = Duration::from_hours(24);
-const TRACKED_PROCESS_QUIET_SETTLE_DELAY: Duration = Duration::from_millis(10);
 
 pub struct ClientTimers {
     pub cmd_handoff_sample: Pin<Box<Sleep>>,
@@ -34,8 +30,6 @@ pub struct ClientTimers {
     last_render_at: Option<tokio::time::Instant>,
     render_deadline: Option<tokio::time::Instant>,
     pub render_sleep: Pin<Box<Sleep>>,
-    tracked_process_quiet_deadline: Option<Instant>,
-    pub tracked_process_quiet_sleep: Pin<Box<Sleep>>,
     pub heartbeat: Interval,
 }
 
@@ -54,8 +48,6 @@ impl ClientTimers {
             last_render_at: None,
             render_deadline: None,
             render_sleep: Box::pin(time::sleep_until(disabled_sleep_deadline()?)),
-            tracked_process_quiet_deadline: None,
-            tracked_process_quiet_sleep: Box::pin(time::sleep_until(disabled_sleep_deadline()?)),
             heartbeat: time::interval_at(heartbeat_start, config.client_heartbeat_interval),
         })
     }
@@ -146,34 +138,6 @@ impl ClientTimers {
         self.render_sleep.as_mut().reset(disabled_sleep_deadline()?);
 
         Ok(())
-    }
-
-    pub fn sync_tracked_process_quiet_deadline_for_layout(
-        &mut self,
-        pane_tracked_processes: &PaneTrackedProcesses,
-        layout: &SessionLayout,
-    ) -> rootcause::Result<()> {
-        // The quiet deadline is focus-sensitive: focused input can extend Busy, while unfocused panes use only tracked
-        // output/activity. Resync after active-pane changes so the sleep cannot keep using the old focused deadline.
-        self.sync_tracked_process_quiet_deadline(pane_tracked_processes.next_quiet_deadline(layout)?)
-    }
-
-    pub fn disable_tracked_process_quiet_sleep(&mut self) -> rootcause::Result<()> {
-        self.tracked_process_quiet_deadline = None;
-
-        self.tracked_process_quiet_sleep
-            .as_mut()
-            .reset(disabled_sleep_deadline()?);
-
-        Ok(())
-    }
-
-    pub fn tracked_process_quiet_deadline(&self) -> QuietDeadline {
-        if tokio::time::Instant::now() >= self.tracked_process_quiet_sleep.deadline() {
-            QuietDeadline::Elapsed
-        } else {
-            QuietDeadline::Pending
-        }
     }
 
     pub(crate) fn schedule_output_activity_samples(&mut self, pane_ids: &[PaneId]) -> rootcause::Result<()> {
@@ -276,28 +240,6 @@ impl ClientTimers {
         self.render_sleep.as_mut().reset(deadline);
     }
 
-    fn sync_tracked_process_quiet_deadline(&mut self, deadline: Option<Instant>) -> rootcause::Result<()> {
-        if self.tracked_process_quiet_deadline == deadline {
-            return Ok(());
-        }
-
-        self.tracked_process_quiet_deadline = deadline;
-
-        let deadline = deadline.map_or_else(crate::client::timers::disabled_sleep_deadline, |deadline| {
-            // Socket/PTY readiness can lag one poll behind an already-ready sleep. Fire the one-shot slightly after the
-            // logical quiet deadline so boundary input/output gets a normal select turn before we clear Busy.
-            let deadline = deadline
-                .checked_add(TRACKED_PROCESS_QUIET_SETTLE_DELAY)
-                .ok_or_else(|| report!("Tracked-process quiet sleep deadline overflowed"))?;
-
-            Ok(tokio::time::Instant::from_std(deadline))
-        })?;
-
-        self.tracked_process_quiet_sleep.as_mut().reset(deadline);
-
-        Ok(())
-    }
-
     fn sync_output_activity_sample_sleep(&mut self) -> rootcause::Result<()> {
         let deadline = self.output_activity_sample_panes.values().copied().min();
 
@@ -307,12 +249,6 @@ impl ClientTimers {
 
         Ok(())
     }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum QuietDeadline {
-    Elapsed,
-    Pending,
 }
 
 fn disabled_sleep_deadline() -> rootcause::Result<tokio::time::Instant> {
@@ -624,155 +560,5 @@ mod tests {
         assert_that!(timers.render_sleep.deadline(), gt(scheduled_deadline));
 
         Ok(())
-    }
-
-    #[tokio::test]
-    async fn test_client_timers_when_tracked_process_quiet_sleep_is_disabled_resets_without_deadline()
-    -> rootcause::Result<()> {
-        let tempdir = tempfile::tempdir()?;
-        let config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
-        let mut timers = ClientTimers::new(&config)?;
-        let disabled_deadline = timers.tracked_process_quiet_sleep.deadline();
-
-        timers.disable_tracked_process_quiet_sleep()?;
-
-        assert_that!(timers.tracked_process_quiet_deadline, eq(None));
-        assert_that!(
-            timers.tracked_process_quiet_sleep.deadline() > disabled_deadline,
-            eq(true)
-        );
-
-        Ok(())
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn test_client_timers_when_active_pane_removal_drops_tracked_process_quiet_deadline() -> rootcause::Result<()>
-    {
-        let tempdir = tempfile::tempdir()?;
-        let config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
-        let mut timers = ClientTimers::new(&config)?;
-        let mut layout = layout(&config)?;
-        let pane_id = PaneId::new(1)?;
-        let other_pane_id = PaneId::new(2)?;
-        layout.active_tab_mut()?.focus_pane(pane_id)?;
-        let mut pane_tracked_processes = PaneTrackedProcesses::default();
-        let then = Instant::now();
-
-        pane_tracked_processes.observe_pane_cmd(
-            config.user_config.as_ref(),
-            pane_id,
-            &fg_tracked_process("claude"),
-            then,
-        );
-
-        pane_tracked_processes.record_user_interaction(
-            &layout,
-            pane_id,
-            crate::pane::tracked_process::TrackedProcessUserInteraction::MayEcho,
-            instant_after(then, Duration::from_secs(2))?,
-        )?;
-
-        timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
-
-        assert_that!(
-            timers.tracked_process_quiet_deadline,
-            eq(Some(self::instant_after(then, Duration::from_secs(5))?))
-        );
-        assert_that!(
-            timers.tracked_process_quiet_sleep.deadline(),
-            eq(self::tracked_process_quiet_sleep_deadline(
-                then,
-                Duration::from_secs(5)
-            )?)
-        );
-
-        let focused_deadline = timers.tracked_process_quiet_sleep.deadline();
-
-        layout.remove_exited_pane(pane_id, 0, successful_exit_status())?;
-
-        assert_that!(layout.active_pane_id()?, eq(other_pane_id));
-
-        timers.sync_tracked_process_quiet_deadline_for_layout(&pane_tracked_processes, &layout)?;
-
-        assert_that!(timers.tracked_process_quiet_deadline, eq(None));
-        assert_that!(
-            timers.tracked_process_quiet_sleep.deadline() > focused_deadline,
-            eq(true)
-        );
-
-        Ok(())
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn test_client_timers_when_quiet_sleep_is_unpolled_reports_passed_deadline() -> rootcause::Result<()> {
-        let tempdir = tempfile::tempdir()?;
-        let config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
-        let mut timers = ClientTimers::new(&config)?;
-
-        timers
-            .tracked_process_quiet_sleep
-            .as_mut()
-            .reset(tokio::time::Instant::now() + Duration::from_millis(1));
-
-        assert_that!(timers.tracked_process_quiet_deadline(), eq(QuietDeadline::Pending));
-
-        tokio::time::advance(Duration::from_millis(1)).await;
-
-        assert_that!(timers.tracked_process_quiet_deadline(), eq(QuietDeadline::Elapsed));
-
-        Ok(())
-    }
-
-    fn layout(config: &crate::server::ServerConfig) -> rootcause::Result<SessionLayout> {
-        let mut layout = SessionLayout::initial(&config.session, metadata("sh", 1))?;
-
-        layout.split_active_pane(
-            config.user_config.layout,
-            metadata("sh", 2),
-            crate::pane::split::PaneSplitAxis::Vertical,
-        )?;
-
-        Ok(layout)
-    }
-
-    fn metadata(cmd_label: &str, started_at: u64) -> crate::state::SessionMetadata {
-        crate::state::SessionMetadata {
-            cmd_label: cmd_label.to_owned(),
-            cwd: "/tmp".to_owned(),
-            started_at,
-        }
-    }
-
-    fn fg_tracked_process(executable: &str) -> crate::pane::cmd::PaneCmdObservation {
-        crate::pane::cmd::PaneCmdObservation::FgCmd(crate::pane::cmd::FgCmd::from_test_cmd(crate::pane::cmd::PaneCmd {
-            executable: executable.to_owned(),
-            path: None,
-            pid: 42,
-        }))
-    }
-
-    fn successful_exit_status() -> crate::pty::PtyExitStatus {
-        crate::pty::PtyExitStatus {
-            code: 0,
-            signal: None,
-            result: crate::pty::PtyExitResult::Succeeded,
-        }
-    }
-
-    fn tracked_process_quiet_sleep_deadline(
-        instant: Instant,
-        logical_delay: Duration,
-    ) -> rootcause::Result<tokio::time::Instant> {
-        let delay = logical_delay
-            .checked_add(TRACKED_PROCESS_QUIET_SETTLE_DELAY)
-            .ok_or_else(|| rootcause::report!("Test quiet settle delay overflowed"))?;
-
-        Ok(tokio::time::Instant::from_std(instant_after(instant, delay)?))
-    }
-
-    fn instant_after(instant: Instant, duration: Duration) -> rootcause::Result<Instant> {
-        instant
-            .checked_add(duration)
-            .ok_or_else(|| rootcause::report!("Test instant overflowed"))
     }
 }

@@ -2,9 +2,7 @@ use muxr_core::ClientKey;
 use muxr_core::PaneId;
 
 use crate::client::session::ClientSessionState;
-use crate::pane::tracked_process::PaneTrackedProcesses;
-use crate::pane::tracked_process::TrackedProcessClientChange;
-use crate::pane::tracked_process::TrackedProcessUserInteraction;
+use crate::keyboard_input::CommandInput;
 use crate::pty::PtyHandle;
 use crate::pty::PtyViewportMove;
 use crate::render_state::PaneInputRenderPriority;
@@ -15,7 +13,6 @@ pub struct PaneInputOutcome {
     pub cmd_handoff_pane_id: Option<PaneId>,
     pub render_priority: PaneInputRenderPriority,
     pub render_signal: PaneRenderSignal,
-    pub tracked_process_change: Option<TrackedProcessClientChange>,
 }
 
 impl PaneInputOutcome {
@@ -24,33 +21,32 @@ impl PaneInputOutcome {
             cmd_handoff_pane_id: None,
             render_priority: PaneInputRenderPriority::Bulk,
             render_signal: PaneRenderSignal::Unchanged,
-            tracked_process_change: None,
         }
     }
 }
 
-pub fn handle_client_input(bytes: &[u8], state: &mut ClientSessionState<'_>) -> rootcause::Result<PaneInputOutcome> {
+pub fn handle_client_input(bytes: &[u8], state: &ClientSessionState<'_>) -> rootcause::Result<PaneInputOutcome> {
     handle_active_pane_bytes(
         bytes,
         state,
-        TrackedProcessUserInteraction::from(bytes),
+        CommandInput::from(bytes),
         PaneInputRenderPriority::Interactive,
         PtyHandle::write_input,
     )
 }
 
-pub fn handle_client_paste(bytes: &[u8], state: &mut ClientSessionState<'_>) -> rootcause::Result<PaneInputOutcome> {
+pub fn handle_client_paste(bytes: &[u8], state: &ClientSessionState<'_>) -> rootcause::Result<PaneInputOutcome> {
     // Bracketed paste can contain newlines as data; only raw input newlines mean prompt submission.
     handle_active_pane_bytes(
         bytes,
         state,
-        TrackedProcessUserInteraction::MayEcho,
+        CommandInput::MayEcho,
         PaneInputRenderPriority::Bulk,
         PtyHandle::write_paste,
     )
 }
 
-pub fn handle_client_key(key: &ClientKey, state: &mut ClientSessionState<'_>) -> rootcause::Result<PaneInputOutcome> {
+pub fn handle_client_key(key: &ClientKey, state: &ClientSessionState<'_>) -> rootcause::Result<PaneInputOutcome> {
     let (pane_id, handle) = active_pane_handle_with_id(state)?;
     let keyboard_protocol = handle.application_mode().keyboard_protocol;
 
@@ -62,10 +58,9 @@ pub fn handle_client_key(key: &ClientKey, state: &mut ClientSessionState<'_>) ->
         return Ok(PaneInputOutcome::ignored());
     }
 
-    let interaction = TrackedProcessUserInteraction::from_key_input(key, &bytes);
+    let interaction = CommandInput::from_key_input(key, &bytes);
 
     write_active_pane_user_input(
-        &mut state.pane_tracked_processes,
         pane_id,
         &handle,
         interaction,
@@ -76,8 +71,8 @@ pub fn handle_client_key(key: &ClientKey, state: &mut ClientSessionState<'_>) ->
 
 fn handle_active_pane_bytes(
     bytes: &[u8],
-    state: &mut ClientSessionState<'_>,
-    interaction: TrackedProcessUserInteraction,
+    state: &ClientSessionState<'_>,
+    interaction: CommandInput,
     render_priority: PaneInputRenderPriority,
     write: impl FnOnce(&PtyHandle, &[u8]) -> rootcause::Result<PtyViewportMove>,
 ) -> rootcause::Result<PaneInputOutcome> {
@@ -87,30 +82,21 @@ fn handle_active_pane_bytes(
 
     let (pane_id, handle) = active_pane_handle_with_id(state)?;
 
-    write_active_pane_user_input(
-        &mut state.pane_tracked_processes,
-        pane_id,
-        &handle,
-        interaction,
-        render_priority,
-        |handle| write(handle, bytes),
-    )
+    write_active_pane_user_input(pane_id, &handle, interaction, render_priority, |handle| {
+        write(handle, bytes)
+    })
 }
 
 fn write_active_pane_user_input(
-    processes: &mut PaneTrackedProcesses,
     pane_id: PaneId,
     handle: &PtyHandle,
-    interaction: TrackedProcessUserInteraction,
+    interaction: CommandInput,
     render_priority: PaneInputRenderPriority,
     write: impl FnOnce(&PtyHandle) -> rootcause::Result<PtyViewportMove>,
 ) -> rootcause::Result<PaneInputOutcome> {
-    let prepared_input = processes.prepare_for_input(pane_id, interaction, handle);
     let viewport_move = write(handle)?;
-    let tracked_process_change = processes.record_focused_client_user_interaction(pane_id, interaction, prepared_input);
 
-    let cmd_handoff_pane_id =
-        (interaction == TrackedProcessUserInteraction::StartsTrackedProcessWork).then_some(pane_id);
+    let cmd_handoff_pane_id = (interaction == CommandInput::Submit).then_some(pane_id);
 
     Ok(PaneInputOutcome {
         cmd_handoff_pane_id,
@@ -123,13 +109,10 @@ fn write_active_pane_user_input(
             },
             crate::render_state::PaneRenderDeadlineSync::Sync,
         ),
-        tracked_process_change,
     })
 }
 
 fn active_pane_handle_with_id(state: &ClientSessionState<'_>) -> rootcause::Result<(PaneId, PtyHandle)> {
-    // The pane id is a same-turn focused-input proof. Input handlers consume it synchronously before any await or
-    // layout mutation, so tracked-process recording does not need another active-pane lookup on the per-key path.
     let pane_id = state.layout.active_pane_id()?;
     let handle = state.runtimes.handle(pane_id)?;
 

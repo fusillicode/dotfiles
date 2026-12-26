@@ -9,10 +9,12 @@ use rio_vt::crosswords::Mode;
 use rio_vt::crosswords::grid::Grid;
 use rio_vt::crosswords::square::Square;
 use rio_vt::event::EventListener;
+use rio_vt::event::ProgramStatusEvent;
 use rio_vt::event::RioEvent;
 use rio_vt::event::WindowId;
 use rio_vt::performer::handler::Processor;
 
+use crate::terminal::AgentSignal;
 use crate::terminal::control::AlternateScreenControl;
 pub(super) use crate::terminal::rio::input_filter::RioInputFilter;
 
@@ -22,6 +24,7 @@ mod input_filter;
 pub(super) struct Events {
     pub(super) cursor_change: CursorChange,
     pub(super) replies: Vec<Vec<u8>>,
+    pub(super) signals: Vec<AgentSignal>,
     pub(super) titles: Vec<Option<String>>,
 }
 
@@ -32,6 +35,7 @@ impl Events {
         }
 
         self.replies.append(&mut other.replies);
+        self.signals.append(&mut other.signals);
         self.titles.append(&mut other.titles);
     }
 }
@@ -61,6 +65,11 @@ impl EventListener for Listener {
 
         match event {
             RioEvent::PtyWrite(_, reply) => events.replies.push(reply.into_bytes()),
+            RioEvent::ProgramStatus(status) => events.signals.push(match status {
+                ProgramStatusEvent::Report(report) => AgentSignal::Status(report),
+                ProgramStatusEvent::Reset => AgentSignal::Reset,
+                ProgramStatusEvent::PromptStart => AgentSignal::Prompt,
+            }),
             RioEvent::ResetTitle => events.titles.push(None),
             RioEvent::Title(_, title) | RioEvent::TitleWithSubtitle(title, _) => {
                 let title = title.trim().to_owned();
@@ -105,7 +114,6 @@ impl EventListener for Listener {
             | RioEvent::CurrentDirectoryChanged(_)
             | RioEvent::SyncWindowTitle
             | RioEvent::ProgressReport(_)
-            | RioEvent::ProgramStatus(_)
             | RioEvent::Bell(_)
             | RioEvent::CommandFinished { .. }
             | RioEvent::DesktopNotification { .. }
@@ -150,6 +158,7 @@ impl RioTerminal {
         // raw sequence is printed. Keep the original Unicode text, but use Alacritty's
         // codepoint-cell contract so pane borders, cursor positions, and redraws stay aligned.
         terminal.set_grapheme_clustering(false);
+        terminal.set_program_status_enabled(true);
         terminal.reset_damage();
 
         Self {
@@ -171,41 +180,37 @@ impl RioTerminal {
         self.listener.take_events()
     }
 
-    pub(super) fn advance_with_alternate_screen_controls(
+    pub(super) fn advance_with_controls(
         &mut self,
         bytes: &[u8],
         controls: &[(usize, AlternateScreenControl)],
+        markers: Vec<(usize, AgentSignal)>,
     ) -> Events {
+        // The filter consumes prompt markers. Interleave them with Rio reports at their
+        // filtered byte offsets, including when several transitions share a PTY read.
         let mut events = Events::default();
-        let mut remaining = bytes;
-        let mut previous_end = 0_usize;
-
-        for (end, control) in controls {
-            let Some(chunk_len) = end.checked_sub(previous_end) else {
-                events.append(self.advance(remaining));
-
-                return events;
-            };
-
-            let Some(chunk) = remaining.get(..chunk_len) else {
-                events.append(self.advance(remaining));
-
-                return events;
-            };
-
-            events.append(self.advance(chunk));
-            self.apply_alternate_screen_control(*control);
-
-            let Some(rest) = remaining.get(chunk_len..) else {
-                return events;
-            };
-
-            remaining = rest;
-            previous_end = *end;
+        let mut controls = controls.iter().copied().peekable();
+        let mut markers = markers.into_iter().peekable();
+        let mut start = 0;
+        while controls.peek().is_some() || markers.peek().is_some() {
+            if let Some((end, control)) = controls.next_if(|(end, _)| markers.peek().is_none_or(|(pos, _)| end <= pos))
+            {
+                if let Some(chunk) = bytes.get(start..end) {
+                    events.append(self.advance(chunk));
+                    self.apply_alternate_screen_control(control);
+                    start = end;
+                }
+            } else if let Some((end, signal)) = markers.next()
+                && let Some(chunk) = bytes.get(start..end)
+            {
+                events.append(self.advance(chunk));
+                events.signals.push(signal);
+                start = end;
+            }
         }
-
-        events.append(self.advance(remaining));
-
+        if let Some(rest) = bytes.get(start..) {
+            events.append(self.advance(rest));
+        }
         events
     }
 

@@ -43,6 +43,7 @@ Write for a non-native English speaker. Minimize cognitive load.
 - Use simple words and short sentences. One idea per sentence.
 - Avoid long paragraphs, filler, repetition and obvious details.
 - Lead with the answer. Answer every question in order.
+- Ask questions synchronously. If unavailable, ask in the final response and end the turn. Avoid asynchronous question tools.
 - Explain what happens, when and why before proposing a fix.
 - Place definitions and rationale beside what they explain.
 - Present events chronologically. State when events happened, when you checked and what period the data covers.

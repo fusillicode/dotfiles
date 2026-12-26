@@ -9,8 +9,6 @@ use rootcause::report;
 use crate::client::session::ClientSessionState;
 use crate::pane::focus::PaneFocusClientOutcome;
 use crate::pane::scroll;
-use crate::pane::tracked_process::TrackedProcessClientChange;
-use crate::pane::tracked_process::TrackedProcessUserInteraction;
 use crate::pty::PtyMouseWrite;
 use crate::render_state::PaneRenderSignal;
 use crate::terminal::TerminalApplicationMode;
@@ -24,7 +22,6 @@ use crate::terminal::TerminalScreenMode;
 pub struct PaneMouseClientOutcome {
     pub focus: PaneFocusClientOutcome,
     pub render_signal: PaneRenderSignal,
-    pub tracked_process_change: Option<TrackedProcessClientChange>,
 }
 
 impl PaneMouseClientOutcome {
@@ -32,7 +29,6 @@ impl PaneMouseClientOutcome {
         Self {
             focus: PaneFocusClientOutcome::Unchanged,
             render_signal: PaneRenderSignal::Unchanged,
-            tracked_process_change: None,
         }
     }
 }
@@ -58,29 +54,15 @@ pub fn handle_mouse_event_client_request(
                 PaneFocusClientOutcome::Unchanged
             };
 
-            let prepared_input = state.pane_tracked_processes.prepare_for_input(
-                *region.id(),
-                TrackedProcessUserInteraction::MayEcho,
-                &handle,
-            );
-
             let viewport_move = match handle.write_mouse_event(event, &region, protocol)? {
                 PtyMouseWrite::Ignored => {
                     return Ok(PaneMouseClientOutcome {
                         focus,
                         render_signal: PaneRenderSignal::Unchanged,
-                        tracked_process_change: None,
                     });
                 }
                 PtyMouseWrite::Sent(viewport_move) => viewport_move,
             };
-
-            let tracked_process_change = state.pane_tracked_processes.record_client_user_interaction(
-                state.layout,
-                *region.id(),
-                TrackedProcessUserInteraction::MayEcho,
-                prepared_input,
-            )?;
 
             Ok(PaneMouseClientOutcome {
                 focus,
@@ -92,27 +74,13 @@ pub fn handle_mouse_event_client_request(
                     },
                     crate::render_state::PaneRenderDeadlineSync::Sync,
                 ),
-                tracked_process_change,
             })
         }
         PaneMouseAction::FauxScrollPty {
             cursor_key_mode,
             direction,
         } => {
-            let prepared_input = state.pane_tracked_processes.prepare_for_input(
-                *region.id(),
-                TrackedProcessUserInteraction::MayEcho,
-                &handle,
-            );
-
             let viewport_move = handle.write_faux_scroll_input(direction, cursor_key_mode)?;
-
-            let tracked_process_change = state.pane_tracked_processes.record_client_user_interaction(
-                state.layout,
-                *region.id(),
-                TrackedProcessUserInteraction::MayEcho,
-                prepared_input,
-            )?;
 
             Ok(PaneMouseClientOutcome {
                 focus: PaneFocusClientOutcome::Unchanged,
@@ -124,7 +92,6 @@ pub fn handle_mouse_event_client_request(
                     },
                     crate::render_state::PaneRenderDeadlineSync::Sync,
                 ),
-                tracked_process_change,
             })
         }
         PaneMouseAction::ScrollHistory { direction } => {
@@ -133,13 +100,11 @@ pub fn handle_mouse_event_client_request(
             Ok(PaneMouseClientOutcome {
                 focus: PaneFocusClientOutcome::Unchanged,
                 render_signal: outcome.render_signal,
-                tracked_process_change: None,
             })
         }
         PaneMouseAction::FocusPane => Ok(PaneMouseClientOutcome {
             focus: crate::pane::focus::handle_focus_pane_at_client_request(event.position, state)?,
             render_signal: PaneRenderSignal::Unchanged,
-            tracked_process_change: None,
         }),
         PaneMouseAction::NoAction => Ok(PaneMouseClientOutcome::unchanged()),
     }

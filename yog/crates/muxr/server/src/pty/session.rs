@@ -6,7 +6,6 @@ use std::sync::atomic::Ordering;
 use std::thread;
 #[cfg(test)]
 use std::time::Duration;
-use std::time::Instant;
 
 use kanal::SendError;
 use kanal::Sender;
@@ -38,17 +37,16 @@ use crate::pty::writer;
 use crate::pty::writer::PtyWriter;
 use crate::render_state::OutputFreshness;
 use crate::session::tracing::pty;
+use crate::terminal::AgentSignal;
 use crate::terminal::TerminalApplicationMode;
 use crate::terminal::TerminalCursorKeyMode;
 use crate::terminal::TerminalFocusEvent;
 use crate::terminal::TerminalMouseProtocol;
-use crate::terminal::TerminalProcessOutcome;
 use crate::terminal::TerminalReplies;
 use crate::terminal::TerminalScrollMove;
 use crate::terminal::TerminalSnapshot;
 use crate::terminal::TerminalSnapshotScope;
 use crate::terminal::TerminalState;
-use crate::terminal::TerminalTextTail;
 
 const READ_BUFFER_SIZE: usize = 8192;
 
@@ -188,12 +186,46 @@ impl PtyHandle {
     ///
     /// The attached-session consumer sweeps every pane after one `OutputReady`, so separate per-pane markers only
     /// create redundant bounded-channel traffic during a noisy output burst.
+    #[cfg(test)]
     pub fn attach_sink_with_output_wakeup(
         &self,
         sender: Sender<PtyEvent>,
         output_wakeup_pending: Arc<AtomicBool>,
     ) -> PtySinkGuard {
         self.state.attach_sink_with_output_wakeup(sender, output_wakeup_pending)
+    }
+
+    pub(crate) fn attach_observer(
+        &self,
+        sender: Sender<PtyEvent>,
+        gate: Arc<AtomicBool>,
+        observer: AgentObserver,
+    ) -> PtySinkGuard {
+        self.state.install_sink(sender, gate, Some(observer))
+    }
+
+    pub(crate) fn foreground_reader(&self) -> impl Fn() -> (Option<u32>, Option<u32>) + use<> {
+        // Capture just the process source. A handle here would keep its own sink alive.
+        let master = Arc::clone(&self.master);
+        let shell = self.child_process_id;
+        move || {
+            let group = master
+                .lock()
+                .process_group_leader()
+                .and_then(|id| u32::try_from(id).ok())
+                .filter(|id| *id != 0);
+            (group, shell)
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn inject_output(&self, bytes: &[u8]) -> rootcause::Result<()> {
+        let _replies = self.state.append_output(bytes)?;
+        Ok(())
+    }
+
+    pub(crate) fn take_status_dirty(&self) -> bool {
+        self.state.status_dirty.swap(false, Ordering::AcqRel)
     }
 
     pub fn exit_state(&self) -> PtyExitState {
@@ -402,44 +434,6 @@ impl PtyHandle {
             .write_all(&dump)
             .context("failed to write muxr scrollback dump")?)
     }
-
-    pub(crate) fn pending_screen_before_input(
-        &self,
-        row_limit: usize,
-        last_sampled: Option<u64>,
-    ) -> (Instant, Option<TerminalTextTail>) {
-        let terminal = self.state.terminal.lock();
-        let input_at = Instant::now();
-
-        let unread = self.state.has_pending_visible_output()
-            && terminal
-                .latest_dmg()
-                .is_some_and(|dmg| Some(dmg.generation) != last_sampled);
-
-        let preceding_output = unread.then(|| terminal.live_tail_text(row_limit));
-        drop(terminal);
-
-        (input_at, preceding_output)
-    }
-
-    pub(crate) fn live_tail_text(&self, row_limit: usize) -> TerminalTextTail {
-        self.state.terminal.lock().live_tail_text(row_limit)
-    }
-
-    pub(crate) fn take_visible_output(&self) -> bool {
-        self.state.visible_output_pending.swap(false, Ordering::AcqRel)
-    }
-
-    pub(crate) fn live_tail_text_if_clean(&self, row_limit: usize) -> Option<TerminalTextTail> {
-        // The reader marks damage under this lock before sending the wakeup. Leave it for the output handler.
-        let terminal = self.state.terminal.lock();
-
-        if self.state.has_pending_visible_output() {
-            return None;
-        }
-
-        Some(terminal.live_tail_text(row_limit))
-    }
 }
 
 /// Pane render data captured under one terminal-state lock.
@@ -533,11 +527,26 @@ impl PtySinkGuard {
 
 impl Drop for PtySinkGuard {
     fn drop(&mut self) {
-        *self.state.active_sink.lock() = None;
+        let mut active = self.state.active_sink.lock();
+        if active
+            .as_ref()
+            .is_some_and(|sink| Arc::ptr_eq(&sink.output_current, &self.output_current))
+        {
+            *active = None;
+        }
     }
 }
 
+// Only a fragmented frame needs an identity stamp across reads. The sink itself
+// identifies the attachment, and the revision detects an observed switch back.
+pub struct AgentObserver {
+    pub apply: Box<dyn Fn(Vec<AgentSignal>) -> bool + Send + Sync>,
+    pub stamp: Box<dyn Fn() -> Option<(u32, u64)> + Send + Sync>,
+    pub pending: Option<(u32, u64)>,
+}
+
 struct ActivePtySink {
+    observer: Option<AgentObserver>,
     output_current: Arc<AtomicBool>,
     output_wakeup_pending: Arc<AtomicBool>,
     sender: Sender<PtyEvent>,
@@ -550,10 +559,10 @@ struct PtyState {
     pane_exit_notify: Arc<Notify>,
     #[cfg(test)]
     output_waiter: (Mutex<u64>, Condvar),
+    status_dirty: AtomicBool,
     screen_dirty: AtomicBool,
     terminal: Mutex<TerminalState>,
     title_changes: Mutex<Vec<Option<String>>>,
-    visible_output_pending: AtomicBool,
 }
 
 impl PtyState {
@@ -565,10 +574,10 @@ impl PtyState {
             pane_exit_notify,
             #[cfg(test)]
             output_waiter: (Mutex::new(0), Condvar::new()),
+            status_dirty: AtomicBool::new(false),
             screen_dirty: AtomicBool::new(false),
             terminal: Mutex::new(TerminalState::with_scrollback(size, scrollback)),
             title_changes: Mutex::new(Vec::new()),
-            visible_output_pending: AtomicBool::new(false),
         }
     }
 
@@ -577,24 +586,38 @@ impl PtyState {
         self.attach_sink_with_output_wakeup(sender, Arc::new(AtomicBool::new(false)))
     }
 
+    #[cfg(test)]
     fn attach_sink_with_output_wakeup(
         self: &Arc<Self>,
         sender: Sender<PtyEvent>,
         output_wakeup_pending: Arc<AtomicBool>,
     ) -> PtySinkGuard {
-        let output_current = Arc::new(AtomicBool::new(true));
-        self.title_changes.lock().clear();
-        // Attach sends a fresh baseline; discard dirty state accumulated before the client could observe output events.
-        let terminal = self.terminal.lock();
-        self.screen_dirty.store(false, Ordering::Release);
-        self.visible_output_pending.store(false, Ordering::Release);
-        drop(terminal);
+        self.install_sink(sender, output_wakeup_pending, None)
+    }
 
-        *self.active_sink.lock() = Some(ActivePtySink {
+    fn install_sink(
+        self: &Arc<Self>,
+        sender: Sender<PtyEvent>,
+        output_wakeup_pending: Arc<AtomicBool>,
+        observer: Option<AgentObserver>,
+    ) -> PtySinkGuard {
+        let output_current = Arc::new(AtomicBool::new(true));
+        // Attach and parsing both acquire terminal before sink. An OSC opened
+        // under the previous attachment must not publish into the new one.
+        let mut terminal = self.terminal.lock();
+        terminal.attachment_changed();
+        let mut active = self.active_sink.lock();
+        self.title_changes.lock().clear();
+        self.screen_dirty.store(false, Ordering::Release);
+        self.status_dirty.store(false, Ordering::Release);
+        *active = Some(ActivePtySink {
+            observer,
             output_current: Arc::clone(&output_current),
             output_wakeup_pending,
             sender,
         });
+        drop(active);
+        drop(terminal);
 
         PtySinkGuard {
             output_current,
@@ -603,14 +626,18 @@ impl PtyState {
     }
 
     fn append_output(&self, bytes: &[u8]) -> rootcause::Result<TerminalReplies> {
-        let terminal_replies = {
+        let (mut active_sink, terminal_replies) = {
             let mut terminal = self.terminal.lock();
-            let process_outcome = terminal.process(bytes);
-
-            // A later protocol-only repaint must not overwrite pending work output.
-            if matches!(process_outcome, TerminalProcessOutcome::ScreenDirty { .. }) {
-                self.visible_output_pending.store(true, Ordering::Release);
+            let mut active_sink = self.active_sink.lock();
+            let observer = active_sink.as_mut().and_then(|sink| sink.observer.as_mut());
+            if terminal.pending_osc()
+                && let Some(reader) = observer.as_ref()
+                && (reader.pending.is_none() || reader.pending != (reader.stamp)())
+            {
+                terminal.attachment_changed();
             }
+            let process_outcome = terminal.process(bytes);
+            let pending = terminal.pending_osc();
 
             if process_outcome.screen_dmg() == crate::terminal::TerminalScreenDmg::Dirty {
                 // Output events are coalesced, so the visible-screen dirty bit must be sticky until the server consumes
@@ -620,22 +647,22 @@ impl PtyState {
 
             let terminal_replies = process_outcome.into_replies();
             let title_changes = terminal.take_title_changes();
+            let signals = terminal.take_agent_signals();
             drop(terminal);
 
-            // Title changes are queued separately from coalesced output events so cmd->cwd title transitions are
-            // not collapsed before the server can emit matching tab bar updates.
-            let active_sink = self.active_sink.lock();
-
+            if let Some(reader) = observer {
+                if !signals.is_empty() && (reader.apply)(signals) {
+                    self.status_dirty.store(true, Ordering::Release);
+                }
+                reader.pending = if pending { (reader.stamp)() } else { None };
+            }
+            // Preserve title transitions independently from the coalesced status.
             if !title_changes.is_empty() && active_sink.is_some() {
                 self.title_changes.lock().extend(title_changes);
             }
 
-            drop(active_sink);
-
-            terminal_replies
+            (active_sink, terminal_replies)
         };
-
-        let mut active_sink = self.active_sink.lock();
 
         if let Some(sink) = active_sink.as_ref() {
             // Set the edge-triggered gate before the non-blocking send. The output handler clears it before
@@ -684,10 +711,6 @@ impl PtyState {
         std::mem::take(&mut *title_changes)
     }
 
-    fn has_pending_visible_output(&self) -> bool {
-        self.screen_dirty.load(Ordering::Acquire) && self.visible_output_pending.load(Ordering::Acquire)
-    }
-
     fn take_screen_dirty(&self) -> PtyScreenDmg {
         if self.screen_dirty.swap(false, Ordering::AcqRel) {
             PtyScreenDmg::Dirty
@@ -703,7 +726,10 @@ impl PtyState {
     }
 
     fn retry_output_wakeup(&self) -> rootcause::Result<()> {
-        if !self.screen_dirty.load(Ordering::Acquire) && self.title_changes.lock().is_empty() {
+        if !self.screen_dirty.load(Ordering::Acquire)
+            && !self.status_dirty.load(Ordering::Acquire)
+            && self.title_changes.lock().is_empty()
+        {
             return Ok(());
         }
 
@@ -1143,6 +1169,7 @@ mod tests {
         let (sender, _receiver) = kanal::bounded(0);
 
         *state.active_sink.lock() = Some(ActivePtySink {
+            observer: None,
             output_current: Arc::clone(&output_current),
             output_wakeup_pending: Arc::new(AtomicBool::new(false)),
             sender,
@@ -1182,6 +1209,7 @@ mod tests {
         let (sender, receiver) = kanal::bounded(1);
 
         *state.active_sink.lock() = Some(ActivePtySink {
+            observer: None,
             output_current: Arc::clone(&output_current),
             output_wakeup_pending: Arc::new(AtomicBool::new(false)),
             sender,
@@ -1239,6 +1267,7 @@ mod tests {
         let (sender, receiver) = kanal::bounded(1);
 
         *state.active_sink.lock() = Some(ActivePtySink {
+            observer: None,
             output_current: Arc::clone(&output_current),
             output_wakeup_pending: Arc::new(AtomicBool::new(false)),
             sender,
@@ -1357,6 +1386,7 @@ mod tests {
         let output_current = Arc::new(AtomicBool::new(true));
 
         *state.active_sink.lock() = Some(ActivePtySink {
+            observer: None,
             output_current: Arc::clone(&output_current),
             output_wakeup_pending: Arc::new(AtomicBool::new(false)),
             sender,
@@ -1430,6 +1460,7 @@ mod tests {
         let output_current = Arc::new(AtomicBool::new(true));
 
         *state.active_sink.lock() = Some(ActivePtySink {
+            observer: None,
             output_current: Arc::clone(&output_current),
             output_wakeup_pending: Arc::new(AtomicBool::new(false)),
             sender,
@@ -1454,6 +1485,7 @@ mod tests {
         let output_current = Arc::new(AtomicBool::new(true));
 
         *state.active_sink.lock() = Some(ActivePtySink {
+            observer: None,
             output_current: Arc::clone(&output_current),
             output_wakeup_pending: Arc::new(AtomicBool::new(false)),
             sender,
@@ -1524,6 +1556,71 @@ mod tests {
         assert_that!(replies.as_ref(), eq(expected));
     }
 
+    fn test_observer(changed: Arc<AtomicBool>) -> AgentObserver {
+        AgentObserver {
+            apply: Box::new(|signals| matches!(signals.as_slice(), [AgentSignal::Status(_)])),
+            pending: None,
+            stamp: Box::new(move || Some((42, u64::from(changed.load(Ordering::Acquire))))),
+        }
+    }
+
+    #[test]
+    fn test_status_when_exit_occupies_channel_retries_without_screen_damage() -> rootcause::Result<()> {
+        let state = Arc::new(pty_state(&terminal_size()?));
+        let (sender, receiver) = kanal::bounded(1);
+        sender.send(PtyEvent::Exited)?;
+        let _guard = state.install_sink(sender, Arc::default(), Some(test_observer(Arc::default())));
+        assert_replies_eq(&state.append_output(b"\x1b]7501;state=working\x07")?, &[]);
+        assert_that!(state.take_screen_dirty(), eq(PtyScreenDmg::Clean));
+        assert_that!(state.take_title_changes(), eq(Vec::new()));
+        assert_that!(receiver.try_recv()?, eq(Some(PtyEvent::Exited)));
+        state.acknowledge_output_wakeup();
+        state.retry_output_wakeup()?;
+        assert_that!(receiver.try_recv()?, eq(Some(PtyEvent::OutputReady)));
+        assert_that!(state.status_dirty.load(Ordering::Acquire), eq(true));
+        Ok(())
+    }
+
+    #[test]
+    fn test_fragment_when_observed_identity_changes_ignores_only_stale_frame() -> rootcause::Result<()> {
+        let state = Arc::new(pty_state(&terminal_size()?));
+        let (sender, _receiver) = kanal::bounded(1);
+        let changed = Arc::new(AtomicBool::new(false));
+        let _guard = state.install_sink(sender, Arc::default(), Some(test_observer(Arc::clone(&changed))));
+        assert_replies_eq(&state.append_output(b"\x1b]7501;state=")?, &[]);
+        changed.store(true, Ordering::Release);
+        assert_replies_eq(&state.append_output(b"working\x07\x1b]7501;state=")?, &[]);
+        assert_that!(state.status_dirty.load(Ordering::Acquire), eq(false));
+        assert_replies_eq(&state.append_output(b"done\x07")?, &[]);
+        assert_that!(state.status_dirty.load(Ordering::Acquire), eq(true));
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case::detached(false)]
+    #[case::replaced(true)]
+    fn test_attach_when_frame_spans_sinks_ignores_old_status_and_titles(
+        #[case] replace: bool,
+    ) -> rootcause::Result<()> {
+        let state = Arc::new(pty_state(&terminal_size()?));
+        let (sender, _receiver) = kanal::bounded(1);
+        let old = replace.then(|| state.attach_sink(sender.clone()));
+        assert_replies_eq(&state.append_output(b"\x1b]0;old\x07\x1b]7501;state=")?, &[]);
+        let guard = state.install_sink(sender.clone(), Arc::default(), Some(test_observer(Arc::default())));
+        drop(old);
+        assert_replies_eq(&state.append_output(b"done\x07")?, &[]);
+        assert_that!(state.status_dirty.load(Ordering::Acquire), eq(false));
+        assert_that!(state.take_title_changes(), eq(Vec::new()));
+        assert_replies_eq(&state.append_output(b"\x1b]0;stale")?, &[]);
+        let _next = state.install_sink(sender, Arc::default(), Some(test_observer(Arc::default())));
+        drop(guard);
+        assert_replies_eq(&state.append_output(b"\x07\x1b]7501;state=working\x07")?, &[]);
+        assert_that!(state.take_title_changes(), eq(Vec::new()));
+        assert_that!(state.terminal.lock().title(), eq(Some("old".to_owned())));
+        assert_that!(state.status_dirty.load(Ordering::Acquire), eq(true));
+        Ok(())
+    }
+
     fn pty_state(size: &TerminalSize) -> PtyState {
         PtyState {
             active_sink: Mutex::new(None),
@@ -1531,13 +1628,13 @@ mod tests {
             exit_status: Mutex::new(None),
             pane_exit_notify: Arc::new(tokio::sync::Notify::new()),
             output_waiter: (Mutex::new(0), Condvar::new()),
+            status_dirty: AtomicBool::new(false),
             screen_dirty: AtomicBool::new(false),
             terminal: Mutex::new(TerminalState::with_scrollback(
                 size,
                 MuxrConfig::new().unwrap().scrollback,
             )),
             title_changes: Mutex::new(Vec::new()),
-            visible_output_pending: AtomicBool::new(false),
         }
     }
 

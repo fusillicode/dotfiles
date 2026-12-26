@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use muxr_core::PaneId;
 use muxr_core::TabId;
 use rootcause::report;
@@ -113,8 +111,7 @@ pub fn handle_focus_tab_client_request(
         state.config,
         state.layout,
         state.runtimes,
-        &mut state.pane_tracked_processes,
-        Instant::now(),
+        &state.pane_tracked_processes,
     )? != TabFocusChange::Changed
     {
         return Ok(TabFocusClientOutcome::Unchanged);
@@ -138,8 +135,7 @@ pub fn handle_focus_tab_at_index_cmd_client(
         state.config,
         state.layout,
         state.runtimes,
-        &mut state.pane_tracked_processes,
-        Instant::now(),
+        &state.pane_tracked_processes,
     )? != TabFocusChange::Changed
     {
         return Ok(TabFocusClientOutcome::Unchanged);
@@ -157,8 +153,7 @@ pub fn handle_focus_previous_tab_cmd_client(
         state.config,
         state.layout,
         state.runtimes,
-        &mut state.pane_tracked_processes,
-        Instant::now(),
+        &state.pane_tracked_processes,
     )?;
 
     Ok(TabFocusClientOutcome::Render { previous_pane })
@@ -173,8 +168,7 @@ pub fn handle_focus_next_tab_cmd_client(
         state.config,
         state.layout,
         state.runtimes,
-        &mut state.pane_tracked_processes,
-        Instant::now(),
+        &state.pane_tracked_processes,
     )?;
 
     Ok(TabFocusClientOutcome::Render { previous_pane })
@@ -185,12 +179,11 @@ fn handle_focus_tab_request_with_tracked_process_ack(
     config: &ServerConfig,
     layout: &mut SessionLayout,
     runtimes: &PaneRuntimes,
-    pane_tracked_processes: &mut PaneTrackedProcesses,
-    now: Instant,
+    pane_tracked_processes: &PaneTrackedProcesses,
 ) -> rootcause::Result<TabFocusChange> {
     let tab_focus = layout.focus_tab(tab_id)?;
 
-    handle_tab_focus_change_with_tracked_process_ack(tab_focus, config, layout, runtimes, pane_tracked_processes, now)
+    handle_tab_focus_change_with_tracked_process_ack(tab_focus, config, layout, runtimes, pane_tracked_processes)
 }
 
 fn handle_focus_tab_at_index_request_with_tracked_process_ack(
@@ -198,12 +191,11 @@ fn handle_focus_tab_at_index_request_with_tracked_process_ack(
     config: &ServerConfig,
     layout: &mut SessionLayout,
     runtimes: &PaneRuntimes,
-    pane_tracked_processes: &mut PaneTrackedProcesses,
-    now: Instant,
+    pane_tracked_processes: &PaneTrackedProcesses,
 ) -> rootcause::Result<TabFocusChange> {
     let tab_focus = layout.focus_tab_at(tab_index)?;
 
-    handle_tab_focus_change_with_tracked_process_ack(tab_focus, config, layout, runtimes, pane_tracked_processes, now)
+    handle_tab_focus_change_with_tracked_process_ack(tab_focus, config, layout, runtimes, pane_tracked_processes)
 }
 
 fn handle_tab_focus_change_with_tracked_process_ack(
@@ -211,18 +203,12 @@ fn handle_tab_focus_change_with_tracked_process_ack(
     config: &ServerConfig,
     layout: &SessionLayout,
     runtimes: &PaneRuntimes,
-    pane_tracked_processes: &mut PaneTrackedProcesses,
-    now: Instant,
+    pane_tracked_processes: &PaneTrackedProcesses,
 ) -> rootcause::Result<TabFocusChange> {
     if tab_focus == TabFocusChange::Changed {
         persisted::write_metadata(&config.paths, layout)?;
 
-        let _acknowledged = pane_tracked_processes.acknowledge_active_pane_attention(
-            config.user_config.as_ref(),
-            layout,
-            runtimes,
-            now,
-        )?;
+        pane_tracked_processes.acknowledge_active_pane_attention(config.user_config.as_ref(), layout, runtimes)?;
     }
 
     Ok(tab_focus)
@@ -232,13 +218,11 @@ fn handle_focus_previous_tab_cmd_with_tracked_process_ack(
     config: &ServerConfig,
     layout: &mut SessionLayout,
     runtimes: &PaneRuntimes,
-    pane_tracked_processes: &mut PaneTrackedProcesses,
-    now: Instant,
+    pane_tracked_processes: &PaneTrackedProcesses,
 ) -> rootcause::Result<()> {
     handle_focus_previous_tab_cmd(config, layout)?;
 
-    let _acknowledged =
-        pane_tracked_processes.acknowledge_active_pane_attention(config.user_config.as_ref(), layout, runtimes, now)?;
+    pane_tracked_processes.acknowledge_active_pane_attention(config.user_config.as_ref(), layout, runtimes)?;
 
     Ok(())
 }
@@ -255,13 +239,11 @@ fn handle_focus_next_tab_cmd_with_tracked_process_ack(
     config: &ServerConfig,
     layout: &mut SessionLayout,
     runtimes: &PaneRuntimes,
-    pane_tracked_processes: &mut PaneTrackedProcesses,
-    now: Instant,
+    pane_tracked_processes: &PaneTrackedProcesses,
 ) -> rootcause::Result<()> {
     handle_focus_next_tab_cmd(config, layout)?;
 
-    let _acknowledged =
-        pane_tracked_processes.acknowledge_active_pane_attention(config.user_config.as_ref(), layout, runtimes, now)?;
+    pane_tracked_processes.acknowledge_active_pane_attention(config.user_config.as_ref(), layout, runtimes)?;
 
     Ok(())
 }
