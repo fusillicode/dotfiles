@@ -101,6 +101,7 @@ impl Lifecycle {
 
                 if phase == Phase::Idle && matches!(self.phase, Phase::Working | Phase::Done) {
                     self.transition(Phase::Done, focused);
+
                     return;
                 }
 
@@ -248,6 +249,7 @@ fn without_context(label: &str) -> &str {
         }
 
         let (prefix, context) = body.split_at(index);
+
         let Some(text) = prefix.strip_suffix(' ') else {
             break;
         };

@@ -887,8 +887,8 @@ mod tests {
     use rstest::rstest;
     use test_that::prelude::*;
 
-    use super::test_helpers::raw_render_row_span;
     use super::*;
+    use crate::protocol::pane_render::test_helpers::raw_render_row_span;
 
     #[derive(rkyv::Archive, rkyv::Serialize)]
     struct RawRenderHyperlink {

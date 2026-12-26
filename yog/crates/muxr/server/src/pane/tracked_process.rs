@@ -409,6 +409,7 @@ impl TrackedProcessCmdObservation {
                 label: process.label,
             })
         };
+
         let leader = command.leader_cmd();
 
         if let Some(cmd) = leader

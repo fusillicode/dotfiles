@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::iter;
 use std::ops::Range;
 
 use muxr_config::ScrollbackDumpStyle;
@@ -17,17 +18,19 @@ use rio_vt::ansi::CursorShape;
 use rio_vt::config::colors::AnsiColor;
 use rio_vt::config::colors::NamedColor;
 use rio_vt::crosswords::Crosswords;
+use rio_vt::crosswords::grid::Dimensions;
 use rio_vt::crosswords::grid::Grid;
-use rio_vt::crosswords::pos::Column;
+use rio_vt::crosswords::grid::row::Row;
+use rio_vt::crosswords::grid::view::RowRef;
 use rio_vt::crosswords::pos::Line;
-use rio_vt::crosswords::pos::Pos;
 use rio_vt::crosswords::square::CellFlags;
-use rio_vt::crosswords::square::ContentTag;
 use rio_vt::crosswords::square::ExtrasId;
 use rio_vt::crosswords::square::Square;
 use rio_vt::crosswords::square::Wide;
+use rio_vt::crosswords::style::Style;
 use rio_vt::crosswords::style::StyleFlags;
 use rio_vt::event::EventListener;
+use rio_vt::event::TerminalDamage;
 use rootcause::prelude::ResultExt;
 use smallvec::SmallVec;
 
@@ -37,62 +40,70 @@ use crate::terminal::TerminalSnapshotScope;
 
 const RENDER_CELL_TEXT_INLINE_BYTES: usize = 24;
 
-pub(super) fn snapshot_rows<U: EventListener>(
-    terminal: &Crosswords<U>,
-    scope: TerminalSnapshotScope,
-    cursor_shape_source: CursorShapeSource,
-) -> rootcause::Result<TerminalSnapshot> {
-    let screen_rows = u16::try_from(terminal.screen_lines()).context("Terminal row count overflowed")?;
-    let screen_cols = u16::try_from(terminal.columns()).context("Terminal column count overflowed")?;
-    let size = TerminalSize::new(screen_cols, screen_rows)?;
-    let rio_cursor = terminal.cursor();
-    let cursor_row = u16::try_from(rio_cursor.pos.row.0).context("Terminal cursor row overflowed")?;
-    let cursor_col = u16::try_from(rio_cursor.pos.col.0).context("Terminal cursor column overflowed")?;
+#[derive(Default)]
+pub(super) struct VisibleRows {
+    rows: Vec<Row<Square>>,
+    styles: Vec<Vec<Style>>,
+}
 
-    let cursor_visible = terminal.display_offset() == 0
-        && rio_cursor.is_visible()
-        && cursor_row < screen_rows
-        && cursor_col < screen_cols;
+impl VisibleRows {
+    pub(super) fn snapshot<U: EventListener>(
+        &mut self,
+        terminal: &mut Crosswords<U>,
+        scope: TerminalSnapshotScope,
+        cursor_shape_source: CursorShapeSource,
+    ) -> rootcause::Result<TerminalSnapshot> {
+        let screen_rows = u16::try_from(terminal.screen_lines()).context("Terminal row count overflowed")?;
+        let screen_cols = u16::try_from(terminal.columns()).context("Terminal column count overflowed")?;
+        let size = TerminalSize::new(screen_cols, screen_rows)?;
+        let cursor = render_cursor(terminal, &size, cursor_shape_source)?;
 
-    let cursor = RenderCursor {
-        row: cursor_row,
-        col: cursor_col,
-        shape: render_cursor_shape(rio_cursor.content, terminal.blinking_cursor, cursor_shape_source),
-        visibility: if cursor_visible {
-            muxr_core::RenderCursorVisibility::Visible
-        } else {
-            muxr_core::RenderCursorVisibility::Hidden
-        },
-    };
+        let damage = match scope {
+            TerminalSnapshotScope::Full => TerminalDamage::Full,
+            // Rio 0.6 reads pending scrolls and dirty rows internally, so no second damage scan is needed.
+            TerminalSnapshotScope::ChangedRows => TerminalDamage::Partial,
+        };
 
-    let row_wraps = (0..terminal.screen_lines())
-        .map(|row| row_wrap(&terminal.grid[visible_line(terminal, row)]))
-        .collect();
+        terminal.reset_damage();
 
-    let mut hyperlink_cache = HashMap::new();
+        // Let Rio track scrolls across writes, even when it needs a full snapshot to reconcile them.
+        // Discard Rio's temporary extras map to avoid maintaining a second hyperlink cache.
+        // The live grid resolves links even for rows Rio rotates without copying.
+        let scroll = terminal.snapshot_visible(&damage, &mut self.rows, &mut self.styles, &mut HashMap::default());
 
-    let rows = (0..terminal.screen_lines())
-        .filter(|row| {
-            matches!(scope, TerminalSnapshotScope::Full) || terminal.grid.header(visible_line(terminal, *row)).dirty()
-        })
-        .map(|row| {
-            let line = visible_line(terminal, row);
+        // Muxr sends absolute row positions, so moved rows must be sent even when their cells are clean.
+        let moved = scroll
+            .filter(|scroll| scroll.delta != 0)
+            .map_or(0..0, |scroll| scroll.start..scroll.end);
 
-            RenderRowSpan::new(
-                u16::try_from(row).context("Terminal snapshot row index overflowed")?,
+        let row_wraps = self.rows.iter().map(|row| row_wrap(&row.inner)).collect();
+        let mut hyperlink_cache = HashMap::new();
+        let mut rows = Vec::new();
+
+        for (index, (row, styles)) in self.rows.iter_mut().zip(&self.styles).enumerate() {
+            if !row.dirty() && !moved.contains(&index) {
+                continue;
+            }
+
+            let cells = render_row(&terminal.grid, row.as_ref(), styles, &mut hyperlink_cache);
+
+            rows.push(RenderRowSpan::new(
+                u16::try_from(index).context("Terminal snapshot row index overflowed")?,
                 0,
-                render_row(&terminal.grid, line, usize::from(screen_cols), &mut hyperlink_cache),
-            )
-        })
-        .collect::<rootcause::Result<Vec<_>>>()?;
+                cells,
+            )?);
 
-    Ok(TerminalSnapshot {
-        cursor,
-        row_wraps,
-        rows,
-        scope,
-        size,
-    })
+            row.set_dirty(false);
+        }
+
+        Ok(TerminalSnapshot {
+            cursor,
+            row_wraps,
+            rows,
+            scope,
+            size,
+        })
+    }
 }
 
 pub(super) fn visible_line<U: EventListener>(terminal: &Crosswords<U>, row: usize) -> Line {
@@ -109,9 +120,14 @@ pub(super) fn scrollback_grid_dump<U: EventListener>(
 ) -> Vec<u8> {
     let mut dump = Vec::new();
     let mut hyperlink_cache = HashMap::new();
+    let mut styles = Vec::new();
 
     for line in lines {
-        let row = render_row(&terminal.grid, Line(line), terminal.columns(), &mut hyperlink_cache);
+        let source = terminal.grid.row(Line(line));
+        terminal.grid.resolve_row_styles(source, &mut styles);
+
+        let row = render_row(&terminal.grid, source, &styles, &mut hyperlink_cache);
+
         append_scrollback_dump_row(&row, style, &mut dump);
     }
 
@@ -129,95 +145,113 @@ pub(super) fn row_wrap(row: &[Square]) -> RowWrap {
     }
 }
 
+fn render_cursor<U: EventListener>(
+    terminal: &Crosswords<U>,
+    size: &TerminalSize,
+    cursor_shape_source: CursorShapeSource,
+) -> rootcause::Result<RenderCursor> {
+    let rio_cursor = terminal.cursor();
+    let cursor_row = u16::try_from(rio_cursor.pos.row.0).context("Terminal cursor row overflowed")?;
+    let cursor_col = u16::try_from(rio_cursor.pos.col.0).context("Terminal cursor column overflowed")?;
+
+    let cursor_visible = terminal.display_offset() == 0
+        && rio_cursor.is_visible()
+        && cursor_row < size.rows()
+        && cursor_col < size.cols();
+
+    Ok(RenderCursor {
+        row: cursor_row,
+        col: cursor_col,
+        shape: render_cursor_shape(rio_cursor.content, terminal.blinking_cursor, cursor_shape_source),
+        visibility: if cursor_visible {
+            muxr_core::RenderCursorVisibility::Visible
+        } else {
+            muxr_core::RenderCursorVisibility::Hidden
+        },
+    })
+}
+
 fn render_row(
     grid: &Grid<Square>,
-    line: Line,
-    columns: usize,
+    row: RowRef<'_, Square>,
+    styles: &[Style],
     hyperlink_cache: &mut HashMap<ExtrasId, Option<RenderHyperlink>>,
 ) -> Vec<RenderCell> {
-    let row = &grid[line];
+    let columns = grid.columns();
+    let mut cells = row
+        .cells()
+        .iter()
+        .zip(styles)
+        .take(columns)
+        .enumerate()
+        .map(|(col, (&square, &style))| {
+            let marks = if square.has_grapheme() {
+                row.marks().get(col)
+            } else {
+                &[]
+            };
 
-    (0..columns)
-        .map(|col| {
-            row.get(col).map_or_else(
-                || RenderCell::narrow(" ", RenderStyle::default()),
-                |square| render_cell(grid, line, Column(col), *square, hyperlink_cache),
-            )
+            render_cell(grid, square, style, marks, hyperlink_cache)
         })
-        .collect()
+        .collect::<Vec<_>>();
+
+    cells.resize_with(columns, || RenderCell::narrow(" ", RenderStyle::default()));
+
+    cells
 }
 
 fn render_cell(
     grid: &Grid<Square>,
-    line: Line,
-    col: Column,
     square: Square,
+    style: Style,
+    marks: &[char],
     hyperlink_cache: &mut HashMap<ExtrasId, Option<RenderHyperlink>>,
 ) -> RenderCell {
-    let style = render_style(grid, square);
-    let width = square.wide();
+    // Rio stores background-only colors in the square, outside the resolved row styles.
+    let style = render_style(if square.is_bg_only() {
+        grid.style_of(&square)
+    } else {
+        style
+    });
+    let cell = render_text_cell(square, marks, style);
 
-    let mut cell = with_cell_text(grid, line, col, square, |text| render_text_cell(width, text, style));
+    let Some(id) = square.extras_id_checked() else {
+        return cell;
+    };
 
-    if square.content_tag() == ContentTag::Codepoint {
-        let hyperlink = square.extras_id().and_then(|id| {
-            grid.extras_table
-                .get(id)
-                .and_then(|extras| extras.hyperlink.as_ref())
-                .map(|hyperlink| (id, hyperlink))
-        });
+    let hyperlink = hyperlink_cache.entry(id).or_insert_with(|| {
+        let link = grid.extras_table.get(id)?.hyperlink.as_ref()?;
+        RenderHyperlink::new(link.uri().to_owned()).ok()
+    });
 
-        if let Some((id, hyperlink)) = hyperlink {
-            let render_hyperlink = hyperlink_cache
-                .entry(id)
-                .or_insert_with(|| RenderHyperlink::new(hyperlink.uri().to_owned()).ok());
-
-            if let Some(render_hyperlink) = render_hyperlink {
-                cell = cell.with_hyperlink(render_hyperlink.clone());
-            }
-        }
+    match hyperlink {
+        Some(link) => cell.with_hyperlink(link.clone()),
+        None => cell,
     }
-
-    cell
 }
 
-fn render_text_cell(width: Wide, text: &str, style: RenderStyle) -> RenderCell {
-    match width {
+fn render_text_cell(square: Square, marks: &[char], style: RenderStyle) -> RenderCell {
+    let mut encoded = [0_u8; char::MAX_LEN_UTF8];
+    let mut combined;
+    let text: &str = if square.is_bg_only() {
+        " "
+    } else if marks.is_empty() {
+        normalized_render_character(square.c()).encode_utf8(&mut encoded)
+    } else {
+        combined = SmallVec::<u8, RENDER_CELL_TEXT_INLINE_BYTES>::new();
+        for character in iter::once(square.c()).chain(marks.iter().copied()) {
+            let character = normalized_render_character(character);
+            combined.extend(character.encode_utf8(&mut encoded).as_bytes());
+        }
+
+        std::str::from_utf8(&combined).unwrap_or(" ")
+    };
+
+    match square.wide() {
         Wide::Wide => RenderCell::wide(text, style),
         Wide::Spacer => RenderCell::wide_continuation(style),
         Wide::LeadingSpacer | Wide::Narrow => RenderCell::narrow(text, style),
     }
-}
-
-// Status sampling reads the same text as rendering, without allocating RenderCells or resolving styles and hyperlinks.
-fn with_cell_text<T>(grid: &Grid<Square>, line: Line, col: Column, square: Square, read: impl FnOnce(&str) -> T) -> T {
-    if square.wide() == Wide::Spacer {
-        return read("");
-    }
-
-    if square.is_bg_only() {
-        return read(" ");
-    }
-
-    if !square.has_grapheme() {
-        let character = normalized_render_character(square.c());
-
-        return read(character.encode_utf8(&mut [0; char::MAX_LEN_UTF8]));
-    }
-
-    let mut text = SmallVec::<u8, RENDER_CELL_TEXT_INLINE_BYTES>::new();
-
-    for character in grid.cell_text(Pos::new(line, col)) {
-        let character = normalized_render_character(character);
-        let mut encoded = [0_u8; char::MAX_LEN_UTF8];
-        text.extend(character.encode_utf8(&mut encoded).as_bytes());
-    }
-
-    if text.is_empty() {
-        text.push(b' ');
-    }
-
-    read(std::str::from_utf8(&text).unwrap_or(" "))
 }
 
 const fn normalized_render_character(character: char) -> char {
@@ -228,25 +262,7 @@ const fn normalized_render_character(character: char) -> char {
     }
 }
 
-fn render_style(grid: &Grid<Square>, square: Square) -> RenderStyle {
-    if square.is_bg_only() {
-        return RenderStyle {
-            attrs: RenderTextStyle::empty(),
-            bg: match square.content_tag() {
-                ContentTag::BgPalette => RenderColor::Indexed(square.bg_palette_index()),
-                ContentTag::BgRgb => {
-                    let (r, g, b) = square.bg_rgb();
-
-                    RenderColor::Rgb { r, g, b }
-                }
-                ContentTag::Codepoint => RenderColor::Default,
-            },
-            fg: RenderColor::Default,
-        };
-    }
-
-    let style = grid.style_of(&square);
-
+fn render_style(style: Style) -> RenderStyle {
     RenderStyle {
         attrs: RenderTextStyle::empty()
             .set_bold(style.flags.contains(StyleFlags::BOLD))

@@ -8,11 +8,11 @@ use muxr_core::RenderCursor;
 use muxr_core::RenderRowSpan;
 use muxr_core::RowWrap;
 use muxr_core::TerminalSize;
+use render::VisibleRows;
 use rio_vt::crosswords::Mode;
 use rio_vt::crosswords::grid::Dimensions;
 use rio_vt::crosswords::grid::Scroll;
 use rio_vt::event::ProgramStatus;
-use rio_vt::event::TerminalDamage;
 use rootcause::prelude::ResultExt;
 use smallvec::SmallVec;
 
@@ -130,8 +130,9 @@ pub struct TerminalState {
     input_filter: RioInputFilter,
     control_parser: ControlParser,
     cursor_shape_source: CursorShapeSource,
-    rendered_viewport: Option<RenderedViewport>,
+    last_rendered_viewport: Option<RenderedViewport>,
     rio: RioTerminal,
+    visible_rows: VisibleRows,
     title: Option<String>,
     title_changes: Vec<Option<String>>,
 }
@@ -143,7 +144,8 @@ impl TerminalState {
             agent_signals: Vec::new(),
             control_parser: ControlParser::default(),
             cursor_shape_source: CursorShapeSource::Default,
-            rendered_viewport: None,
+            last_rendered_viewport: None,
+            visible_rows: VisibleRows::default(),
             rio: RioTerminal::new(usize::from(size.cols()), usize::from(size.rows()), scrollback.rows),
             title: None,
             title_changes: Vec::new(),
@@ -157,8 +159,11 @@ impl TerminalState {
             };
         }
 
-        // Measure this write independently without losing changes waiting for the next frame.
-        self.preserve_pending_damage();
+        // Reset per write to classify its output. Rio retains scroll rotations across resets, but not full damage.
+        if self.rio.terminal().is_fully_damaged() {
+            self.last_rendered_viewport = None;
+        }
+
         self.rio.terminal_mut().reset_damage();
 
         let cursor_before = self.rio.terminal().cursor_shape;
@@ -331,43 +336,19 @@ impl TerminalState {
         Some(TerminalMouseProtocol { encoding, mode })
     }
 
-    fn preserve_pending_damage(&mut self) {
-        let terminal = self.rio.terminal_mut();
-        match terminal.peek_damage_event() {
-            Some(TerminalDamage::Full) => self.rendered_viewport = None,
-            Some(TerminalDamage::Scroll(scroll)) if scroll.delta != 0 => {
-                // Rio moves clean rows on scroll. Dirty flags survive per-write damage resets.
-                for row in scroll.start..scroll.end {
-                    let line = render::visible_line(terminal, row);
-                    terminal.grid.header_mut(line).set_dirty(true);
-                }
-            }
-            Some(
-                TerminalDamage::Scroll(_) | TerminalDamage::Partial | TerminalDamage::CursorOnly | TerminalDamage::Noop,
-            )
-            | None => {}
-        }
-    }
-
     pub fn render_snapshot(&mut self, requested_scope: TerminalSnapshotScope) -> rootcause::Result<TerminalSnapshot> {
-        self.preserve_pending_damage();
-        let rendered_viewport = self.rendered_viewport()?;
-        let scope = if self.rendered_viewport == Some(rendered_viewport) {
+        let viewport = self.current_viewport()?;
+        let terminal = self.rio.terminal_mut();
+
+        // A failed conversion must force a full retry because Rio has consumed the changes.
+        let scope = if self.last_rendered_viewport.take() == Some(viewport) && !terminal.is_fully_damaged() {
             requested_scope
         } else {
             TerminalSnapshotScope::Full
         };
 
-        let snapshot = render::snapshot_rows(self.rio.terminal(), scope, self.cursor_shape_source)?;
-        let terminal = self.rio.terminal_mut();
-
-        for row in snapshot.rows() {
-            let line = render::visible_line(terminal, usize::from(row.row()));
-            terminal.grid.header_mut(line).set_dirty(false);
-        }
-
-        terminal.reset_damage();
-        self.rendered_viewport = Some(rendered_viewport);
+        let snapshot = self.visible_rows.snapshot(terminal, scope, self.cursor_shape_source)?;
+        self.last_rendered_viewport = Some(viewport);
 
         Ok(snapshot)
     }
@@ -420,7 +401,7 @@ impl TerminalState {
         Self::scroll_move(before, self.rio.terminal().display_offset())
     }
 
-    fn rendered_viewport(&self) -> rootcause::Result<RenderedViewport> {
+    fn current_viewport(&self) -> rootcause::Result<RenderedViewport> {
         if self.rio.terminal().display_offset() == 0 {
             Ok(RenderedViewport::Live)
         } else {

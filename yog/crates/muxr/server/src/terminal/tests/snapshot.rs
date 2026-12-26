@@ -1,4 +1,8 @@
+use muxr_core::RenderColor;
+use muxr_core::RenderStyle;
+
 use crate::terminal::tests::*;
+
 #[test]
 fn test_terminal_state_when_title_follows_unrendered_output_preserves_pending_rows() -> rootcause::Result<()> {
     let mut terminal = terminal_state(&TerminalSize::new(20, 3)?);
@@ -95,6 +99,30 @@ fn test_terminal_state_snapshot_when_osc8_span_is_rendered_shares_uri_allocation
     };
 
     test_that::assert_that!(std::ptr::eq(first.uri(), second.uri()), eq(true));
+
+    Ok(())
+}
+
+#[test]
+fn test_terminal_state_snapshot_when_cells_are_erased_preserves_background_colors() -> rootcause::Result<()> {
+    let mut terminal = terminal_state(&TerminalSize::new(2, 1)?);
+    let _erase = terminal.process(b"\x1b[48;5;123m\x1b[X\x1b[C\x1b[48;2;10;20;30m\x1b[X");
+    let expected = [RenderColor::Indexed(123), RenderColor::Rgb { r: 10, g: 20, b: 30 }].map(|bg| {
+        RenderCell::narrow(
+            " ",
+            RenderStyle {
+                bg,
+                ..RenderStyle::default()
+            },
+        )
+    });
+
+    let snapshot = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
+
+    test_that::assert_that!(
+        snapshot.rows().first().map(RenderRowSpan::cells),
+        eq(Some(expected.as_slice()))
+    );
 
     Ok(())
 }
@@ -426,6 +454,44 @@ fn test_terminal_state_when_output_follows_a_line_feed_at_the_bottom_preserves_s
     let full = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
 
     test_that::assert_that!(cached, eq(full));
+
+    Ok(())
+}
+
+#[test]
+fn test_terminal_state_when_scrolls_span_writes_moves_styled_rows_once() -> rootcause::Result<()> {
+    let mut terminal = terminal_state(&TerminalSize::new(8, 5)?);
+
+    let _setup = terminal.process(
+        b"one\r\ntwo\r\n\x1b[31m\x1b]8;;https://example.com\x07e\xcc\x81\x1b]8;;\x07\x1b[0m\r\nfour\r\nfixed\x1b[1;4r",
+    );
+
+    let mut cached = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
+    let original = cached.rows().get(2).and_then(|row| row.cells().first()).cloned();
+    let expected = RenderCell::narrow(
+        "e\u{301}",
+        RenderStyle {
+            fg: RenderColor::Indexed(1),
+            ..RenderStyle::default()
+        },
+    )
+    .with_hyperlink_uri("https://example.com")?;
+
+    let _first = terminal.process(b"\x1b[S");
+    let _second = terminal.process(b"\x1b[S");
+    let update = terminal.render_snapshot(TerminalSnapshotScope::ChangedRows)?;
+    let changed_rows = cached.apply_update(update)?;
+    let idle = terminal.render_snapshot(TerminalSnapshotScope::ChangedRows)?;
+    let full = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
+
+    test_that::assert_that!(changed_rows, eq(vec![0, 1, 2, 3]));
+    test_that::assert_that!(original.as_ref(), eq(Some(&expected)));
+    test_that::assert_that!(
+        cached.rows().first().and_then(|row| row.cells().first()),
+        eq(Some(&expected))
+    );
+    test_that::assert_that!(cached, eq(full));
+    test_that::assert_that!(idle.rows().len(), eq(0));
 
     Ok(())
 }

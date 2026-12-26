@@ -527,6 +527,7 @@ impl SelectionState {
 
     fn set_selected(&mut self, selected: Option<SelectionRange>, frame_buffer: &FrameBuffer) -> rootcause::Result<()> {
         self.selected = selected;
+
         self.refresh_visible_rows(frame_buffer)
     }
 

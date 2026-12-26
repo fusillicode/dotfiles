@@ -211,6 +211,7 @@ impl RioTerminal {
             let Some((end, signal)) = markers.next() else {
                 break;
             };
+
             let Some(chunk) = bytes.get(start..end) else {
                 continue;
             };
