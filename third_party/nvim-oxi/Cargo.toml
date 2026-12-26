@@ -115,3 +115,6 @@ name = "mlua"
 path = "./examples/mlua.rs"
 crate-type = ["cdylib"]
 required-features = ["mlua"]
+
+[lints]
+workspace = true

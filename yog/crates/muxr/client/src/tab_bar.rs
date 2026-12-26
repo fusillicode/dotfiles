@@ -267,7 +267,7 @@ fn sidebar_tabs_with_home(layout: &LayoutSnapshot, home: Option<&str>) -> Vec<Si
 
             SidebarTab {
                 state,
-                tracked_process_state: display_pane.map(|pane| pane.tracked_process_state).unwrap_or_default(),
+                tracked_process_state: display_pane.map_or_default(|pane| pane.tracked_process_state),
                 cmd_label: cmd_label(display_pane),
                 path_label: path_label(tab, display_pane, home),
             }

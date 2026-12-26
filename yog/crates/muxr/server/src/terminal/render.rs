@@ -18,7 +18,6 @@ use rio_vt::config::colors::AnsiColor;
 use rio_vt::config::colors::NamedColor;
 use rio_vt::crosswords::Crosswords;
 use rio_vt::crosswords::grid::Grid;
-use rio_vt::crosswords::grid::row::Row;
 use rio_vt::crosswords::pos::Column;
 use rio_vt::crosswords::pos::Line;
 use rio_vt::crosswords::pos::Pos;
@@ -73,7 +72,9 @@ pub(super) fn snapshot_rows<U: EventListener>(
     let mut hyperlink_cache = HashMap::new();
 
     let rows = (0..terminal.screen_lines())
-        .filter(|row| matches!(scope, TerminalSnapshotScope::Full) || terminal.grid[visible_line(terminal, *row)].dirty)
+        .filter(|row| {
+            matches!(scope, TerminalSnapshotScope::Full) || terminal.grid.header(visible_line(terminal, *row)).dirty()
+        })
         .map(|row| {
             let line = visible_line(terminal, row);
 
@@ -117,9 +118,8 @@ pub(super) fn scrollback_grid_dump<U: EventListener>(
     dump
 }
 
-pub(super) fn row_wrap(row: &Row<Square>) -> RowWrap {
+pub(super) fn row_wrap(row: &[Square]) -> RowWrap {
     if row
-        .inner
         .last()
         .is_some_and(|square| square.contains_cell_flag(CellFlags::WRAPLINE))
     {
@@ -139,7 +139,7 @@ fn render_row(
 
     (0..columns)
         .map(|col| {
-            row.inner.get(col).map_or_else(
+            row.get(col).map_or_else(
                 || RenderCell::narrow(" ", RenderStyle::default()),
                 |square| render_cell(grid, line, Column(col), *square, hyperlink_cache),
             )
@@ -205,12 +205,12 @@ fn with_cell_text<T>(grid: &Grid<Square>, line: Line, col: Column, square: Squar
         return read(character.encode_utf8(&mut [0; char::MAX_LEN_UTF8]));
     }
 
-    let mut text = SmallVec::<[u8; RENDER_CELL_TEXT_INLINE_BYTES]>::new();
+    let mut text = SmallVec::<u8, RENDER_CELL_TEXT_INLINE_BYTES>::new();
 
     for character in grid.cell_text(Pos::new(line, col)) {
         let character = normalized_render_character(character);
         let mut encoded = [0_u8; char::MAX_LEN_UTF8];
-        text.extend_from_slice(character.encode_utf8(&mut encoded).as_bytes());
+        text.extend(character.encode_utf8(&mut encoded).as_bytes());
     }
 
     if text.is_empty() {

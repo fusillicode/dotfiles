@@ -163,9 +163,9 @@ pub fn rm_matching_files<P: AsRef<Path>>(
 
                 if current_path.file_name() == Some(file_name_os) {
                     if file_type.is_file() {
-                        rm_file(current_path.clone(), dry_run, &mut removed, &mut errors);
+                        rm_file(current_path, dry_run, &mut removed, &mut errors);
                     } else if file_type.is_symlink() {
-                        handle_symlink(current_path.clone(), dry_run, &mut removed, &mut errors);
+                        handle_symlink(current_path, dry_run, &mut removed, &mut errors);
                     }
                 }
             }

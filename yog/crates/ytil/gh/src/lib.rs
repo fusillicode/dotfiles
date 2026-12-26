@@ -126,7 +126,7 @@ pub fn get_repo_urls(repo_path: &Path) -> rootcause::Result<Vec<Url>> {
 
     let mut repo_urls = vec![];
 
-    for remote_name in repo.remotes()?.iter().filter_map(Result::ok).flatten() {
+    for remote_name in repo.remotes()?.iter().filter_map(Result::ok) {
         let remote = repo
             .find_remote(remote_name)
             .context("error finding remote")

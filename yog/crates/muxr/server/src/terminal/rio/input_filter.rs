@@ -29,7 +29,7 @@ pub(in crate::terminal) struct RioInputFilter {
     stale_frame: bool,
     stale_escape: bool,
     output: Vec<u8>,
-    pending: SmallVec<[u8; DCS_HEADER_LIMIT]>,
+    pending: SmallVec<u8, DCS_HEADER_LIMIT>,
     state: InputFilterState,
 }
 
@@ -216,7 +216,7 @@ impl RioInputFilter {
             return false;
         }
 
-        let parameters = parameters.split(|byte| *byte == b';').collect::<SmallVec<[&[u8]; 8]>>();
+        let parameters = parameters.split(|byte| *byte == b';').collect::<SmallVec<&[u8], 8>>();
 
         if !parameters
             .iter()
@@ -429,7 +429,7 @@ impl RioInputFilter {
         }
 
         if remaining == 0 {
-            self.pending.extend_from_slice(b"\x1b\\");
+            self.pending.extend(b"\x1b\\");
             self.finish_osc(false);
             self.state = InputFilterState::DiscardString(StringTerminator::BellOrStringTerminator);
 

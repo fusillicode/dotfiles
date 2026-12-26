@@ -124,7 +124,7 @@ impl RenderComposer {
                 .regions()
                 .iter()
                 .map(|region| region.id)
-                .collect::<SmallVec<[_; 4]>>();
+                .collect::<SmallVec<_, 4>>();
 
             return self.render_cached_full_diff_with(&pane_ids, RenderDiffReason::DirtyFrame, snapshot);
         }

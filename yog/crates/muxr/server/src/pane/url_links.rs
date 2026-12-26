@@ -705,8 +705,7 @@ mod tests {
             .map(|link| {
                 rows.get(link.row())
                     .and_then(|row| row.cells().get(link.cell()))
-                    .map(RenderCell::text)
-                    .unwrap_or_default()
+                    .map_or_default(RenderCell::text)
             })
             .collect::<String>();
 

@@ -35,7 +35,7 @@ pub(super) enum AlternateScreenControl {
 
 #[derive(Default)]
 pub(super) struct ControlEffects {
-    pub(super) alternate_screen: SmallVec<[(usize, AlternateScreenControl); 2]>,
+    pub(super) alternate_screen: SmallVec<(usize, AlternateScreenControl), 2>,
     pub(super) cursor: CursorControl,
 }
 

@@ -148,7 +148,7 @@ impl TokenUnderCursor {
 
             let mut lsof_res = lsof::lsof(&ProcessFilter::Pid(&pid))?;
 
-            let Some(process_desc) = lsof_res.get_mut(0) else {
+            let Some(process_desc) = lsof_res.first_mut() else {
                 return Err(report!("Error no process found for pid")).attach_with(|| format!("pid={pid:?}"));
             };
 

@@ -63,16 +63,16 @@ fn convert_selection(_: ()) {
             let Some(opt) = opts.get(choice_idx) else { return };
 
             let Ok(transformed_line) = opt
-                    // Conversion should work only with 1 single line but maybe multiline could be
-                    // supported at some point.
-                    .convert(&selection.lines().to_vec().join("\n"))
-                    .inspect_err(|err| {
-                        notify::error(format!(
-                            "error setting lines of buffer | start={:#?} end={:#?} error={err:#?}",
-                            selection.start(),
-                            selection.end()
-                        ));
-                    })
+                // Conversion should work only with 1 single line but maybe multiline could be
+                // supported at some point.
+                .convert(&selection.lines().to_vec().join("\n"))
+                .inspect_err(|err| {
+                    notify::error(format!(
+                        "error setting lines of buffer | start={:#?} end={:#?} error={err:#?}",
+                        selection.start(),
+                        selection.end()
+                    ));
+                })
             else {
                 return;
             };

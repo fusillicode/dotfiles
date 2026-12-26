@@ -389,25 +389,43 @@ fn test_terminal_state_render_snapshot_when_one_row_changes_returns_only_that_ro
     Ok(())
 }
 
-#[test]
-fn test_terminal_state_render_snapshot_when_live_partial_region_scrolls_returns_only_region_rows()
--> rootcause::Result<()> {
+#[rstest::rstest]
+#[case::immediate(b"")]
+#[case::another_write_before_render(b"\x1b]2;new title\x07")]
+fn test_terminal_state_render_snapshot_when_live_partial_region_scrolls_returns_only_region_rows(
+    #[case] follow_up: &[u8],
+) -> rootcause::Result<()> {
     let size = TerminalSize::new(8, 4)?;
     let mut terminal = crate::terminal::tests::snapshot::terminal_state(&size);
     let _setup = terminal.process(b"\x1b[1;1Hone\x1b[2;1Htwo\x1b[3;1Hfixed-a\x1b[4;1Hfixed-b\x1b[1;2r");
     let mut cached = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
 
     let _scroll = terminal.process(b"\x1b[1S");
+    let _follow_up = terminal.process(follow_up);
     let update = terminal.render_snapshot(TerminalSnapshotScope::ChangedRows)?;
+    let changed_rows = cached.apply_update(update)?;
+    let full = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
 
-    test_that::assert_that!(
-        update.rows().iter().map(RenderRowSpan::row).collect::<Vec<_>>(),
-        eq(vec![0, 1])
-    );
+    test_that::assert_that!(changed_rows, eq(vec![0, 1]));
+    test_that::assert_that!(cached, eq(full));
 
+    Ok(())
+}
+
+#[test]
+fn test_terminal_state_when_output_follows_a_line_feed_at_the_bottom_preserves_scrolled_rows() -> rootcause::Result<()>
+{
+    let mut terminal = terminal_state(&TerminalSize::new(8, 3)?);
+    let _setup = terminal.process(b"one\r\ntwo\r\nthree");
+    let mut cached = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
+
+    let _scroll = terminal.process(b"\r\n");
+    let _output = terminal.process(b"four");
+    let update = terminal.render_snapshot(TerminalSnapshotScope::ChangedRows)?;
     let _changed_rows = cached.apply_update(update)?;
+    let full = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
 
-    test_that::assert_that!(cached, eq(terminal.render_snapshot(TerminalSnapshotScope::Full)?));
+    test_that::assert_that!(cached, eq(full));
 
     Ok(())
 }

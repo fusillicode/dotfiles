@@ -459,10 +459,7 @@ impl<'a> TryFrom<(git2::Branch<'a>, BranchType)> for Branch {
     type Error = Report;
 
     fn try_from((raw_branch, branch_type): (git2::Branch<'a>, BranchType)) -> Result<Self, Self::Error> {
-        let branch_name = raw_branch
-            .name()?
-            .ok_or_else(|| report!("Error invalid branch name UTF-8"))
-            .attach_with(|| format!("branch_name={:?}", raw_branch.name()))?;
+        let branch_name = raw_branch.name().context("Error invalid branch name UTF-8")?;
 
         let committer = raw_branch.get().peel_to_commit()?.committer().to_owned();
 

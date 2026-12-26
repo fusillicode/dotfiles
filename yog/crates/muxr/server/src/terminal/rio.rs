@@ -86,6 +86,8 @@ impl EventListener for Listener {
             | RioEvent::TerminalDamaged(_)
             | RioEvent::UpdateGraphics { .. }
             | RioEvent::GlyphProtocolQuery { .. }
+            | RioEvent::GlyphProtocolGraphemeQuery { .. }
+            | RioEvent::FocusReport(..)
             | RioEvent::Paste
             | RioEvent::Copy(_)
             | RioEvent::UpdateFontSize(_)

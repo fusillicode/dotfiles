@@ -57,9 +57,7 @@ pub fn run(mut pargs: Arguments, stdout: &mut impl Write, stderr: &mut impl Writ
 
     let params = format!(
         "search_filter={search_filter:?}{}",
-        merge_state
-            .map(|ms| format!("\nmerge_state={ms:?}"))
-            .unwrap_or_default()
+        merge_state.map_or_default(|ms| format!("\nmerge_state={ms:?}"))
     );
 
     writeln!(

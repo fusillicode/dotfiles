@@ -182,7 +182,7 @@ fn restore_entries(
     ytil_git::restore(changed_entries_paths, branch)?;
 
     for changed_entry in changed_entries {
-        let from_branch = branch.map(|b| format!(" from {b}")).unwrap_or_default();
+        let from_branch = branch.map_or_default(|b| format!(" from {b}"));
 
         writeln!(
             stdout,

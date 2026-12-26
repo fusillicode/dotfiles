@@ -9,14 +9,14 @@ use crate::session::tracing::ClientEventSendFailure;
 pub enum ClientRenderDmg {
     #[default]
     Clean,
-    Panes(SmallVec<[PaneId; 4]>),
-    RegionChanged(SmallVec<[PaneId; 4]>),
+    Panes(SmallVec<PaneId, 4>),
+    RegionChanged(SmallVec<PaneId, 4>),
     Full,
 }
 
 impl ClientRenderDmg {
     pub fn pane(pane_id: PaneId) -> Self {
-        Self::Panes(SmallVec::from_slice(&[pane_id]))
+        Self::Panes(SmallVec::from([pane_id]))
     }
 
     pub fn panes(pane_ids: impl IntoIterator<Item = PaneId>) -> Self {
@@ -36,7 +36,7 @@ impl ClientRenderDmg {
     }
 
     pub fn region_changed(pane_id: PaneId) -> Self {
-        Self::RegionChanged(SmallVec::from_slice(&[pane_id]))
+        Self::RegionChanged(SmallVec::from([pane_id]))
     }
 
     pub fn include_dmg(&mut self, dmg: Self) {
@@ -153,7 +153,7 @@ pub enum ClientSessionSelectBias {
     Request,
 }
 
-fn extend_unique(current: &mut SmallVec<[PaneId; 4]>, incoming: SmallVec<[PaneId; 4]>) {
+fn extend_unique(current: &mut SmallVec<PaneId, 4>, incoming: SmallVec<PaneId, 4>) {
     for pane_id in incoming {
         if !current.contains(&pane_id) {
             current.push(pane_id);

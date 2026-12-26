@@ -39,7 +39,7 @@ const KITTY_KEYBOARD_PROTOCOL_DISAMBIGUATE_ESC_CODES_MODE: u16 = 1;
 /// status, so the outer buffer stays inline while callers use [`AsRef`] at writer boundaries that still accept
 /// `&[Vec<u8>]`.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct TerminalReplies(SmallVec<[Vec<u8>; 2]>);
+pub struct TerminalReplies(SmallVec<Vec<u8>, 2>);
 
 impl TerminalReplies {
     fn push(&mut self, reply: Vec<u8>) {
@@ -117,7 +117,7 @@ impl TerminalSnapshot {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum AgentSignal {
     Status(ProgramStatus),
     Prompt,
@@ -157,12 +157,8 @@ impl TerminalState {
             };
         }
 
-        // Measure this write independently. Grid rows keep their dirty flags until rendered.
-        // A pending full redraw also invalidates the previous viewport snapshot.
-        if self.rio.terminal().is_fully_damaged() {
-            self.rendered_viewport = None;
-        }
-
+        // Measure this write independently without losing changes waiting for the next frame.
+        self.preserve_pending_damage();
         self.rio.terminal_mut().reset_damage();
 
         let cursor_before = self.rio.terminal().cursor_shape;
@@ -335,28 +331,39 @@ impl TerminalState {
         Some(TerminalMouseProtocol { encoding, mode })
     }
 
+    fn preserve_pending_damage(&mut self) {
+        let terminal = self.rio.terminal_mut();
+        match terminal.peek_damage_event() {
+            Some(TerminalDamage::Full) => self.rendered_viewport = None,
+            Some(TerminalDamage::Scroll(scroll)) if scroll.delta != 0 => {
+                // Rio moves clean rows on scroll. Dirty flags survive per-write damage resets.
+                for row in scroll.start..scroll.end {
+                    let line = render::visible_line(terminal, row);
+                    terminal.grid.header_mut(line).set_dirty(true);
+                }
+            }
+            Some(
+                TerminalDamage::Scroll(_) | TerminalDamage::Partial | TerminalDamage::CursorOnly | TerminalDamage::Noop,
+            )
+            | None => {}
+        }
+    }
+
     pub fn render_snapshot(&mut self, requested_scope: TerminalSnapshotScope) -> rootcause::Result<TerminalSnapshot> {
+        self.preserve_pending_damage();
         let rendered_viewport = self.rendered_viewport()?;
-
-        let viewport_changed = self
-            .rendered_viewport
-            .is_none_or(|previous_viewport| previous_viewport != rendered_viewport);
-
-        let scope = if matches!(requested_scope, TerminalSnapshotScope::Full)
-            || matches!(self.rio.terminal().peek_damage_event(), Some(TerminalDamage::Full))
-            || viewport_changed
-        {
-            TerminalSnapshotScope::Full
+        let scope = if self.rendered_viewport == Some(rendered_viewport) {
+            requested_scope
         } else {
-            TerminalSnapshotScope::ChangedRows
+            TerminalSnapshotScope::Full
         };
 
-        let snapshot = self.snapshot_rows(scope)?;
+        let snapshot = render::snapshot_rows(self.rio.terminal(), scope, self.cursor_shape_source)?;
         let terminal = self.rio.terminal_mut();
 
         for row in snapshot.rows() {
             let line = render::visible_line(terminal, usize::from(row.row()));
-            terminal.grid[line].dirty = false;
+            terminal.grid.header_mut(line).set_dirty(false);
         }
 
         terminal.reset_damage();
@@ -421,10 +428,6 @@ impl TerminalState {
                 top_row: self.visible_top_row()?,
             })
         }
-    }
-
-    fn snapshot_rows(&self, scope: TerminalSnapshotScope) -> rootcause::Result<TerminalSnapshot> {
-        render::snapshot_rows(self.rio.terminal(), scope, self.cursor_shape_source)
     }
 
     const fn scroll_move(before: usize, after: usize) -> TerminalScrollMove {

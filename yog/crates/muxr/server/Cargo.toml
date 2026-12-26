@@ -21,11 +21,11 @@ muxr_transport = { workspace = true }
 nutype = { workspace = true }
 parking_lot = { version = "0.13" }
 portable-pty = { version = "0.9" }
-rio-vt = { version = "0.5", default-features = false }
+rio-vt = { version = "0.6", default-features = false }
 rootcause = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-smallvec = { version = "1.15" }
+smallvec = { version = "2.0" }
 tokio = { workspace = true }
 tracing = { version = "0.1" }
 tracing-appender = { version = "0.2" }

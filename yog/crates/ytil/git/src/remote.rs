@@ -13,7 +13,7 @@ use rootcause::report;
 /// # Errors
 /// - If no remote has a valid `HEAD` reference.
 pub fn get_default(repo: &Repository) -> rootcause::Result<Reference<'_>> {
-    for remote_name in repo.remotes()?.iter().filter_map(Result::ok).flatten() {
+    for remote_name in repo.remotes()?.iter().filter_map(Result::ok) {
         if let Ok(default_remote_ref) = repo.find_reference(&format!("refs/remotes/{remote_name}/HEAD")) {
             return Ok(default_remote_ref);
         }
@@ -32,7 +32,7 @@ pub fn get_default(repo: &Repository) -> rootcause::Result<Reference<'_>> {
 pub fn get_https_urls(repo: &Repository) -> rootcause::Result<Vec<String>> {
     let mut https_urls = vec![];
 
-    for remote_name in repo.remotes()?.iter().filter_map(Result::ok).flatten() {
+    for remote_name in repo.remotes()?.iter().filter_map(Result::ok) {
         let remote = repo.find_remote(remote_name)?;
 
         let url = remote

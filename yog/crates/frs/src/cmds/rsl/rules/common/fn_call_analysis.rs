@@ -217,8 +217,7 @@ impl CallSite<'_> {
             self.path
                 .segments
                 .first()
-                .map(|segment| segment.ident.to_string())
-                .unwrap_or_default()
+                .map_or_default(|segment| segment.ident.to_string())
         };
 
         self.check_module_name(&name)
@@ -317,7 +316,7 @@ impl Bindings {
                 };
 
                 self.types.insert(binding.name.clone(), kind);
-                self.values.insert(binding.name.clone());
+                self.values.insert(binding.name);
             }
         }
     }
