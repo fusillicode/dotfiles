@@ -4,9 +4,12 @@ Choose the clearest correct form for an unfamiliar reader.
 
 ## Naming
 
-- Use the shortest name that fully communicates intent. Every word must add meaning.
-- Use established domain terms consistently and precise verbs for operations.
-- Avoid vague names, obscure abbreviations and context already clear from the receiver or scope.
+- Reuse established terms for the same concept. Distinguish different concepts.
+- Name values by their meaning and operations by their actual behavior.
+- Before finishing, check new and changed names at their use sites against
+  the implementation and nearby vocabulary. What could a reader wrongly
+  infer? Fix misleading names and missing distinctions.
+- Prefer the shortest name that preserves those distinctions.
 
 ## Structure
 

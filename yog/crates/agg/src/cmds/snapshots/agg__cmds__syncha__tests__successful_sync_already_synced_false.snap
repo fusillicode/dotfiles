@@ -9,9 +9,9 @@ expression: "normalize_output(&stdout, dir.path())"
 [1m[32mlinked[39m[0m [ROOT]/home/.claude/CLAUDE.md -> [ROOT]/source/AGENTS.md
 [1m[32mlinked[39m[0m [ROOT]/home/.claude/skills/_shared -> [ROOT]/source/skills/_shared
 [1m[32mlinked[39m[0m [ROOT]/home/.claude/skills/review -> [ROOT]/source/skills/review
-[1m[32mgenerated[39m[0m [ROOT]/home/.cursor/rules/agents.mdc
+[1m[32mGenerated[39m[0m [ROOT]/home/.cursor/rules/agents.mdc
 [1m[32mlinked[39m[0m [ROOT]/home/.cursor/skills/_shared -> [ROOT]/source/skills/_shared
 [1m[32mlinked[39m[0m [ROOT]/home/.cursor/skills/review -> [ROOT]/source/skills/review
-[1m[32mgenerated[39m[0m [ROOT]/home/.codex/agents/reviewer.toml
-[1m[32mgenerated[39m[0m [ROOT]/home/.claude/agents/reviewer.md
-[1m[32mgenerated[39m[0m [ROOT]/home/.cursor/agents/reviewer.md
+[1m[32mGenerated[39m[0m [ROOT]/home/.codex/agents/reviewer.toml
+[1m[32mGenerated[39m[0m [ROOT]/home/.claude/agents/reviewer.md
+[1m[32mGenerated[39m[0m [ROOT]/home/.cursor/agents/reviewer.md

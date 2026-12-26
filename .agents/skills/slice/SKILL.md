@@ -8,7 +8,7 @@ description: Turn an approved dive breakdown into reviewed Markdown tickets. Res
 1. Identify the dive directory and `dive.md`. Ask if ambiguous. For a legacy standalone brief, agree on migration before creating adjacent files.
 2. Before drafting, on resume and before publication, refresh facts and reread the brief. Require `State: ready`, both plan reviews passed and explicit approval of the current breakdown. If missing or stale, stop and return to `$dive`.
 3. On first expansion create `slices/` beside the brief. Use [artifact rules](../../shared/artifacts.md) and `agg arty --path` for new files. Once the index exists, link to `slices/index.md` under Slices in the brief.
-4. Resume from `slices/index.md`. Check drafts against numbered decisions and the approved split before continuing or publishing. Reuse recorded IDs and publication mappings.
+4. Resume from `slices/index.md`. Check drafts against brief decisions and the approved split before continuing or publishing. Cite decision IDs exactly, including legacy numbers. Reuse recorded IDs and publication mappings.
 
 ## Files
 

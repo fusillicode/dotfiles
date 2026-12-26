@@ -25,10 +25,10 @@ pub(super) fn write(
                 )?;
             }
             SyncOutcome::Generated { destination } => {
-                writeln!(stdout, "{} {}", "generated".green().bold(), destination.display())?;
+                writeln!(stdout, "{} {}", "Generated".green().bold(), destination.display())?;
             }
             SyncOutcome::Unchanged { destination } => {
-                writeln!(stdout, "{} {}", "already synced".cyan().bold(), destination.display())?;
+                writeln!(stdout, "{} {}", "Already synced".cyan().bold(), destination.display())?;
             }
             SyncOutcome::Conflict { destination, operation } => {
                 stdout.flush()?;

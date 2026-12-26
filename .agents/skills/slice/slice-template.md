@@ -28,5 +28,5 @@ Merge order: <first or after the immediately preceding slice ID>
 
 ## References
 
-- [Brief](../dive.md), decision <number>
+- [Brief](../dive.md), decision <ID>
 - <Remote evidence URL>

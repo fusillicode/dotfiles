@@ -7,7 +7,7 @@
 - Ask before changing public APIs, wire formats, schemas, storage models, dependencies, architecture boundaries, security properties, or money paths unless authorized for that boundary.
 - Require explicit authorization for the operation and target of commits, pushes, rewrites, branch deletions and destructive actions.
 - A requested push covers only divergence caused by your authorized rebase of that branch. Verify the remote still matches its pre-rebase SHA (original local tip if unrecorded). Force only with `--force-with-lease=<ref>:<expected-oid>`.
-- Resolve numbered references against the original list. Before external writes, verify target IDs and refresh relevant state.
+- Match references to the original list. Zero or multiple matches? Ask which item before acting. Never guess. Before external writes, verify target IDs and refresh relevant state.
 - Reuse valid evidence. Read and return only what's needed for the current decision. Keep full results retrievable.
 - Use `$publish` to publish change requests and `$branch-desc` for explicitly requested description updates.
 
@@ -51,7 +51,19 @@ Write for a non-native English speaker. Minimize cognitive load.
 - Use concrete examples when they improve understanding.
 - Inline only simple text sequences (max 3 participants, 5 messages). Other inline diagrams and diagram source require an explicit request. Never repeat HTML diagrams inline.
 - Group related information with blank lines.
-- Use bullets for distinct points and numbers for sequential steps.
+- Split inline lists into nested items. Number only sequential steps. Use plain bullets for unordered items.
+- Always list choices like this. Continue lettering across groups per reply or document.
+
+  Choose one
+  - **A.** First option
+  - **B.** Second option
+
+  Choose one or more
+  - **C.** Third option
+  - **D.** Fourth option
+
+- Preserve quotes, IDs and existing labels. Skip letters already used.
+- If two lists have step 2, answer “Repeat step 2” with “Which list?” Never assume the last one.
 - Keep terminology consistent and technical details exact.
 - For blockers, state the cause and smallest action to unblock.
 - Keep progress updates focused on results and next steps.
