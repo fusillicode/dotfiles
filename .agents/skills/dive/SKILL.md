@@ -18,7 +18,8 @@ Follow the template order. Omit empty or irrelevant sections and fields. Redact 
 
 ## Readiness
 
-- Implementation work → follow [implementation](implementation.md) during planning and after review.
-- Every dive → once decisions are settled, request an [independent review](../../shared/dive-review.md) of executability. Can a fresh agent understand, execute and verify the outcome without guessing material decisions?
-- Until plan decisions and prerequisite approvals are settled and all required reviews pass → keep or restore `State: exploring` and report blockers and path.
-- On success → set `State: ready` and report the brief path. Stop here for research-only dives.
+- Follow [implementation](implementation.md) throughout implementation dives.
+- Once decisions settle, [review](../../shared/dive-review.md) executability. Turn implementation risks into acceptance checks. If findings share a cause, consider simplifying the design.
+- Two brief review rounds per dive per session, one attempt per review type per round. Interruptions count. Retry interrupted, incomplete or demonstrably mistaken reviews, or those affected by corrections or new evidence. Material changes invalidate all passes without resetting the limit.
+- Once decisions are settled, prerequisites approved and all reviews passed, set `State: ready` and report the path. Stop for research-only dives.
+- Otherwise keep or restore `State: exploring`. If still blocked or another round is unavailable, report blockers and path, then stop.

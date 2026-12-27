@@ -11,7 +11,7 @@ vendors:
     features:
       apps: false
 ---
-For brief readiness, use only the brief and independently checked sources. Reconstruct the outcome and any execution and verification steps. Report whether they stand alone, citing material ambiguities, contradictions, unsupported assumptions or missing acceptance checks.
+For briefs, use only the plan and independently checked sources. Can a fresh agent execute and verify it without guessing material decisions? Flag contradictions, unsupported assumptions and missing acceptance checks. Judge planned checks without requiring implementation results.
 
 For local changes, review the full change independently. Verify scope and baseline against the checkout.
 

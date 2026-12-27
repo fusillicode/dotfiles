@@ -1,14 +1,10 @@
 # Independent review
 
-Use a fresh read-only `reviewer` per task with [role-specific inputs](delegation.md). Allow independent source checks. Exclude interview history, prior verdicts, brief path and ticket index.
+Use a fresh read-only [reviewer](delegation.md) per task. Allow source checks. Exclude interview history, prior verdicts, brief path and ticket index. Send plan reviewers identical full text inline without state, approvals, reviews or breakdown. Include approved breakdown for collective review.
 
-Supply the same substantive plan inline to plan reviewers. Omit state, approvals, reviews and breakdown. Include the approved breakdown for collective review.
+Request evidence, counterexamples and limits. Record coverage (complete, partial or blocked), verdict and disposition in the brief or ticket index.
 
-Record results separately in the brief or ticket index. Request evidence, limits and any credible counterexamples.
+- Fail for material defects. Pass only with complete coverage and no material defects. Otherwise undetermined.
+- Parent validates impact on behavior, scope, safety, order, execution or verification. Resolve disputes with evidence before asking. Explain dismissals. Require every review to pass.
 
-- Coverage: complete, partial or blocked.
-- Verdict: fail for a material defect, pass only with complete coverage and no material defects, otherwise undetermined.
-
-Validate findings against the intended workflow. Material issues affect behavior, scope, safety, order or the ability to execute or verify. Dismiss unsupported hypotheticals with reasons. Resolve disputes with evidence before asking the user.
-
-Require complete coverage and a pass from each reviewer. Record blockers. Repeat disputed or incomplete reviews with fresh reviewers.
+Repeat disputed or incomplete ticket reviews.

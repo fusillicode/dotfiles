@@ -16,5 +16,5 @@ Require explicit approval of prerequisite behavior changes before readiness. Run
 
 Under Slices propose a numbered breakdown with type, outcome, exclusions, blockers, merge position, size estimate and verification per item. Ask for approval of the exact proposal. Stay ready while waiting. Record explicit assent and date beside the breakdown. A direct yes suffices for one unambiguous proposal. Only after approval hand off to `$slice`. Never draft tickets during the interview.
 
-- Material plan change or unresolved architecture at any stage → restore `State: exploring`, record why and invalidate approvals and derived tickets. Resolve, repeat both reviews and renew breakdown approval.
+- Material plan change or unresolved architecture at any stage → restore `State: exploring`, record why and invalidate approvals and derived tickets. Resolve, repeat both reviews within the round limit and renew breakdown approval.
 - Split or order alone changes → recheck affected merge states and renew approval before proceeding.
