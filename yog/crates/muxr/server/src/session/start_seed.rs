@@ -110,6 +110,7 @@ impl SessionStartSeed {
 
         let layout = SessionLayout {
             active_tab,
+            cwd_save_pending: false,
             entries: tabs,
             session: session.clone(),
         };

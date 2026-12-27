@@ -211,7 +211,6 @@ pub fn handle_split_pane_cmd_client(
     state: &mut ClientSessionState<'_>,
 ) -> rootcause::Result<PaneSplitClientOutcome> {
     let previous_pane = state.layout.active_pane_id()?;
-    fullscreen::clear_active_tab_for_layout_mutation(state);
 
     let new_pane_id = handle_split_pane_cmd(
         split_axis,
@@ -220,6 +219,8 @@ pub fn handle_split_pane_cmd_client(
         state.runtimes,
         &state.terminal_size,
     )?;
+
+    fullscreen::clear_active_tab_for_layout_mutation(state);
 
     Ok(PaneSplitClientOutcome {
         new_pane_id,
@@ -234,7 +235,7 @@ fn handle_split_pane_cmd(
     runtimes: &mut PaneRuntimes,
     terminal_size: &TerminalSize,
 ) -> rootcause::Result<PaneId> {
-    let _synced = runtimes.sync_layout_terminal_titles(layout);
+    let _synced = runtimes.sync_layout_cwds(layout);
     let metadata = crate::server::active_pane_session_metadata(config, layout)?;
     let previous_layout = layout.clone();
     let pane_id = layout.split_active_pane(config.user_config.layout, metadata, split_axis)?;

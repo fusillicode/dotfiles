@@ -296,7 +296,7 @@ pub fn reap_exited_panes(
 
     let exited_at = crate::server::unix_timestamp_millis()?;
     let mut final_pane_removed = false;
-    let _synced = runtimes.sync_layout_terminal_titles(layout);
+    let _synced = runtimes.sync_layout_cwds(layout);
     let mut removed_panes = Vec::new();
 
     for (pane_id, exit_status) in &exited_panes {

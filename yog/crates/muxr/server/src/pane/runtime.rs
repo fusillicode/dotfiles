@@ -18,26 +18,8 @@ use crate::pty::PtySession;
 use crate::pty::ShellCmd;
 use crate::server::ServerConfig;
 use crate::session::start_seed::SessionStartSeed;
-use crate::state::PaneMetadataSync;
 use crate::state::PaneSnapshotFields;
 use crate::state::SessionLayout;
-
-/// Terminal-title sync result for layout metadata derived from live pane runtimes.
-pub struct SyncedTerminalTitles {
-    metadata_sync: PaneMetadataSync,
-    titles: Vec<(PaneId, Option<String>)>,
-}
-
-impl SyncedTerminalTitles {
-    pub const fn metadata_sync(&self) -> PaneMetadataSync {
-        self.metadata_sync
-    }
-
-    /// Return the runtime terminal titles that were applied to the layout.
-    pub fn titles(&self) -> &[(PaneId, Option<String>)] {
-        &self.titles
-    }
-}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PaneRuntimeMetadata {
@@ -268,17 +250,30 @@ impl PaneRuntimes {
             .collect()
     }
 
-    /// Sync runtime terminal titles into layout metadata and return the applied titles.
-    pub fn sync_layout_terminal_titles(&self, layout: &mut SessionLayout) -> SyncedTerminalTitles {
-        let terminal_titles = self.terminal_titles();
-        // Shell prompts report cwd through OSC title updates. Keep layout metadata in sync before layout mutations so
-        // new panes inherit the live cwd instead of the server startup directory.
-        let metadata_sync = layout.sync_terminal_titles(&terminal_titles);
+    pub fn sync_layout_cwds(&self, layout: &mut SessionLayout) -> bool {
+        self.sync_pane_cwds(layout, |_| true)
+    }
 
-        SyncedTerminalTitles {
-            metadata_sync,
-            titles: terminal_titles,
+    pub fn sync_pane_cwds(&self, layout: &mut SessionLayout, include: impl Fn(PaneId) -> bool) -> bool {
+        let mut changed = false;
+
+        for runtime in self.panes.iter().filter(|runtime| include(runtime.id)) {
+            let Some(pane) = layout.pane_mut(runtime.id) else {
+                continue;
+            };
+
+            // A foreground program may have changed its own cwd independently of the shell.
+            let handle = runtime.session.handle();
+            if let Some(pid) = handle.process_id()
+                && let Some(cwd) = crate::pane::cwd::changed_shell_cwd(pid, &pane.cwd)
+                && handle.exit_state() == crate::pty::PtyExitState::Running
+            {
+                pane.cwd = cwd;
+                changed = true;
+            }
         }
+
+        changed
     }
 
     pub fn take_title_changes(&self) -> Vec<(PaneId, Option<String>)> {

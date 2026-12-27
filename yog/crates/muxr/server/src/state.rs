@@ -3,7 +3,6 @@ pub use crate::state::pane::PaneAttentionState;
 pub use crate::state::pane::PaneState;
 pub use crate::state::pane::PaneTree;
 pub use crate::state::pane::PaneTreeRightPane;
-pub use crate::state::session::PaneMetadataSync;
 pub use crate::state::session::PaneSnapshotFields;
 pub use crate::state::session::SessionLayout;
 pub use crate::state::session::SessionMetadata;

@@ -300,6 +300,7 @@ mod tests {
 
         let mut layout = SessionLayout {
             active_tab: tab_1,
+            cwd_save_pending: false,
             entries: vec![self::tab(tab_4, PaneId::new(4)?), self::tab(tab_1, PaneId::new(1)?)],
             session,
         };
@@ -327,6 +328,7 @@ mod tests {
 
         Ok(SessionLayout {
             active_tab: tab_1,
+            cwd_save_pending: false,
             entries: vec![self::tab(tab_1, PaneId::new(1)?), self::tab(tab_2, PaneId::new(2)?)],
             session,
         })

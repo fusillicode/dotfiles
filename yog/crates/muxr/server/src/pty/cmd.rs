@@ -126,12 +126,20 @@ fn default_shell_path() -> PathBuf {
     }
 }
 
-fn resolved_cwd(cwd: &str) -> rootcause::Result<PathBuf> {
-    // Pane cwd comes from restored layout or shell-title metadata; falling back to the server cwd opens panes
-    // elsewhere.
-    let cwd = cwd.trim();
+#[derive(Debug)]
+pub struct UnavailablePaneCwd;
 
-    if cwd.is_empty() {
+impl std::fmt::Display for UnavailablePaneCwd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Invalid muxr pane cwd")
+    }
+}
+
+impl std::error::Error for UnavailablePaneCwd {}
+
+fn resolved_cwd(cwd: &str) -> rootcause::Result<PathBuf> {
+    // Whitespace can be part of the shell's directory name.
+    if cwd.trim().is_empty() {
         return Err(report!("Invalid muxr pane cwd").attach("reason=cwd must not be empty"));
     }
 
@@ -149,10 +157,11 @@ fn resolved_cwd(cwd: &str) -> rootcause::Result<PathBuf> {
     };
 
     if !path.is_dir() {
-        return Err(report!("Invalid muxr pane cwd")
+        return Err(rootcause::Report::new_sendsync(UnavailablePaneCwd)
             .attach("reason=path is not a directory")
             .attach(format!("cwd={cwd}"))
-            .attach(format!("path={}", path.display())));
+            .attach(format!("path={}", path.display()))
+            .into());
     }
 
     Ok(path)
@@ -191,7 +200,8 @@ mod tests {
 
     #[test]
     fn test_shell_cmd_cmd_builder_when_cwd_exists_sets_cwd() -> rootcause::Result<()> {
-        let cwd = tempfile::tempdir()?;
+        let cwd = tempfile::Builder::new().suffix(" ").tempdir()?;
+
         let cmd = ShellCmd::new("/bin/sh")?.cmd_builder(cwd.path().to_string_lossy().as_ref())?;
 
         assert_that!(cmd.get_cwd().map(PathBuf::from), eq(Some(cwd.path().to_path_buf())));

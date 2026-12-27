@@ -63,6 +63,8 @@ pub struct SessionMetadata {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 pub struct SessionLayout {
     pub active_tab: TabId,
+    #[serde(skip)]
+    pub cwd_save_pending: bool,
     pub entries: Vec<Tab>,
     pub session: SessionName,
 }
@@ -74,6 +76,7 @@ impl SessionLayout {
 
         Ok(Self {
             active_tab: tab_id,
+            cwd_save_pending: false,
             entries: vec![Tab {
                 active_pane: pane_id,
                 id: tab_id,
@@ -186,19 +189,6 @@ impl SessionLayout {
         self.entries.iter_mut().find_map(|tab| tab.pane_tree.pane_mut(pane_id))
     }
 
-    /// Apply path-like terminal titles to pane cwd metadata.
-    pub fn sync_terminal_titles(&mut self, terminal_titles: &[(PaneId, Option<String>)]) -> PaneMetadataSync {
-        let mut sync = PaneMetadataSync::Unchanged;
-
-        for (pane_id, title) in terminal_titles {
-            if let Some(pane) = self.pane_mut(*pane_id) {
-                sync = sync.merge(pane.sync_terminal_title(title.as_deref()));
-            }
-        }
-
-        sync
-    }
-
     pub fn pane_regions(&self, size: &TerminalSize) -> rootcause::Result<Vec<PaneRegion>> {
         Ok(self.pane_layout(size)?.regions().to_vec())
     }
@@ -244,22 +234,6 @@ impl SessionLayout {
 
     pub fn next_pane_number(&self) -> rootcause::Result<u32> {
         next_number(self.entries.iter().flat_map(Tab::pane_ids).map(PaneId::get), "pane")
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum PaneMetadataSync {
-    Changed,
-    #[default]
-    Unchanged,
-}
-
-impl PaneMetadataSync {
-    pub const fn merge(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Changed, _) | (_, Self::Changed) => Self::Changed,
-            (Self::Unchanged, Self::Unchanged) => Self::Unchanged,
-        }
     }
 }
 

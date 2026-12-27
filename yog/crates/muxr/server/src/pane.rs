@@ -2,6 +2,7 @@ pub mod attention;
 pub mod borders;
 pub mod close;
 pub mod cmd;
+pub mod cwd;
 pub mod dim;
 pub mod focus;
 pub mod fullscreen;

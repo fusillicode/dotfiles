@@ -202,7 +202,7 @@ async fn test_handle_pane_output_message_when_batch_reap_removes_panes_drops_cli
             removed_tracked_processes,
             self::tracked_process_snapshot_state(&snapshot, surviving_pane)?,
             timers.take_cmd_handoff_sample_panes()?,
-            timers.take_due_output_activity_sample_panes()?,
+            timers.take_due_samples()?,
         ),
         eq((
             ClientSessionFlow::Continue,
@@ -216,7 +216,10 @@ async fn test_handle_pane_output_message_when_batch_reap_removes_panes_drops_cli
             ),
             TrackedProcessState::Seen,
             vec![surviving_pane],
-            vec![surviving_pane],
+            crate::client::timers::PaneSamples {
+                activity: vec![surviving_pane],
+                cwd: vec![surviving_pane],
+            },
         ))
     );
 

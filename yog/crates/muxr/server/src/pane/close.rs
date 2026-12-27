@@ -226,8 +226,8 @@ fn handle_close_pane_cmd(
     runtimes: &mut PaneRuntimes,
 ) -> rootcause::Result<ClosePaneOutcome> {
     let exited_at = crate::server::unix_timestamp_millis()?;
-    // Closing removes the runtime, so any title-derived cwd must be synced before queued PTY events disappear.
-    let _synced = runtimes.sync_layout_terminal_titles(layout);
+    // Read the shell cwd before closing removes the runtime.
+    let _synced = runtimes.sync_layout_cwds(layout);
     let outcome = layout.close_active_pane(exited_at)?;
 
     let pane_id = match &outcome {
@@ -339,7 +339,7 @@ mod tests {
     }
 
     #[test]
-    fn test_handle_close_pane_cmd_when_title_cwd_is_pending_persists_synced_cwd() -> rootcause::Result<()> {
+    fn test_handle_close_pane_cmd_when_path_title_is_pending_persists_shell_cwd() -> rootcause::Result<()> {
         let tempdir = tempfile::tempdir()?;
         let mut config = server_test_helpers::server_config(tempdir.path(), "work")?;
         config.shell_cmd = server_test_helpers::shell_cmd("/bin/cat");
@@ -363,7 +363,7 @@ mod tests {
 
         {
             let handle = runtimes.handle(pane_id)?;
-            let _scrolled_to_bottom = handle.write_input(b"\x1b]2;~\x07\n")?;
+            let _scrolled_to_bottom = handle.write_input(b"\x1b]0;/\x07\x1b]2;/\x07\n")?;
         }
 
         let started_at = Instant::now();
@@ -371,7 +371,7 @@ mod tests {
         loop {
             let title = runtimes.handle(pane_id)?.terminal_title();
 
-            if title.as_deref() == Some("~") {
+            if title.as_deref() == Some("/") {
                 break;
             }
 
@@ -393,7 +393,10 @@ mod tests {
             .pane(pane_id)
             .ok_or_else(|| report!("Expected persisted muxr pane").attach(format!("pane_id={pane_id}")))?;
 
-        assert_that!(pane.cwd, eq("~"));
+        assert_that!(
+            std::path::Path::new(&pane.cwd),
+            eq(std::fs::canonicalize("/tmp")?.as_path())
+        );
 
         Ok(())
     }

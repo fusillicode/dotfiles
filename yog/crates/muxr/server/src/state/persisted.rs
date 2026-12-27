@@ -28,6 +28,7 @@ impl SessionLayout {
 
         let layout = Self {
             active_tab: persisted.active_tab,
+            cwd_save_pending: false,
             entries: persisted.tabs,
             session: persisted.session,
         };
@@ -36,6 +37,24 @@ impl SessionLayout {
         layout.snapshot()?;
 
         Ok(layout)
+    }
+}
+
+/// A failed cwd refresh must not tear down the live PTYs. Retry on the next sync, including reattach.
+pub fn save_cwd_changes(paths: &SessionPaths, layout: &mut SessionLayout, changed: bool) {
+    if !changed && !layout.cwd_save_pending {
+        return;
+    }
+
+    match write_metadata(paths, layout) {
+        Ok(()) => layout.cwd_save_pending = false,
+        Err(error) => {
+            if !layout.cwd_save_pending {
+                tracing::warn!(kind = "cwd_save_failed", %error, "Will retry saving pane directories on the next sync");
+            }
+
+            layout.cwd_save_pending = true;
+        }
     }
 }
 
@@ -96,6 +115,28 @@ mod tests {
     use crate::pane::resize::PaneResizeDirection;
     use crate::pane::split::PaneSplitAxis;
     use crate::state::test_helpers as state_test_helpers;
+
+    #[test]
+    fn test_save_cwd_changes_when_storage_recovers_logs_once_and_clears_retry() -> rootcause::Result<()> {
+        let tempdir = tempfile::tempdir()?;
+        let (session, paths) = session_paths(tempdir.path(), "work")?;
+        let mut layout = SessionLayout::initial(&session, state_test_helpers::metadata("sh", 1))?;
+
+        let log = crate::session::tracing::collect_test_log(&session, || {
+            save_cwd_changes(&paths, &mut layout, true);
+            save_cwd_changes(&paths, &mut layout, false);
+            fs::create_dir_all(&paths.root)?;
+            save_cwd_changes(&paths, &mut layout, false);
+            Ok(())
+        })?;
+        let saved = load_metadata(&paths, &session)?;
+
+        assert_that!(log.matches("cwd_save_failed").count(), eq(1));
+        assert_that!(layout.cwd_save_pending, eq(false));
+        assert_that!(saved, eq(Some(layout)));
+
+        Ok(())
+    }
 
     #[test]
     fn test_layout_metadata_when_nested_panes_exist_round_trips_tree() -> rootcause::Result<()> {

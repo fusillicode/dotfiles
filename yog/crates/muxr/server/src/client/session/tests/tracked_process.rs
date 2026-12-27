@@ -1,6 +1,7 @@
 use crate::client::session::tests::*;
 #[tokio::test(start_paused = true)]
-async fn test_handle_cmd_handoff_sample_when_output_sample_is_pending_removes_stale_sample() -> rootcause::Result<()> {
+async fn test_handle_cmd_handoff_sample_when_output_sample_is_pending_keeps_only_cwd_followup() -> rootcause::Result<()>
+{
     let mut fixture = crate::client::session::tests::tracked_process::tracked_cat_runtime_fixture()?;
     let mut timers = ClientTimers::new(&fixture.config)?;
     timers.schedule_output_activity_samples(&[fixture.pane_id])?;
@@ -49,7 +50,15 @@ async fn test_handle_cmd_handoff_sample_when_output_sample_is_pending_removes_st
 
     tokio::time::advance(Duration::from_millis(500)).await;
 
-    test_that::assert_that!(timers.take_due_output_activity_sample_panes()?, eq(Vec::new()));
+    let samples = timers.take_due_samples()?;
+
+    test_that::assert_that!(
+        samples,
+        eq(crate::client::timers::PaneSamples {
+            activity: vec![],
+            cwd: vec![fixture.pane_id]
+        })
+    );
 
     crate::client::session::tests::tracked_process::abort_client_drain(client_drain).await;
 

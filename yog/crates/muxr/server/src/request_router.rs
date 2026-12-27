@@ -49,11 +49,18 @@ pub async fn handle_client_message(
     heartbeat: &mut impl crate::client::heartbeat::HeartbeatStatus,
     render_dmg: &mut ClientRenderDmg,
 ) -> rootcause::Result<ClientSessionFlow> {
-    match message {
-        SessionClientMessage::ClientDisconnected => Ok(ClientSessionFlow::Disconnect),
-        SessionClientMessage::Request(request) => {
-            handle_client_request(request, event_writer, state, timers, heartbeat, render_dmg).await
+    let request = match message {
+        SessionClientMessage::ClientDisconnected => return Ok(ClientSessionFlow::Disconnect),
+        SessionClientMessage::Request(request) => request,
+    };
+
+    match handle_client_request(request, event_writer, state, timers, heartbeat, render_dmg).await {
+        Err(error) if error.current_context_as_any().is::<crate::pty::UnavailablePaneCwd>() => {
+            // Spawn rolled back the layout. A file link may still have focused its source pane.
+            tracing::warn!(kind = "pane_cwd_unavailable", %error, "Cannot open pane in unavailable directory");
+            crate::screen_render::send_layout_and_render_diff(event_writer, state).await
         }
+        result => result,
     }
 }
 
@@ -178,10 +185,6 @@ async fn handle_open_file_request(
     } else {
         state.open_file_pane_route(source_pane_id)?
     };
-
-    if fullscreen_visible {
-        fullscreen::clear_active_tab_for_layout_mutation(state);
-    }
 
     match route {
         crate::client::session::OpenFilePaneRoute::ExistingNvim(editor_pane_id) => {
@@ -372,6 +375,10 @@ async fn send_detached_event(
     timers: &mut ClientTimers,
 ) -> rootcause::Result<ClientSessionFlow> {
     restore_scrollback_editor_without_render(state, timers)?;
+
+    // A detach can arrive before the delayed output sample.
+    let changed = state.runtimes.sync_layout_cwds(state.layout);
+    crate::state::persisted::save_cwd_changes(&state.config.paths, state.layout, changed);
 
     lifecycle::record_detach_ack_send_failure(
         crate::event_writer::send_lifecycle_event_failure(

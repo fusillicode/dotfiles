@@ -33,6 +33,9 @@ tracing-panic = { version = "0.1" }
 tracing-subscriber = { version = "0.3" }
 url = { workspace = true }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 rstest = { workspace = true }
 tempfile = { workspace = true }

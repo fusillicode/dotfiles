@@ -295,7 +295,7 @@ fn open(
     terminal_size: &TerminalSize,
     dump_style: ScrollbackDumpStyle,
 ) -> rootcause::Result<OpenScrollbackEditor> {
-    let _synced = runtimes.sync_layout_terminal_titles(layout);
+    let _synced = runtimes.sync_layout_cwds(layout);
     let original_layout = layout.clone();
     let original_fullscreen = pane_fullscreen.clone();
     let original_pane_id = layout.active_pane_id()?;
@@ -378,7 +378,7 @@ fn restore(
     remove_scrollback_dump_file(&editor.dump_path);
 
     let mut original_layout = editor.original_layout;
-    let _synced = runtimes.sync_layout_terminal_titles(&mut original_layout);
+    let _synced = runtimes.sync_layout_cwds(&mut original_layout);
     let original_tab_id = original_layout.active_tab;
 
     let original_tab = original_layout

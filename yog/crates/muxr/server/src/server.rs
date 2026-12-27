@@ -814,13 +814,15 @@ mod tests {
     }
 
     #[test]
-    fn test_active_pane_session_metadata_when_cwd_was_synced_uses_active_pane_cwd() -> rootcause::Result<()> {
+    fn test_active_pane_session_metadata_when_active_pane_has_cwd_uses_active_pane_cwd() -> rootcause::Result<()> {
         let tempdir = tempfile::tempdir()?;
-        let active_cwd = tempfile::tempdir()?;
-        let active_cwd = active_cwd.path().to_string_lossy().into_owned();
+        let active_cwd = tempdir.path().to_string_lossy().into_owned();
         let config = crate::server::tests::server_config(tempdir.path(), "work")?;
-        let mut layout = SessionLayout::initial(&config.session, metadata("sh", 1))?;
-        layout.sync_terminal_titles(&[(PaneId::new(1)?, Some(active_cwd.clone()))]);
+        let initial = SessionMetadata {
+            cwd: active_cwd.clone(),
+            ..metadata("sh", 1)
+        };
+        let layout = SessionLayout::initial(&config.session, initial)?;
 
         let metadata = crate::server::tests::active_pane_session_metadata(&config, &layout)?;
 
@@ -830,13 +832,16 @@ mod tests {
     }
 
     #[test]
-    fn test_layout_split_active_pane_when_cwd_was_synced_new_pane_inherits_active_pane_cwd() -> rootcause::Result<()> {
+    fn test_layout_split_active_pane_when_active_pane_has_cwd_new_pane_inherits_active_pane_cwd()
+    -> rootcause::Result<()> {
         let tempdir = tempfile::tempdir()?;
-        let active_cwd = tempfile::tempdir()?;
-        let active_cwd = active_cwd.path().to_string_lossy().into_owned();
+        let active_cwd = tempdir.path().to_string_lossy().into_owned();
         let config = crate::server::tests::server_config(tempdir.path(), "work")?;
-        let mut layout = SessionLayout::initial(&config.session, metadata("sh", 1))?;
-        layout.sync_terminal_titles(&[(PaneId::new(1)?, Some(active_cwd.clone()))]);
+        let initial = SessionMetadata {
+            cwd: active_cwd.clone(),
+            ..metadata("sh", 1)
+        };
+        let mut layout = SessionLayout::initial(&config.session, initial)?;
 
         let pane_id = layout.split_active_pane(
             config.user_config.layout,
@@ -854,13 +859,15 @@ mod tests {
     }
 
     #[test]
-    fn test_layout_create_tab_when_cwd_was_synced_new_pane_inherits_active_pane_cwd() -> rootcause::Result<()> {
+    fn test_layout_create_tab_when_active_pane_has_cwd_new_pane_inherits_active_pane_cwd() -> rootcause::Result<()> {
         let tempdir = tempfile::tempdir()?;
-        let active_cwd = tempfile::tempdir()?;
-        let active_cwd = active_cwd.path().to_string_lossy().into_owned();
+        let active_cwd = tempdir.path().to_string_lossy().into_owned();
         let config = crate::server::tests::server_config(tempdir.path(), "work")?;
-        let mut layout = SessionLayout::initial(&config.session, metadata("sh", 1))?;
-        layout.sync_terminal_titles(&[(PaneId::new(1)?, Some(active_cwd.clone()))]);
+        let initial = SessionMetadata {
+            cwd: active_cwd.clone(),
+            ..metadata("sh", 1)
+        };
+        let mut layout = SessionLayout::initial(&config.session, initial)?;
 
         let pane_id = layout.create_tab(crate::server::tests::active_pane_session_metadata(&config, &layout)?)?;
 
@@ -1293,20 +1300,20 @@ mod tests {
     }
 
     #[test]
-    fn test_serve_when_terminal_title_reports_cwd_persists_metadata() -> rootcause::Result<()> {
+    fn test_serve_when_shell_changes_directory_without_title_updates_sidebar_and_disk() -> rootcause::Result<()> {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
 
             let handle =
-                spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/cat"));
+                spawn_test_server_with_shell(&session, &paths, Some(1), crate::server::tests::shell_cmd("/bin/sh"));
 
             wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
 
             client
                 .writer
-                .send_request(&ClientRequest::Input(b"\x1b]2;~\x07\n".to_vec()))
+                .send_request(&ClientRequest::Input(b"cd /\n".to_vec()))
                 .await?;
 
             let layout = read_until_sidebar_layout(&mut client).await?;
@@ -1319,7 +1326,7 @@ mod tests {
                 return Err(report!("Expected muxr test layout pane"));
             };
 
-            assert_that!(pane.cwd, eq("~"));
+            assert_that!(pane.cwd, eq("/"));
             assert_that!(pane.cmd_label, eq(None));
 
             let persisted = crate::state::persisted::load_metadata(&paths, &session)?
@@ -1329,11 +1336,230 @@ mod tests {
                 .pane(PaneId::new(1)?)
                 .ok_or_else(|| report!("Expected persisted muxr pane"))?;
 
-            assert_that!(pane.cwd, eq("~"));
+            assert_that!(pane.cwd, eq("/"));
 
             detach_client(client).await?;
 
             join_server(handle)
+        })
+    }
+
+    #[test]
+    fn test_serve_when_cwd_save_fails_detaches_and_retries_on_attach() -> rootcause::Result<()> {
+        runtime()?.block_on(async {
+            let tempdir = tempfile::tempdir()?;
+            let (session, paths) = session_paths(tempdir.path(), "work")?;
+            let shell = shell_cmd_with_args("/bin/sh", &["-c", "read -r go && cd / && echo cwdready; sleep 4"]);
+            let handle = spawn_test_server_with_shell(&session, &paths, Some(2), shell);
+            wait_for_path(&paths.socket)?;
+            let mut client = open_attached_client(&session, &paths).await?;
+            // A directory in place of the file also fails for users who can bypass permission checks.
+            let previous = paths.root.join("previous.json");
+            fs::rename(&paths.layout, &previous)?;
+            fs::create_dir(&paths.layout)?;
+            client
+                .writer
+                .send_request(&ClientRequest::Input(b"go\n".to_vec()))
+                .await?;
+            read_until_render_contains(&mut client, b"cwdready").await?;
+
+            detach_client(client).await?;
+            fs::remove_dir(&paths.layout)?;
+            fs::rename(previous, &paths.layout)?;
+            let attached = open_attached_client(&session, &paths).await?;
+            let saved = crate::state::persisted::load_metadata(&paths, &session)?
+                .ok_or_else(|| report!("Missing saved layout"))?;
+            let pane = saved
+                .pane(PaneId::new(1)?)
+                .ok_or_else(|| report!("Missing saved pane"))?;
+
+            assert_that!(pane.cwd, eq("/"));
+
+            detach_client(attached).await?;
+            join_server_with_timeout(handle)
+        })
+    }
+
+    #[test]
+    fn test_serve_when_cd_is_delayed_and_silent_refreshes_cwd() -> rootcause::Result<()> {
+        runtime()?.block_on(async {
+            let tempdir = tempfile::tempdir()?;
+            let (session, paths) = session_paths(tempdir.path(), "work")?;
+            let shell = shell_cmd_with_args("/bin/sh", &["-c", "read -r go && sleep 0.2 && cd / && sleep 4"]);
+            let handle = spawn_test_server_with_shell(&session, &paths, Some(1), shell);
+            wait_for_path(&paths.socket)?;
+            let mut client = open_attached_client(&session, &paths).await?;
+
+            client
+                .writer
+                .send_request(&ClientRequest::Input(b"go\n".to_vec()))
+                .await?;
+            let layout = tokio::time::timeout(Duration::from_secs(2), async {
+                loop {
+                    let layout = read_until_sidebar_layout(&mut client).await?;
+                    if layout
+                        .tabs()
+                        .iter()
+                        .flat_map(muxr_core::TabSnapshot::panes)
+                        .any(|pane| pane.cwd == "/")
+                    {
+                        return Ok::<_, rootcause::Report>(layout);
+                    }
+                }
+            })
+            .await??;
+            let saved = crate::state::persisted::load_metadata(&paths, &session)?
+                .ok_or_else(|| report!("Missing saved layout"))?;
+            let pane = saved
+                .pane(PaneId::new(1)?)
+                .ok_or_else(|| report!("Missing saved pane"))?;
+
+            assert_that!(pane.cwd, eq("/"));
+            assert_that!(layout.tabs().len(), eq(1));
+
+            detach_client(client).await?;
+            join_server_with_timeout(handle)
+        })
+    }
+
+    #[test]
+    fn test_serve_when_detaching_after_cd_saves_new_directory() -> rootcause::Result<()> {
+        runtime()?.block_on(async {
+            let tempdir = tempfile::tempdir()?;
+            let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+            let shell = crate::server::tests::shell_cmd_with_args(
+                "/bin/sh",
+                &["-c", "read -r go && cd / && echo cwdready; sleep 2"],
+            );
+            let handle = spawn_test_server_with_shell(&session, &paths, Some(1), shell);
+            wait_for_path(&paths.socket)?;
+            let mut client = open_attached_client(&session, &paths).await?;
+            client
+                .writer
+                .send_request(&ClientRequest::Input(b"go\n".to_vec()))
+                .await?;
+            read_until_render_contains(&mut client, b"cwdready").await?;
+
+            detach_client(client).await?;
+
+            let saved = crate::state::persisted::load_metadata(&paths, &session)?
+                .ok_or_else(|| report!("Missing saved layout"))?;
+            let pane = saved
+                .pane(PaneId::new(1)?)
+                .ok_or_else(|| report!("Missing saved pane"))?;
+            assert_that!(pane.cwd, eq("/"));
+
+            join_server_with_timeout(handle)
+        })
+    }
+
+    fn shift_alt_request(key: char) -> ClientRequest {
+        ClientRequest::Key(ClientKey {
+            code: ClientKeyCode::Char(key),
+            modifiers: ClientKeyModifiers::SHIFT_ALT,
+            raw_bytes: format!("\x1b{key}").into_bytes(),
+        })
+    }
+
+    #[rstest::rstest]
+    #[case::split(shift_alt_request('V'))]
+    #[case::tab(shift_alt_request('E'))]
+    #[case::scrollback(shift_alt_request('S'))]
+    #[case::file_link(ClientRequest::OpenFile {
+        pane_id: PaneId::new(1)?,
+        path: "/tmp/example".to_owned(),
+        line: None,
+        column: None,
+    })]
+    fn test_serve_when_inherited_cwd_is_deleted_keeps_original_shell(
+        #[case] request: ClientRequest,
+    ) -> rootcause::Result<()> {
+        runtime()?.block_on(async {
+            let tempdir = tempfile::tempdir()?;
+            let (session, paths) = session_paths(tempdir.path(), "work")?;
+            let cwd = tempdir.path().canonicalize()?.join("project");
+            fs::create_dir(&cwd)?;
+            let shell = shell_cmd_with_args(
+                "/bin/sh",
+                &[
+                    "-c",
+                    r#"read -r go && cd "$1" && echo ready && read -r recover && cd / && echo recovered; sleep 3"#,
+                    "shell",
+                    &cwd.to_string_lossy(),
+                ],
+            );
+            let handle = spawn_test_server_with_shell(&session, &paths, Some(1), shell);
+            wait_for_path(&paths.socket)?;
+            let mut client = open_attached_client(&session, &paths).await?;
+            client
+                .writer
+                .send_request(&ClientRequest::Input(b"go\n".to_vec()))
+                .await?;
+            let before = read_until_sidebar_layout(&mut client).await?;
+            let pane_id = PaneId::new(1)?;
+            let mut saved = crate::state::persisted::load_metadata(&paths, &session)?
+                .ok_or_else(|| report!("Missing saved layout"))?;
+            let pane = saved
+                .pane_mut(pane_id)
+                .ok_or_else(|| report!("Missing original pane"))?;
+            assert_that!(Path::new(&pane.cwd), eq(cwd.as_path()));
+            fs::remove_dir(&cwd)?;
+
+            client.writer.send_request(&request).await?;
+            let rejected = read_until_layout(&mut client).await?;
+            client
+                .writer
+                .send_request(&ClientRequest::Input(b"continue\n".to_vec()))
+                .await?;
+            read_until_render_contains(&mut client, b"recovered").await?;
+            detach_client(client).await?;
+            let after = crate::state::persisted::load_metadata(&paths, &session)?;
+            join_server_with_timeout(handle)?;
+
+            pane.cwd = "/".to_owned();
+            assert_that!(rejected, eq(before));
+            assert_that!(after, eq(Some(saved)));
+
+            Ok(())
+        })
+    }
+
+    #[rstest::rstest]
+    #[case::split('V')]
+    #[case::tab('E')]
+    fn test_serve_when_shell_sets_unrelated_path_titles_inherits_shell_cwd(#[case] key: char) -> rootcause::Result<()> {
+        runtime()?.block_on(async {
+            let tempdir = tempfile::tempdir()?;
+            let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+            let shell = shell_cmd_with_args(
+                "/bin/sh",
+                &[
+                    "-c",
+                    r"read -r go && cd / && printf '\033]0;/tmp\007\033]2;/tmp\007cwdready\n'; sleep 2",
+                ],
+            );
+            let handle = spawn_test_server_with_shell(&session, &paths, Some(1), shell);
+            wait_for_path(&paths.socket)?;
+            let mut client = open_attached_client(&session, &paths).await?;
+            client
+                .writer
+                .send_request(&ClientRequest::Input(b"go\n".to_vec()))
+                .await?;
+            read_until_render_contains(&mut client, b"cwdready").await?;
+
+            client.writer.send_request(&shift_alt_request(key)).await?;
+            let layout = read_until_layout(&mut client).await?;
+            let cwds = layout
+                .tabs()
+                .iter()
+                .flat_map(muxr_core::TabSnapshot::panes)
+                .map(|pane| pane.cwd.as_str())
+                .collect::<Vec<_>>();
+
+            assert_that!(cwds, eq(vec!["/", "/"]));
+
+            detach_client(client).await?;
+            join_server_with_timeout(handle)
         })
     }
 
@@ -2319,7 +2545,7 @@ mod tests {
                 Some(2),
                 crate::server::tests::shell_cmd_with_args(
                     "/bin/sh",
-                    &["-c", "printf first; sleep 1; printf second; sleep 30"],
+                    &["-c", "printf first; sleep 1; cd /; printf second; sleep 30"],
                 ),
             );
 
@@ -2332,6 +2558,13 @@ mod tests {
 
             let mut second_client = open_attached_client(&session, &paths).await?;
             read_until_render_contains(&mut second_client, b"second").await?;
+            let pane = second_client
+                .layout
+                .tabs()
+                .first()
+                .and_then(|tab| tab.panes().first())
+                .ok_or_else(|| report!("Missing reattached pane"))?;
+            assert_that!(pane.cwd, eq("/"));
             detach_client(second_client).await?;
 
             join_server(handle)

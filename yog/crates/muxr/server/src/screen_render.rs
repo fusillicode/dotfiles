@@ -10,6 +10,7 @@ use muxr_core::TerminalSize;
 
 use crate::client::session::ClientSessionState;
 use crate::client::timers::ClientTimers;
+use crate::client::timers::PaneSamples;
 use crate::pane::fullscreen::PaneFullscreen;
 use crate::pane::layout::PaneLayout;
 use crate::pane::layout::PaneRegion;
@@ -179,36 +180,12 @@ pub async fn flush_cmd_label_layout(
 ) -> rootcause::Result<ClientSessionFlow> {
     let runtime_metadata = runtime_pane_metadata(state);
 
-    let changes = {
-        let mut last_layout_snapshot = state.last_layout_snapshot.clone();
-        let mut metadata_sync = crate::state::PaneMetadataSync::Unchanged;
-        let mut changes = Vec::new();
+    for (pane_id, title) in title_changes {
+        let metadata = runtime_metadata.with_terminal_title_override(pane_id, title);
+        let layout_snapshot = state
+            .layout
+            .snapshot_with_runtime_metadata(&metadata.pane_snapshot_fields())?;
 
-        for (pane_id, title) in title_changes {
-            metadata_sync = metadata_sync.merge(state.layout.sync_terminal_titles(&[(pane_id, title.clone())]));
-            let runtime_metadata = runtime_metadata.with_terminal_title_override(pane_id, title);
-
-            let layout_snapshot = state
-                .layout
-                .snapshot_with_runtime_metadata(&runtime_metadata.pane_snapshot_fields())?;
-
-            if layout_snapshot == last_layout_snapshot {
-                continue;
-            }
-
-            last_layout_snapshot = layout_snapshot.clone();
-            changes.push(layout_snapshot);
-        }
-
-        if metadata_sync == crate::state::PaneMetadataSync::Changed && state.scrollback_editor.is_none() {
-            persisted::write_metadata(&state.config.paths, state.layout)?;
-        }
-
-        changes
-    };
-
-    for layout_snapshot in changes {
-        // Terminal-title changes affect only sidebar metadata; avoid rebuilding the pane frame for cmd/cwd churn.
         if send_sidebar_layout_if_changed(event_writer, state, layout_snapshot).await? == ClientSessionFlow::Disconnect
         {
             return Ok(ClientSessionFlow::Disconnect);
@@ -230,22 +207,14 @@ pub async fn handle_cmd_handoff_sample(
         return Ok(ClientSessionFlow::Continue);
     }
 
-    let changes = state.pane_tracked_processes.observe_runtime_pane_cmds(
-        state.config.user_config.as_ref(),
-        state.runtimes,
-        &pane_ids,
-    )?;
-
     timers.remove_output_activity_sample_panes(&pane_ids)?;
 
-    if changes == TrackedProcessStateChange::Changed {
-        let pane_surface_dirty =
-            pane_ids_visible_render_dmg(state.layout, &state.pane_fullscreen, &state.terminal_size, &pane_ids)?;
+    let samples = PaneSamples {
+        activity: pane_ids,
+        cwd: Vec::new(),
+    };
 
-        return flush_tracked_process_runtime_layout(timers, event_writer, state, render_dmg, pane_surface_dirty).await;
-    }
-
-    Ok(ClientSessionFlow::Continue)
+    sample_pane_metadata(timers, event_writer, state, render_dmg, &samples).await
 }
 
 pub async fn handle_output_activity_sample(
@@ -254,27 +223,50 @@ pub async fn handle_output_activity_sample(
     state: &mut ClientSessionState<'_>,
     render_dmg: &mut ClientRenderDmg,
 ) -> rootcause::Result<ClientSessionFlow> {
-    let pane_ids = timers.take_due_output_activity_sample_panes()?;
+    let samples = timers.take_due_samples()?;
 
-    if pane_ids.is_empty() {
+    if samples.activity.is_empty() && samples.cwd.is_empty() {
         return Ok(ClientSessionFlow::Continue);
     }
 
-    // A delayed sample refreshes the foreground label only.
+    sample_pane_metadata(timers, event_writer, state, render_dmg, &samples).await
+}
+
+async fn sample_pane_metadata(
+    timers: &mut ClientTimers,
+    event_writer: &mut impl crate::event_writer::ServerEventSink,
+    state: &mut ClientSessionState<'_>,
+    render_dmg: &mut ClientRenderDmg,
+    samples: &PaneSamples,
+) -> rootcause::Result<ClientSessionFlow> {
     let changes = state.pane_tracked_processes.observe_runtime_pane_cmds(
         state.config.user_config.as_ref(),
         state.runtimes,
-        &pane_ids,
+        &samples.activity,
     )?;
 
-    if changes == TrackedProcessStateChange::Changed {
-        let pane_surface_dirty =
-            pane_ids_visible_render_dmg(state.layout, &state.pane_fullscreen, &state.terminal_size, &pane_ids)?;
+    let cwd_changed = state.runtimes.sync_pane_cwds(state.layout, |id| {
+        samples.activity.contains(&id) || samples.cwd.contains(&id)
+    });
 
-        return flush_tracked_process_runtime_layout(timers, event_writer, state, render_dmg, pane_surface_dirty).await;
+    if state.scrollback_editor.is_none() {
+        persisted::save_cwd_changes(&state.config.paths, state.layout, cwd_changed);
     }
 
-    Ok(ClientSessionFlow::Continue)
+    let damage = if changes == TrackedProcessStateChange::Changed {
+        pane_ids_visible_render_dmg(
+            state.layout,
+            &state.pane_fullscreen,
+            &state.terminal_size,
+            &samples.activity,
+        )?
+    } else if cwd_changed {
+        ClientRenderDmg::Clean
+    } else {
+        return Ok(ClientSessionFlow::Continue);
+    };
+
+    flush_tracked_process_runtime_layout(timers, event_writer, state, render_dmg, damage).await
 }
 
 pub async fn flush_tracked_process_runtime_layout(
@@ -355,14 +347,14 @@ fn layout_snapshot_and_maybe_persist(
     tracked_processes: &PaneTrackedProcessSnapshot,
     persistence: LayoutPersistence,
 ) -> rootcause::Result<LayoutSnapshot> {
-    let synced = runtimes.sync_layout_terminal_titles(layout);
+    let cwd_changed = runtimes.sync_layout_cwds(layout);
 
-    if persistence == LayoutPersistence::Persist && synced.metadata_sync() == crate::state::PaneMetadataSync::Changed {
-        persisted::write_metadata(paths, layout)?;
+    if persistence == LayoutPersistence::Persist {
+        persisted::save_cwd_changes(paths, layout, cwd_changed);
     }
 
     let runtime_metadata = PaneRuntimeMetadata::from_sources(
-        synced.titles().to_vec(),
+        runtimes.terminal_titles(),
         runtimes.startup_cmd_labels(),
         tracked_processes,
     );
@@ -610,6 +602,7 @@ mod tests {
     fn test_initial_client_render_when_detached_output_arrived_does_not_mark_attention() -> rootcause::Result<()> {
         let tempdir = tempfile::tempdir()?;
         let mut config = server_test_helpers::server_config(tempdir.path(), "work")?;
+        std::fs::create_dir_all(&config.paths.root)?;
         config.shell_cmd = server_test_helpers::shell_cmd_with_args("/bin/sh", &["-c", "printf dirty; sleep 30"]);
         let terminal_size = TerminalSize::new(80, 24)?;
         let mut layout = SessionLayout::initial(&config.session, metadata("sh", 1))?;

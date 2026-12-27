@@ -2689,6 +2689,7 @@ dependencies = [
  "bbtree",
  "jiff",
  "kanal",
+ "libc",
  "libproc",
  "muxr-config",
  "muxr-core",

@@ -22,9 +22,16 @@ const INTERACTIVE_RENDER_FRAME_INTERVAL: Duration = Duration::from_millis(10);
 const RENDER_FRAME_INTERVAL: Duration = Duration::from_millis(16);
 const SLEEP_DISABLED_FOR: Duration = Duration::from_hours(24);
 
+#[cfg_attr(test, derive(Debug, Eq, PartialEq))]
+pub struct PaneSamples {
+    pub activity: Vec<PaneId>,
+    pub cwd: Vec<PaneId>,
+}
+
 pub struct ClientTimers {
     pub cmd_handoff_sample: Pin<Box<Sleep>>,
     cmd_handoff_sample_panes: BBTreeSet<PaneId>,
+    cwd_sample_panes: BBTreeMap<PaneId, Instant>,
     pub(crate) output_activity_sample: Pin<Box<Sleep>>,
     output_activity_sample_panes: BBTreeMap<PaneId, Instant>,
     interactive_render_until: Option<Instant>,
@@ -43,6 +50,7 @@ impl ClientTimers {
         Ok(Self {
             cmd_handoff_sample: Box::pin(time::sleep_until(disabled_sleep_deadline()?)),
             cmd_handoff_sample_panes: BBTreeSet::new(),
+            cwd_sample_panes: BBTreeMap::new(),
             output_activity_sample: Box::pin(time::sleep_until(disabled_sleep_deadline()?)),
             output_activity_sample_panes: BBTreeMap::new(),
             interactive_render_until: None,
@@ -54,18 +62,29 @@ impl ClientTimers {
     }
 
     pub fn schedule_cmd_handoff_sample(&mut self, pane_id: PaneId) -> rootcause::Result<()> {
-        let deadline = Instant::now()
+        let now = Instant::now();
+        let deadline = now
             .checked_add(CMD_HANDOFF_SAMPLE_DELAY)
             .ok_or_else(|| report!("Command handoff sample deadline overflowed"))?;
 
         self.cmd_handoff_sample.as_mut().reset(deadline);
         self.cmd_handoff_sample_panes.insert(pane_id);
 
-        Ok(())
+        // A compound command can change directory after the handoff without producing more output.
+        let cwd_deadline = now
+            .checked_add(OUTPUT_ACTIVITY_SAMPLE_DELAY)
+            .ok_or_else(|| report!("Shell cwd sample deadline overflowed"))?;
+
+        self.cwd_sample_panes.insert(pane_id, cwd_deadline);
+        self.sync_output_activity_sample_sleep()
     }
 
     pub fn remove_cmd_handoff_sample_pane(&mut self, pane_id: PaneId) -> rootcause::Result<()> {
         self.cmd_handoff_sample_panes.remove(&pane_id);
+
+        if self.cwd_sample_panes.remove(&pane_id).is_some() {
+            self.sync_output_activity_sample_sleep()?;
+        }
 
         if self.cmd_handoff_sample_panes.is_empty() {
             self.cmd_handoff_sample.as_mut().reset(disabled_sleep_deadline()?);
@@ -180,22 +199,16 @@ impl ClientTimers {
         Ok(())
     }
 
-    pub(crate) fn take_due_output_activity_sample_panes(&mut self) -> rootcause::Result<Vec<PaneId>> {
+    pub(crate) fn take_due_samples(&mut self) -> rootcause::Result<PaneSamples> {
         let now = Instant::now();
-
-        let pane_ids = self
-            .output_activity_sample_panes
-            .iter()
-            .filter_map(|(pane_id, deadline)| (*deadline <= now).then_some(*pane_id))
-            .collect();
-
-        for pane_id in &pane_ids {
-            let _removed = self.output_activity_sample_panes.remove(pane_id);
-        }
+        let samples = PaneSamples {
+            activity: take_due(&mut self.output_activity_sample_panes, now),
+            cwd: take_due(&mut self.cwd_sample_panes, now),
+        };
 
         self.sync_output_activity_sample_sleep()?;
 
-        Ok(pane_ids)
+        Ok(samples)
     }
 
     // Regression context: scheduling every dirty frame at `now + RENDER_FRAME_INTERVAL` made key echo wait a full
@@ -242,7 +255,12 @@ impl ClientTimers {
     }
 
     fn sync_output_activity_sample_sleep(&mut self) -> rootcause::Result<()> {
-        let deadline = self.output_activity_sample_panes.values().copied().min();
+        let deadline = self
+            .output_activity_sample_panes
+            .values()
+            .chain(self.cwd_sample_panes.values())
+            .copied()
+            .min();
 
         self.output_activity_sample
             .as_mut()
@@ -250,6 +268,19 @@ impl ClientTimers {
 
         Ok(())
     }
+}
+
+fn take_due(deadlines: &mut BBTreeMap<PaneId, Instant>, now: Instant) -> Vec<PaneId> {
+    let panes = deadlines
+        .iter()
+        .filter_map(|(id, deadline)| (*deadline <= now).then_some(*id))
+        .collect();
+
+    for id in &panes {
+        let _removed = deadlines.remove(id);
+    }
+
+    panes
 }
 
 fn disabled_sleep_deadline() -> rootcause::Result<Instant> {
@@ -299,7 +330,7 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn test_client_timers_when_pending_cmd_handoff_pane_is_removed_drops_sample() -> rootcause::Result<()> {
         let tempdir = tempfile::tempdir()?;
         let config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
@@ -311,8 +342,19 @@ mod tests {
         timers.schedule_cmd_handoff_sample(pane_2)?;
         timers.remove_cmd_handoff_sample_pane(pane_1)?;
 
-        assert_that!(timers.take_cmd_handoff_sample_panes()?, eq(vec![pane_2]));
-        assert_that!(timers.cmd_handoff_sample_panes, is_empty());
+        let handoff = timers.take_cmd_handoff_sample_panes()?;
+        tokio::time::advance(OUTPUT_ACTIVITY_SAMPLE_DELAY).await;
+        let delayed = timers.take_due_samples()?;
+
+        assert_that!(handoff, eq(vec![pane_2]));
+        assert_that!(
+            delayed,
+            eq(PaneSamples {
+                activity: vec![],
+                cwd: vec![pane_2]
+            })
+        );
+        assert_that!(timers.output_activity_sample.deadline(), gt(Instant::now()));
 
         Ok(())
     }
@@ -335,7 +377,7 @@ mod tests {
 
         tokio::time::advance(OUTPUT_ACTIVITY_SAMPLE_DELAY).await;
 
-        assert_that!(timers.take_due_output_activity_sample_panes()?, eq(vec![pane_id]));
+        assert_that!(timers.take_due_samples()?.activity, eq(vec![pane_id]));
         assert_that!(timers.output_activity_sample.deadline(), gt(deadline));
 
         Ok(())
@@ -359,7 +401,7 @@ mod tests {
 
         tokio::time::advance(Duration::from_millis(400)).await;
 
-        assert_that!(timers.take_due_output_activity_sample_panes()?, eq(vec![pane_1]));
+        assert_that!(timers.take_due_samples()?.activity, eq(vec![pane_1]));
 
         let second_deadline = timers.output_activity_sample.deadline();
 
@@ -367,7 +409,7 @@ mod tests {
 
         tokio::time::advance(Duration::from_millis(100)).await;
 
-        assert_that!(timers.take_due_output_activity_sample_panes()?, eq(vec![pane_2]));
+        assert_that!(timers.take_due_samples()?.activity, eq(vec![pane_2]));
         assert_that!(timers.output_activity_sample.deadline(), gt(second_deadline));
 
         Ok(())

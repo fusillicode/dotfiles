@@ -4,11 +4,10 @@ use muxr_core::TrackedProcessState;
 use serde::Deserialize;
 use serde::Serialize;
 
-use crate::cmd_label::TerminalTitle;
+use crate::cmd_label;
 use crate::pane::split::PaneSplitAxis;
 use crate::pane::split::PaneSplitRatio;
 use crate::pty::PtyExitStatus;
-use crate::state::session::PaneMetadataSync;
 
 // Pane splits are a tree so a new split mutates only the active pane subtree; a tab-wide axis would reflow siblings.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -153,21 +152,6 @@ impl Pane {
         self.state = PaneState::ProcessExited { at, status };
     }
 
-    /// Refresh pane cwd metadata from path-like shell title updates.
-    pub fn sync_terminal_title(&mut self, terminal_title: Option<&str>) -> PaneMetadataSync {
-        if let Some(cwd) = TerminalTitle::classify(terminal_title, &self.cwd).cwd {
-            if self.cwd == cwd {
-                return PaneMetadataSync::Unchanged;
-            }
-
-            self.cwd = cwd;
-
-            return PaneMetadataSync::Changed;
-        }
-
-        PaneMetadataSync::Unchanged
-    }
-
     /// Build a client snapshot with live runtime cmd metadata overriding decorative terminal titles.
     pub fn snapshot_with_runtime_metadata(
         &self,
@@ -175,16 +159,14 @@ impl Pane {
         runtime_cmd_label: Option<&str>,
         runtime_tracked_process_state: TrackedProcessState,
     ) -> PaneSnapshot {
-        let terminal_title = TerminalTitle::classify(terminal_title, &self.cwd);
-
         PaneSnapshot {
             tracked_process_state: runtime_tracked_process_state,
             cmd_label: runtime_cmd_label
                 .map(str::trim)
                 .filter(|cmd| !cmd.is_empty())
                 .map(ToOwned::to_owned)
-                .or(terminal_title.cmd_label),
-            cwd: terminal_title.cwd.unwrap_or_else(|| self.cwd.clone()),
+                .or_else(|| cmd_label::from_title(terminal_title, &self.cwd)),
+            cwd: self.cwd.clone(),
             focus_seq: self.focus_seq,
             id: self.id,
             title: self.title.clone(),
@@ -207,11 +189,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_snapshot_with_runtime_metadata_when_title_is_cwd_updates_snapshot_cwd() -> rootcause::Result<()> {
-        let snapshot = pane()?.snapshot_with_runtime_metadata(Some("~"), None, TrackedProcessState::None);
+    fn test_snapshot_with_runtime_metadata_when_title_is_another_directory_keeps_pane_cwd() -> rootcause::Result<()> {
+        let snapshot = pane()?.snapshot_with_runtime_metadata(Some("/"), None, TrackedProcessState::None);
 
-        assert_that!(snapshot.cwd, eq("~"));
-        assert_that!(snapshot.cmd_label, eq(None));
+        assert_that!(snapshot.cwd, eq("/old/project"));
+        assert_that!(snapshot.cmd_label, eq(Some("/".to_owned())));
 
         Ok(())
     }
@@ -307,45 +289,6 @@ mod tests {
             pane()?.snapshot_with_runtime_metadata(Some("dotfiles"), Some("codex"), TrackedProcessState::None);
 
         assert_that!(snapshot.cmd_label, eq(Some("codex".to_owned())));
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_sync_terminal_title_when_title_is_cwd_updates_pane_cwd() -> rootcause::Result<()> {
-        let mut pane = pane()?;
-
-        assert_that!(pane.sync_terminal_title(Some("~")), eq(PaneMetadataSync::Changed));
-
-        assert_that!(pane.cwd, eq("~"));
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_sync_terminal_title_when_title_is_same_cwd_returns_false() -> rootcause::Result<()> {
-        let mut pane = pane()?;
-
-        assert_that!(
-            pane.sync_terminal_title(Some("/old/project")),
-            eq(PaneMetadataSync::Unchanged)
-        );
-
-        assert_that!(pane.cwd, eq("/old/project"));
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_sync_terminal_title_when_title_is_cmd_returns_false() -> rootcause::Result<()> {
-        let mut pane = pane()?;
-
-        assert_that!(
-            pane.sync_terminal_title(Some("cargo test")),
-            eq(PaneMetadataSync::Unchanged)
-        );
-
-        assert_that!(pane.cwd, eq("/old/project"));
 
         Ok(())
     }
