@@ -1,4 +1,5 @@
 use std::env;
+use std::fmt::Formatter;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -102,6 +103,17 @@ impl ShellCmd {
     }
 }
 
+#[derive(Debug)]
+pub struct UnavailablePaneCwd;
+
+impl std::fmt::Display for UnavailablePaneCwd {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Invalid muxr pane cwd")
+    }
+}
+
+impl std::error::Error for UnavailablePaneCwd {}
+
 #[nutype(
     validate(with = ShellProgram::validate, error = rootcause::Report),
     derive(Clone, Debug, Eq, PartialEq, AsRef),
@@ -125,17 +137,6 @@ fn default_shell_path() -> PathBuf {
         PathBuf::from("/bin/sh")
     }
 }
-
-#[derive(Debug)]
-pub struct UnavailablePaneCwd;
-
-impl std::fmt::Display for UnavailablePaneCwd {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Invalid muxr pane cwd")
-    }
-}
-
-impl std::error::Error for UnavailablePaneCwd {}
 
 fn resolved_cwd(cwd: &str) -> rootcause::Result<PathBuf> {
     // Whitespace can be part of the shell's directory name.

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::iter;
 use std::ops::Range;
+use std::str;
 
 use muxr_config::ScrollbackDumpStyle;
 use muxr_core::RenderCell;
@@ -178,6 +179,7 @@ fn render_row(
     hyperlink_cache: &mut HashMap<ExtrasId, Option<RenderHyperlink>>,
 ) -> Vec<RenderCell> {
     let columns = grid.columns();
+
     let mut cells = row
         .cells()
         .iter()
@@ -213,6 +215,7 @@ fn render_cell(
     } else {
         style
     });
+
     let cell = render_text_cell(square, marks, style);
 
     let Some(id) = square.extras_id_checked() else {
@@ -221,6 +224,7 @@ fn render_cell(
 
     let hyperlink = hyperlink_cache.entry(id).or_insert_with(|| {
         let link = grid.extras_table.get(id)?.hyperlink.as_ref()?;
+
         RenderHyperlink::new(link.uri().to_owned()).ok()
     });
 
@@ -233,18 +237,20 @@ fn render_cell(
 fn render_text_cell(square: Square, marks: &[char], style: RenderStyle) -> RenderCell {
     let mut encoded = [0_u8; char::MAX_LEN_UTF8];
     let mut combined;
+
     let text: &str = if square.is_bg_only() {
         " "
     } else if marks.is_empty() {
         normalized_render_character(square.c()).encode_utf8(&mut encoded)
     } else {
         combined = SmallVec::<u8, RENDER_CELL_TEXT_INLINE_BYTES>::new();
+
         for character in iter::once(square.c()).chain(marks.iter().copied()) {
             let character = normalized_render_character(character);
             combined.extend(character.encode_utf8(&mut encoded).as_bytes());
         }
 
-        std::str::from_utf8(&combined).unwrap_or(" ")
+        str::from_utf8(&combined).unwrap_or(" ")
     };
 
     match square.wide() {

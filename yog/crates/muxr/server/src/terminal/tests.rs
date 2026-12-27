@@ -123,101 +123,6 @@ fn test_terminal_state_process_when_report_sequence_is_split_returns_one_reply()
 }
 
 #[rstest::rstest]
-#[case::osc_zero(b"\x1b]0;cargo test\x07")]
-#[case::osc_two(b"\x1b]2;cargo test\x07")]
-fn test_terminal_state_title_when_window_title_is_set_returns_title(#[case] bytes: &[u8]) -> rootcause::Result<()> {
-    let mut terminal = terminal_state(&terminal_size()?);
-
-    assert_replies_eq(&terminal.process(bytes).into_replies(), &[]);
-
-    test_that::assert_that!(terminal.title(), eq(Some("cargo test".to_owned())));
-
-    Ok(())
-}
-
-#[test]
-fn test_terminal_state_take_title_changes_when_window_title_changes_returns_once() -> rootcause::Result<()> {
-    let mut terminal = terminal_state(&terminal_size()?);
-
-    assert_replies_eq(&terminal.process(b"\x1b]2;cargo test\x07").into_replies(), &[]);
-
-    test_that::assert_that!(terminal.take_title_changes(), eq(vec![Some("cargo test".to_owned())]));
-    test_that::assert_that!(terminal.take_title_changes(), eq(Vec::<Option<String>>::new()));
-
-    Ok(())
-}
-
-#[test]
-fn test_terminal_state_take_title_changes_when_window_title_repeats_returns_empty() -> rootcause::Result<()> {
-    let mut terminal = terminal_state(&terminal_size()?);
-
-    assert_replies_eq(&terminal.process(b"\x1b]2;cargo test\x07").into_replies(), &[]);
-    test_that::assert_that!(terminal.take_title_changes(), eq(vec![Some("cargo test".to_owned())]));
-    assert_replies_eq(&terminal.process(b"\x1b]2;cargo test\x07").into_replies(), &[]);
-
-    test_that::assert_that!(terminal.take_title_changes(), eq(Vec::<Option<String>>::new()));
-
-    Ok(())
-}
-
-#[test]
-fn test_terminal_state_take_title_changes_when_titles_change_in_one_chunk_preserves_order() -> rootcause::Result<()> {
-    let mut terminal = terminal_state(&terminal_size()?);
-
-    assert_replies_eq(&terminal.process(b"\x1b]2;gst\x07\x1b]2;~\x07").into_replies(), &[]);
-
-    test_that::assert_that!(
-        terminal.take_title_changes(),
-        eq(vec![Some("gst".to_owned()), Some("~".to_owned())])
-    );
-
-    Ok(())
-}
-
-#[test]
-fn test_terminal_state_title_when_window_title_sequence_is_split_returns_title() -> rootcause::Result<()> {
-    let mut terminal = terminal_state(&terminal_size()?);
-
-    assert_replies_eq(&terminal.process(b"\x1b]2;").into_replies(), &[]);
-    assert_replies_eq(&terminal.process(b"gst\x07").into_replies(), &[]);
-
-    test_that::assert_that!(terminal.title(), eq(Some("gst".to_owned())));
-
-    Ok(())
-}
-
-#[rstest::rstest]
-#[case::can(b'\x18')]
-#[case::sub(b'\x1a')]
-fn test_terminal_state_title_when_split_window_title_is_canceled_remains_unchanged(
-    #[case] cancel: u8,
-) -> rootcause::Result<()> {
-    let mut terminal = terminal_state(&terminal_size()?);
-    let _ = terminal.process(b"\x1b]2;before\x07");
-    let _changes = terminal.take_title_changes();
-
-    let _ = terminal.process(b"\x1b]2;after");
-    let _ = terminal.process(&[cancel]);
-
-    test_that::assert_that!(terminal.title(), eq(Some("before".to_owned())));
-    test_that::assert_that!(terminal.take_title_changes(), eq(Vec::<Option<String>>::new()));
-
-    Ok(())
-}
-
-#[test]
-fn test_terminal_state_title_when_window_title_is_empty_returns_none() -> rootcause::Result<()> {
-    let mut terminal = terminal_state(&terminal_size()?);
-
-    let _ = terminal.process(b"\x1b]2;cargo test\x07");
-    let _ = terminal.process(b"\x1b]2;  \x07");
-
-    test_that::assert_that!(terminal.title(), eq(None));
-
-    Ok(())
-}
-
-#[rstest::rstest]
 #[case::osc_zero_bel(b"\x1b]0;cargo test\x07")]
 #[case::osc_two_st(b"\x1b]2;cargo test\x1b\\")]
 #[case::multiple_titles(b"\x1b]2;gst\x07\x1b]2;~\x07")]
@@ -245,7 +150,6 @@ fn test_terminal_state_process_when_title_sequence_is_split_keeps_screen_clean()
     assert_replies_eq(&first.into_replies(), &[]);
     test_that::assert_that!(second.screen_dmg(), eq(TerminalScreenDmg::Clean));
     assert_replies_eq(&second.into_replies(), &[]);
-    test_that::assert_that!(terminal.title(), eq(Some("gst".to_owned())));
 
     Ok(())
 }
@@ -706,8 +610,6 @@ fn test_program_status_when_attachment_changes_accepts_only_new_sequences(
     let _escape = terminal.process(after);
     let _report = terminal.process(b"]7501;state=working\x07");
 
-    assert_that!(terminal.take_title_changes(), eq(Vec::new()));
-
     let signals = terminal.take_agent_signals();
 
     if expected_report {
@@ -730,7 +632,6 @@ fn test_title_when_new_escape_interrupts_stale_report_publishes_only_fresh_title
 
     let _title = terminal.process(b"\x1b]0;new\x07");
 
-    assert_that!(terminal.take_title_changes(), eq(vec![Some("new".to_owned())]));
     assert_that!(
         terminal.take_agent_signals(),
         eq(vec![AgentSignal::Title("new".to_owned())])
@@ -807,7 +708,6 @@ fn test_program_status_when_reports_and_prompts_are_interleaved_preserves_order_
         eq(true)
     );
     assert_that!(terminal.render_snapshot(TerminalSnapshotScope::Full)?, eq(before));
-    assert_that!(terminal.title(), eq(Some("original".to_owned())));
 
     Ok(())
 }
@@ -819,7 +719,6 @@ fn test_title_when_truncated_or_osc_two_does_not_emit_agent_signal() -> rootcaus
     let _outcome = terminal.process(bytes.as_bytes());
 
     assert_that!(terminal.take_agent_signals(), eq(Vec::new()));
-    assert_that!(terminal.title(), eq(Some("chat - ✅ Ready".to_owned())));
 
     Ok(())
 }

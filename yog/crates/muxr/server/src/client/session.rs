@@ -101,7 +101,7 @@ impl ClientSessionState<'_> {
             return NvimState::Unknown;
         };
 
-        PaneCmdObservation::from(&snapshot).nvim_state()
+        PaneCmdObservation::from(snapshot).nvim_state()
     }
 }
 

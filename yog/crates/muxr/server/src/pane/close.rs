@@ -244,9 +244,7 @@ fn handle_close_pane_cmd(
 mod tests {
     use std::fs;
     use std::sync::Arc;
-    use std::thread;
     use std::time::Duration;
-    use std::time::Instant;
 
     use muxr_config::MuxrConfig;
     use muxr_core::TerminalSize;
@@ -361,26 +359,14 @@ mod tests {
 
         let pane_id = PaneId::new(1)?;
 
-        {
-            let handle = runtimes.handle(pane_id)?;
-            let _scrolled_to_bottom = handle.write_input(b"\x1b]0;/\x07\x1b]2;/\x07\n")?;
-        }
+        let handle = runtimes.handle(pane_id)?;
+        let generation = handle.output_generation();
+        let _scrolled_to_bottom = handle.write_input(b"\x1b]0;/\x07\x1b]2;/\x07\n")?;
+        handle.wait_for_output(generation, SERVER_READY_TIMEOUT);
 
-        let started_at = Instant::now();
+        assert_that!(handle.output_generation(), gt(generation));
 
-        loop {
-            let title = runtimes.handle(pane_id)?.terminal_title();
-
-            if title.as_deref() == Some("/") {
-                break;
-            }
-
-            if started_at.elapsed() > SERVER_READY_TIMEOUT {
-                return Err(report!("Timed out waiting for muxr test terminal title"));
-            }
-
-            thread::sleep(Duration::from_millis(10));
-        }
+        drop(handle);
 
         let outcome = crate::pane::close::tests::handle_close_pane_cmd(&config, &mut layout, &mut runtimes)?;
 

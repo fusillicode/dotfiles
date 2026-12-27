@@ -26,24 +26,27 @@ pub struct PaneSnapshotFields {
 }
 
 impl PaneSnapshotFields {
-    pub fn set_cmd_label(&mut self, pane_id: PaneId, cmd_label: Option<String>) {
-        self.panes.entry(pane_id).or_default().cmd_label = cmd_label;
+    pub fn insert(&mut self, pane_id: PaneId, label: String, state: TrackedProcessState) {
+        self.panes.insert(
+            pane_id,
+            PaneSnapshotFieldsEntry {
+                cmd_label: label,
+                tracked_process_state: state,
+            },
+        );
     }
 
-    pub fn set_terminal_title(&mut self, pane_id: PaneId, terminal_title: Option<String>) {
-        self.panes.entry(pane_id).or_default().terminal_title = terminal_title;
+    pub fn set_fixed_label(&mut self, pane_id: PaneId, label: String) {
+        self.panes.entry(pane_id).or_default().cmd_label = label;
     }
 
-    pub fn set_tracked_process_state(&mut self, pane_id: PaneId, tracked_process_state: TrackedProcessState) {
-        self.panes.entry(pane_id).or_default().tracked_process_state = tracked_process_state;
+    #[cfg(test)]
+    pub(crate) fn pane_ids(&self) -> impl Iterator<Item = PaneId> + '_ {
+        self.panes.iter().map(|(id, _)| *id)
     }
 
     pub fn cmd_label(&self, pane_id: PaneId) -> Option<&str> {
-        self.panes.get(&pane_id)?.cmd_label.as_deref()
-    }
-
-    pub fn terminal_title(&self, pane_id: PaneId) -> Option<&str> {
-        self.panes.get(&pane_id)?.terminal_title.as_deref()
+        self.panes.get(&pane_id).map(|pane| pane.cmd_label.as_str())
     }
 
     pub fn tracked_process_state(&self, pane_id: PaneId) -> TrackedProcessState {
@@ -97,20 +100,7 @@ impl SessionLayout {
     }
 
     pub fn snapshot(&self) -> rootcause::Result<LayoutSnapshot> {
-        self.snapshot_with_terminal_titles(&[])
-    }
-
-    pub fn snapshot_with_terminal_titles(
-        &self,
-        terminal_titles: &[(PaneId, Option<String>)],
-    ) -> rootcause::Result<LayoutSnapshot> {
-        let mut snapshot_fields = PaneSnapshotFields::default();
-
-        for (pane_id, terminal_title) in terminal_titles {
-            snapshot_fields.set_terminal_title(*pane_id, terminal_title.clone());
-        }
-
-        self.snapshot_with_runtime_metadata(&snapshot_fields)
+        self.snapshot_with_runtime_metadata(&PaneSnapshotFields::default())
     }
 
     pub fn snapshot_with_runtime_metadata(
@@ -239,8 +229,7 @@ impl SessionLayout {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct PaneSnapshotFieldsEntry {
-    cmd_label: Option<String>,
-    terminal_title: Option<String>,
+    cmd_label: String,
     tracked_process_state: TrackedProcessState,
 }
 

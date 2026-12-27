@@ -63,6 +63,7 @@ impl ClientTimers {
 
     pub fn schedule_cmd_handoff_sample(&mut self, pane_id: PaneId) -> rootcause::Result<()> {
         let now = Instant::now();
+
         let deadline = now
             .checked_add(CMD_HANDOFF_SAMPLE_DELAY)
             .ok_or_else(|| report!("Command handoff sample deadline overflowed"))?;
@@ -76,6 +77,7 @@ impl ClientTimers {
             .ok_or_else(|| report!("Shell cwd sample deadline overflowed"))?;
 
         self.cwd_sample_panes.insert(pane_id, cwd_deadline);
+
         self.sync_output_activity_sample_sleep()
     }
 
@@ -201,6 +203,7 @@ impl ClientTimers {
 
     pub(crate) fn take_due_samples(&mut self) -> rootcause::Result<PaneSamples> {
         let now = Instant::now();
+
         let samples = PaneSamples {
             activity: take_due(&mut self.output_activity_sample_panes, now),
             cwd: take_due(&mut self.cwd_sample_panes, now),

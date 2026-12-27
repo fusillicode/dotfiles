@@ -818,10 +818,12 @@ mod tests {
         let tempdir = tempfile::tempdir()?;
         let active_cwd = tempdir.path().to_string_lossy().into_owned();
         let config = crate::server::tests::server_config(tempdir.path(), "work")?;
+
         let initial = SessionMetadata {
             cwd: active_cwd.clone(),
             ..metadata("sh", 1)
         };
+
         let layout = SessionLayout::initial(&config.session, initial)?;
 
         let metadata = crate::server::tests::active_pane_session_metadata(&config, &layout)?;
@@ -837,10 +839,12 @@ mod tests {
         let tempdir = tempfile::tempdir()?;
         let active_cwd = tempdir.path().to_string_lossy().into_owned();
         let config = crate::server::tests::server_config(tempdir.path(), "work")?;
+
         let initial = SessionMetadata {
             cwd: active_cwd.clone(),
             ..metadata("sh", 1)
         };
+
         let mut layout = SessionLayout::initial(&config.session, initial)?;
 
         let pane_id = layout.split_active_pane(
@@ -863,10 +867,12 @@ mod tests {
         let tempdir = tempfile::tempdir()?;
         let active_cwd = tempdir.path().to_string_lossy().into_owned();
         let config = crate::server::tests::server_config(tempdir.path(), "work")?;
+
         let initial = SessionMetadata {
             cwd: active_cwd.clone(),
             ..metadata("sh", 1)
         };
+
         let mut layout = SessionLayout::initial(&config.session, initial)?;
 
         let pane_id = layout.create_tab(crate::server::tests::active_pane_session_metadata(&config, &layout)?)?;
@@ -999,6 +1005,10 @@ mod tests {
                 .ok_or_else(|| report!("Expected scrollback editor tab"))?;
 
             assert_that!(editor_tab.active_pane().to_string(), eq("pane-2"));
+            assert_that!(
+                editor_tab.panes().first().and_then(|p| p.cmd_label.as_deref()),
+                eq(Some("scrollback"))
+            );
 
             read_until_render_contains(&mut client, b"before-editor").await?;
 
@@ -1020,6 +1030,10 @@ mod tests {
                 .ok_or_else(|| report!("Expected restored tab"))?;
 
             assert_that!(restored_tab.active_pane().to_string(), eq("pane-1"));
+            assert_that!(
+                restored_tab.panes().first().and_then(|p| p.cmd_label.as_deref()),
+                eq(None)
+            );
             assert_layout_metadata_panes(&paths, &[1], 1)?;
             assert_that!(paths.panes.join("2").exists(), eq(false));
 
@@ -1079,6 +1093,10 @@ mod tests {
                 .ok_or_else(|| report!("Expected scrollback editor tab"))?;
 
             assert_that!(editor_tab.active_pane().to_string(), eq("pane-2"));
+            assert_that!(
+                editor_tab.panes().first().and_then(|p| p.cmd_label.as_deref()),
+                eq(Some("scrollback"))
+            );
 
             client
                 .writer
@@ -1097,6 +1115,10 @@ mod tests {
                 .ok_or_else(|| report!("Expected restored tab"))?;
 
             assert_that!(restored_tab.active_pane().to_string(), eq("pane-1"));
+            assert_that!(
+                restored_tab.panes().first().and_then(|p| p.cmd_label.as_deref()),
+                eq(None)
+            );
 
             read_until_render_contains_hex_bytes(&mut client, &["1b", "5b", "4f", "1b", "5b", "49"]).await?;
 
@@ -1265,6 +1287,10 @@ mod tests {
                 .ok_or_else(|| report!("Expected scrollback editor tab"))?;
 
             assert_that!(editor_tab.active_pane().to_string(), eq("pane-2"));
+            assert_that!(
+                editor_tab.panes().first().and_then(|p| p.cmd_label.as_deref()),
+                eq(Some("scrollback"))
+            );
 
             let restored_layout = read_until_layout(&mut client).await?;
 
@@ -1274,6 +1300,10 @@ mod tests {
                 .ok_or_else(|| report!("Expected restored tab after editor exit"))?;
 
             assert_that!(restored_tab.active_pane().to_string(), eq("pane-1"));
+            assert_that!(
+                restored_tab.panes().first().and_then(|p| p.cmd_label.as_deref()),
+                eq(None)
+            );
             assert_that!(
                 restored_tab
                     .panes()
@@ -1299,8 +1329,11 @@ mod tests {
         })
     }
 
-    #[test]
-    fn test_serve_when_shell_changes_directory_without_title_updates_sidebar_and_disk() -> rootcause::Result<()> {
+    #[rstest::rstest]
+    #[case::plain(b"cd /\n")]
+    #[case::osc_zero(b"cd /; printf '\\033]0;/tmp\\007'\n")]
+    #[case::osc_two(b"cd /; printf '\\033]2;/tmp\\007'\n")]
+    fn test_serve_when_shell_changes_directory_ignores_path_titles(#[case] input: &[u8]) -> rootcause::Result<()> {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
@@ -1313,7 +1346,7 @@ mod tests {
 
             client
                 .writer
-                .send_request(&ClientRequest::Input(b"cd /\n".to_vec()))
+                .send_request(&ClientRequest::Input(input.to_vec()))
                 .await?;
 
             let layout = read_until_sidebar_layout(&mut client).await?;
@@ -1326,8 +1359,8 @@ mod tests {
                 return Err(report!("Expected muxr test layout pane"));
             };
 
-            assert_that!(pane.cwd, eq("/"));
             assert_that!(pane.cmd_label, eq(None));
+            assert_that!(pane.cwd, eq("/"));
 
             let persisted = crate::state::persisted::load_metadata(&paths, &session)?
                 .ok_or_else(|| report!("Expected muxr layout metadata"))?;
@@ -1338,9 +1371,131 @@ mod tests {
 
             assert_that!(pane.cwd, eq("/"));
 
+            client
+                .writer
+                .send_request(&ClientRequest::Input(b"exit\n".to_vec()))
+                .await?;
+
+            join_server_with_timeout(handle)
+        })
+    }
+
+    #[test]
+    fn test_serve_when_seed_command_exits_keeps_metadata_and_reattaches_to_idle_shell() -> rootcause::Result<()> {
+        runtime()?.block_on(async {
+            let tempdir = tempfile::tempdir()?;
+            let mut config = server_config(tempdir.path(), "work")?;
+            let seed = tempdir.path().join("seed.json");
+
+            fs::write(
+                &seed,
+                r#"{"tabs":[{"cwd":"/","panes":[{"cmd":"/usr/bin/printf","args":["seed%s","ed"]}]}]}"#,
+            )?;
+
+            config.external_layout = Some(seed);
+            config.max_accepted_connections = Some(2);
+            let session = config.session.clone();
+            let paths = config.paths.clone();
+
+            let handle = thread::spawn(move || {
+                prepare_session_dirs(&config.paths)?;
+
+                runtime()?.block_on(serve_prepared_async(&config))
+            });
+
+            wait_for_path(&paths.socket)?;
+            let mut client = open_attached_client(&session, &paths).await?;
+            // The marker is absent from the echoed input. Changing cwd then forces a sidebar
+            // update even when the seed finished before the initial attachment.
+            read_until_render_contains(&mut client, b"seeded").await?;
+
+            client
+                .writer
+                .send_request(&ClientRequest::Input(b"cd /tmp\n".to_vec()))
+                .await?;
+
+            let idle = tokio::time::timeout(SERVER_READY_TIMEOUT, async {
+                loop {
+                    let layout = read_until_sidebar_layout(&mut client).await?;
+
+                    if layout.tabs()[0].panes()[0].cwd != "/" {
+                        return Ok::<_, rootcause::Report>(layout);
+                    }
+                }
+            })
+            .await??;
+
             detach_client(client).await?;
 
-            join_server(handle)
+            let mut attached = open_attached_client(&session, &paths).await?;
+
+            let saved = crate::state::persisted::load_metadata(&paths, &session)?
+                .ok_or_else(|| report!("Missing saved layout"))?;
+
+            attached
+                .writer
+                .send_request(&ClientRequest::Input(b"exit\n".to_vec()))
+                .await?;
+
+            join_server_with_timeout(handle)?;
+
+            let pane = saved
+                .pane(PaneId::new(1)?)
+                .ok_or_else(|| report!("Missing saved pane"))?;
+
+            assert_that!(pane.cmd_label, eq("printf seed%s ed"));
+            assert_that!(idle.tabs()[0].panes()[0].cmd_label, eq(None));
+            assert_that!(attached.layout.tabs()[0].panes()[0].cmd_label, eq(None));
+
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn test_serve_when_foreground_command_stops_clears_label_and_resamples_on_attach() -> rootcause::Result<()> {
+        runtime()?.block_on(async {
+            let tempdir = tempfile::tempdir()?;
+            let (session, paths) = session_paths(tempdir.path(), "work")?;
+            let handle = spawn_test_server_with_shell(&session, &paths, Some(2), shell_cmd("/bin/sh"));
+            wait_for_path(&paths.socket)?;
+            let mut client = open_attached_client(&session, &paths).await?;
+
+            client
+                .writer
+                .send_request(&ClientRequest::Input(b"sleep 10\n".to_vec()))
+                .await?;
+
+            let running = read_until_sidebar_layout(&mut client).await?;
+            detach_client(client).await?;
+            let mut attached = open_attached_client(&session, &paths).await?;
+            let resumed = attached.layout.clone();
+
+            attached
+                .writer
+                .send_request(&ClientRequest::Input(b"\x03\n".to_vec()))
+                .await?;
+
+            let idle = read_until_sidebar_layout(&mut attached).await?;
+
+            attached
+                .writer
+                .send_request(&ClientRequest::Input(b"exit\n".to_vec()))
+                .await?;
+
+            join_server_with_timeout(handle)?;
+
+            for (snapshot, expected) in [(&running, Some("sleep")), (&resumed, Some("sleep")), (&idle, None)] {
+                let pane = snapshot
+                    .tabs()
+                    .first()
+                    .and_then(|tab| tab.panes().first())
+                    .ok_or_else(|| report!("Missing test pane"))?;
+
+                assert_that!(pane.cmd_label.as_deref(), eq(expected));
+                assert_that!(pane.tracked_process_state, eq(muxr_core::TrackedProcessState::None));
+            }
+
+            Ok(())
         })
     }
 
@@ -1357,18 +1512,22 @@ mod tests {
             let previous = paths.root.join("previous.json");
             fs::rename(&paths.layout, &previous)?;
             fs::create_dir(&paths.layout)?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Input(b"go\n".to_vec()))
                 .await?;
+
             read_until_render_contains(&mut client, b"cwdready").await?;
 
             detach_client(client).await?;
             fs::remove_dir(&paths.layout)?;
             fs::rename(previous, &paths.layout)?;
             let attached = open_attached_client(&session, &paths).await?;
+
             let saved = crate::state::persisted::load_metadata(&paths, &session)?
                 .ok_or_else(|| report!("Missing saved layout"))?;
+
             let pane = saved
                 .pane(PaneId::new(1)?)
                 .ok_or_else(|| report!("Missing saved pane"))?;
@@ -1376,6 +1535,7 @@ mod tests {
             assert_that!(pane.cwd, eq("/"));
 
             detach_client(attached).await?;
+
             join_server_with_timeout(handle)
         })
     }
@@ -1394,9 +1554,11 @@ mod tests {
                 .writer
                 .send_request(&ClientRequest::Input(b"go\n".to_vec()))
                 .await?;
+
             let layout = tokio::time::timeout(Duration::from_secs(2), async {
                 loop {
                     let layout = read_until_sidebar_layout(&mut client).await?;
+
                     if layout
                         .tabs()
                         .iter()
@@ -1408,8 +1570,10 @@ mod tests {
                 }
             })
             .await??;
+
             let saved = crate::state::persisted::load_metadata(&paths, &session)?
                 .ok_or_else(|| report!("Missing saved layout"))?;
+
             let pane = saved
                 .pane(PaneId::new(1)?)
                 .ok_or_else(|| report!("Missing saved pane"))?;
@@ -1418,6 +1582,7 @@ mod tests {
             assert_that!(layout.tabs().len(), eq(1));
 
             detach_client(client).await?;
+
             join_server_with_timeout(handle)
         })
     }
@@ -1427,37 +1592,35 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let shell = crate::server::tests::shell_cmd_with_args(
                 "/bin/sh",
                 &["-c", "read -r go && cd / && echo cwdready; sleep 2"],
             );
+
             let handle = spawn_test_server_with_shell(&session, &paths, Some(1), shell);
             wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Input(b"go\n".to_vec()))
                 .await?;
+
             read_until_render_contains(&mut client, b"cwdready").await?;
 
             detach_client(client).await?;
 
             let saved = crate::state::persisted::load_metadata(&paths, &session)?
                 .ok_or_else(|| report!("Missing saved layout"))?;
+
             let pane = saved
                 .pane(PaneId::new(1)?)
                 .ok_or_else(|| report!("Missing saved pane"))?;
+
             assert_that!(pane.cwd, eq("/"));
 
             join_server_with_timeout(handle)
-        })
-    }
-
-    fn shift_alt_request(key: char) -> ClientRequest {
-        ClientRequest::Key(ClientKey {
-            code: ClientKeyCode::Char(key),
-            modifiers: ClientKeyModifiers::SHIFT_ALT,
-            raw_bytes: format!("\x1b{key}").into_bytes(),
         })
     }
 
@@ -1479,6 +1642,7 @@ mod tests {
             let (session, paths) = session_paths(tempdir.path(), "work")?;
             let cwd = tempdir.path().canonicalize()?.join("project");
             fs::create_dir(&cwd)?;
+
             let shell = shell_cmd_with_args(
                 "/bin/sh",
                 &[
@@ -1488,35 +1652,45 @@ mod tests {
                     &cwd.to_string_lossy(),
                 ],
             );
+
             let handle = spawn_test_server_with_shell(&session, &paths, Some(1), shell);
             wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Input(b"go\n".to_vec()))
                 .await?;
+
             let before = read_until_sidebar_layout(&mut client).await?;
             let pane_id = PaneId::new(1)?;
+
             let mut saved = crate::state::persisted::load_metadata(&paths, &session)?
                 .ok_or_else(|| report!("Missing saved layout"))?;
+
             let pane = saved
                 .pane_mut(pane_id)
                 .ok_or_else(|| report!("Missing original pane"))?;
+
             assert_that!(Path::new(&pane.cwd), eq(cwd.as_path()));
+
             fs::remove_dir(&cwd)?;
 
             client.writer.send_request(&request).await?;
             let rejected = read_until_layout(&mut client).await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Input(b"continue\n".to_vec()))
                 .await?;
+
             read_until_render_contains(&mut client, b"recovered").await?;
             detach_client(client).await?;
             let after = crate::state::persisted::load_metadata(&paths, &session)?;
             join_server_with_timeout(handle)?;
 
             pane.cwd = "/".to_owned();
+
             assert_that!(rejected, eq(before));
             assert_that!(after, eq(Some(saved)));
 
@@ -1531,6 +1705,7 @@ mod tests {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
             let (session, paths) = crate::server::tests::session_paths(tempdir.path(), "work")?;
+
             let shell = shell_cmd_with_args(
                 "/bin/sh",
                 &[
@@ -1538,17 +1713,21 @@ mod tests {
                     r"read -r go && cd / && printf '\033]0;/tmp\007\033]2;/tmp\007cwdready\n'; sleep 2",
                 ],
             );
+
             let handle = spawn_test_server_with_shell(&session, &paths, Some(1), shell);
             wait_for_path(&paths.socket)?;
             let mut client = open_attached_client(&session, &paths).await?;
+
             client
                 .writer
                 .send_request(&ClientRequest::Input(b"go\n".to_vec()))
                 .await?;
+
             read_until_render_contains(&mut client, b"cwdready").await?;
 
             client.writer.send_request(&shift_alt_request(key)).await?;
             let layout = read_until_layout(&mut client).await?;
+
             let cwds = layout
                 .tabs()
                 .iter()
@@ -1559,6 +1738,7 @@ mod tests {
             assert_that!(cwds, eq(vec!["/", "/"]));
 
             detach_client(client).await?;
+
             join_server_with_timeout(handle)
         })
     }
@@ -2558,13 +2738,16 @@ mod tests {
 
             let mut second_client = open_attached_client(&session, &paths).await?;
             read_until_render_contains(&mut second_client, b"second").await?;
+
             let pane = second_client
                 .layout
                 .tabs()
                 .first()
                 .and_then(|tab| tab.panes().first())
                 .ok_or_else(|| report!("Missing reattached pane"))?;
+
             assert_that!(pane.cwd, eq("/"));
+
             detach_client(second_client).await?;
 
             join_server(handle)
@@ -2778,6 +2961,14 @@ mod tests {
     enum PaneScrollLineStep {
         Moved,
         Noop,
+    }
+
+    fn shift_alt_request(key: char) -> ClientRequest {
+        ClientRequest::Key(ClientKey {
+            code: ClientKeyCode::Char(key),
+            modifiers: ClientKeyModifiers::SHIFT_ALT,
+            raw_bytes: format!("\x1b{key}").into_bytes(),
+        })
     }
 
     fn spawn_test_server(

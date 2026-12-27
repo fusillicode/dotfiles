@@ -127,8 +127,10 @@ mod tests {
             save_cwd_changes(&paths, &mut layout, false);
             fs::create_dir_all(&paths.root)?;
             save_cwd_changes(&paths, &mut layout, false);
+
             Ok(())
         })?;
+
         let saved = load_metadata(&paths, &session)?;
 
         assert_that!(log.matches("cwd_save_failed").count(), eq(1));

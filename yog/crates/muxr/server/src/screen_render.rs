@@ -15,16 +15,15 @@ use crate::pane::fullscreen::PaneFullscreen;
 use crate::pane::layout::PaneLayout;
 use crate::pane::layout::PaneRegion;
 use crate::pane::render::PaneRenderConfig;
-use crate::pane::runtime::PaneRuntimeMetadata;
 use crate::pane::runtime::PaneRuntimes;
-use crate::pane::tracked_process::PaneTrackedProcessSnapshot;
 use crate::pane::tracked_process::PaneTrackedProcesses;
-use crate::pane::tracked_process::TrackedProcessStateChange;
+use crate::pty::ForegroundChange;
 use crate::render_state::ClientRenderDmg;
 use crate::render_state::ClientSessionFlow;
 use crate::render_worker::RenderInput;
 use crate::render_worker::RenderWorker;
 use crate::server::ServerConfig;
+use crate::state::PaneSnapshotFields;
 use crate::state::SessionLayout;
 use crate::state::persisted;
 
@@ -68,8 +67,8 @@ pub fn initial_client_render_input(
     terminal_size: &TerminalSize,
     render_worker: &mut RenderWorker,
 ) -> rootcause::Result<(LayoutSnapshot, PaneRegionsSnapshot, RenderInput)> {
-    let tracked_processes = pane_tracked_processes.snapshot(layout);
-    let layout_snapshot = layout_snapshot_and_persist(&config.paths, layout, runtimes, &tracked_processes)?;
+    let fields = pane_tracked_processes.snapshot(layout);
+    let layout_snapshot = layout_snapshot_and_persist(&config.paths, layout, runtimes, fields)?;
     let pane_layout = PaneFullscreen::default().pane_layout(layout, terminal_size)?;
 
     let input = render_input(
@@ -173,28 +172,6 @@ pub async fn flush_render_diff(
     Ok(ClientSessionFlow::Continue)
 }
 
-pub async fn flush_cmd_label_layout(
-    event_writer: &mut impl crate::event_writer::ServerEventSink,
-    state: &mut ClientSessionState<'_>,
-    title_changes: Vec<(PaneId, Option<String>)>,
-) -> rootcause::Result<ClientSessionFlow> {
-    let runtime_metadata = runtime_pane_metadata(state);
-
-    for (pane_id, title) in title_changes {
-        let metadata = runtime_metadata.with_terminal_title_override(pane_id, title);
-        let layout_snapshot = state
-            .layout
-            .snapshot_with_runtime_metadata(&metadata.pane_snapshot_fields())?;
-
-        if send_sidebar_layout_if_changed(event_writer, state, layout_snapshot).await? == ClientSessionFlow::Disconnect
-        {
-            return Ok(ClientSessionFlow::Disconnect);
-        }
-    }
-
-    Ok(ClientSessionFlow::Continue)
-}
-
 pub async fn handle_cmd_handoff_sample(
     timers: &mut ClientTimers,
     event_writer: &mut impl crate::event_writer::ServerEventSink,
@@ -232,43 +209,6 @@ pub async fn handle_output_activity_sample(
     sample_pane_metadata(timers, event_writer, state, render_dmg, &samples).await
 }
 
-async fn sample_pane_metadata(
-    timers: &mut ClientTimers,
-    event_writer: &mut impl crate::event_writer::ServerEventSink,
-    state: &mut ClientSessionState<'_>,
-    render_dmg: &mut ClientRenderDmg,
-    samples: &PaneSamples,
-) -> rootcause::Result<ClientSessionFlow> {
-    let changes = state.pane_tracked_processes.observe_runtime_pane_cmds(
-        state.config.user_config.as_ref(),
-        state.runtimes,
-        &samples.activity,
-    )?;
-
-    let cwd_changed = state.runtimes.sync_pane_cwds(state.layout, |id| {
-        samples.activity.contains(&id) || samples.cwd.contains(&id)
-    });
-
-    if state.scrollback_editor.is_none() {
-        persisted::save_cwd_changes(&state.config.paths, state.layout, cwd_changed);
-    }
-
-    let damage = if changes == TrackedProcessStateChange::Changed {
-        pane_ids_visible_render_dmg(
-            state.layout,
-            &state.pane_fullscreen,
-            &state.terminal_size,
-            &samples.activity,
-        )?
-    } else if cwd_changed {
-        ClientRenderDmg::Clean
-    } else {
-        return Ok(ClientSessionFlow::Continue);
-    };
-
-    flush_tracked_process_runtime_layout(timers, event_writer, state, render_dmg, damage).await
-}
-
 pub async fn flush_tracked_process_runtime_layout(
     timers: &mut ClientTimers,
     event_writer: &mut impl crate::event_writer::ServerEventSink,
@@ -276,11 +216,9 @@ pub async fn flush_tracked_process_runtime_layout(
     render_dmg: &mut ClientRenderDmg,
     pane_surface_dirty: ClientRenderDmg,
 ) -> rootcause::Result<ClientSessionFlow> {
-    let runtime_metadata = runtime_pane_metadata(state);
-
-    let layout_snapshot = state
-        .layout
-        .snapshot_with_runtime_metadata(&runtime_metadata.pane_snapshot_fields())?;
+    let mut fields = state.pane_tracked_processes.snapshot(state.layout);
+    state.runtimes.apply_fixed_labels(&mut fields);
+    let layout_snapshot = state.layout.snapshot_with_runtime_metadata(&fields)?;
 
     render_dmg.include_dmg(pane_surface_dirty);
     timers.sync_render_deadline(render_dmg)?;
@@ -313,6 +251,43 @@ pub async fn resize_panes_and_render(
     send_layout_and_baseline(event_writer, state).await
 }
 
+async fn sample_pane_metadata(
+    timers: &mut ClientTimers,
+    event_writer: &mut impl crate::event_writer::ServerEventSink,
+    state: &mut ClientSessionState<'_>,
+    render_dmg: &mut ClientRenderDmg,
+    samples: &PaneSamples,
+) -> rootcause::Result<ClientSessionFlow> {
+    let changes = state.pane_tracked_processes.observe_runtime_pane_cmds(
+        state.config.user_config.as_ref(),
+        state.runtimes,
+        &samples.activity,
+    )?;
+
+    let cwd_changed = state.runtimes.sync_pane_cwds(state.layout, |id| {
+        samples.activity.contains(&id) || samples.cwd.contains(&id)
+    });
+
+    if state.scrollback_editor.is_none() {
+        persisted::save_cwd_changes(&state.config.paths, state.layout, cwd_changed);
+    }
+
+    let damage = if changes == ForegroundChange::Activity {
+        pane_ids_visible_render_dmg(
+            state.layout,
+            &state.pane_fullscreen,
+            &state.terminal_size,
+            &samples.activity,
+        )?
+    } else if cwd_changed || changes == ForegroundChange::LabelOnly {
+        ClientRenderDmg::Clean
+    } else {
+        return Ok(ClientSessionFlow::Continue);
+    };
+
+    flush_tracked_process_runtime_layout(timers, event_writer, state, render_dmg, damage).await
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum LayoutPersistence {
     Persist,
@@ -335,16 +310,16 @@ fn layout_snapshot_and_persist(
     paths: &SessionPaths,
     layout: &mut SessionLayout,
     runtimes: &PaneRuntimes,
-    tracked_processes: &PaneTrackedProcessSnapshot,
+    fields: PaneSnapshotFields,
 ) -> rootcause::Result<LayoutSnapshot> {
-    layout_snapshot_and_maybe_persist(paths, layout, runtimes, tracked_processes, LayoutPersistence::Persist)
+    layout_snapshot_and_maybe_persist(paths, layout, runtimes, fields, LayoutPersistence::Persist)
 }
 
 fn layout_snapshot_and_maybe_persist(
     paths: &SessionPaths,
     layout: &mut SessionLayout,
     runtimes: &PaneRuntimes,
-    tracked_processes: &PaneTrackedProcessSnapshot,
+    mut fields: PaneSnapshotFields,
     persistence: LayoutPersistence,
 ) -> rootcause::Result<LayoutSnapshot> {
     let cwd_changed = runtimes.sync_layout_cwds(layout);
@@ -353,13 +328,8 @@ fn layout_snapshot_and_maybe_persist(
         persisted::save_cwd_changes(paths, layout, cwd_changed);
     }
 
-    let runtime_metadata = PaneRuntimeMetadata::from_sources(
-        runtimes.terminal_titles(),
-        runtimes.startup_cmd_labels(),
-        tracked_processes,
-    );
-
-    layout.snapshot_with_runtime_metadata(&runtime_metadata.pane_snapshot_fields())
+    runtimes.apply_fixed_labels(&mut fields);
+    layout.snapshot_with_runtime_metadata(&fields)
 }
 
 fn pane_region_snapshot(region: &PaneRegion, runtimes: &PaneRuntimes) -> rootcause::Result<PaneRegionSnapshot> {
@@ -437,14 +407,6 @@ fn attention_pane_ids(layout: &SessionLayout, pane_tracked_processes: &PaneTrack
     pane_ids
 }
 
-fn runtime_pane_metadata(state: &ClientSessionState<'_>) -> PaneRuntimeMetadata {
-    let terminal_titles = state.runtimes.terminal_titles();
-    let startup_cmd_labels = state.runtimes.startup_cmd_labels();
-    let tracked_processes = state.pane_tracked_processes.snapshot(state.layout);
-
-    PaneRuntimeMetadata::from_sources(terminal_titles, startup_cmd_labels, &tracked_processes)
-}
-
 async fn send_sidebar_layout_if_changed(
     event_writer: &mut impl crate::event_writer::ServerEventSink,
     state: &mut ClientSessionState<'_>,
@@ -475,13 +437,13 @@ async fn send_layout_and_render(
     mode: LayoutRenderMode,
 ) -> rootcause::Result<ClientSessionFlow> {
     let (layout_snapshot, render_input) = {
-        let tracked_processes = state.pane_tracked_processes.snapshot(state.layout);
+        let fields = state.pane_tracked_processes.snapshot(state.layout);
 
         let layout_snapshot = layout_snapshot_and_maybe_persist(
             &state.config.paths,
             state.layout,
             state.runtimes,
-            &tracked_processes,
+            fields,
             if state.scrollback_editor.is_none() {
                 LayoutPersistence::Persist
             } else {
@@ -549,8 +511,8 @@ mod tests {
     use test_that::prelude::*;
 
     use super::*;
-    use crate::pane::cmd::PaneCmd;
     use crate::pane::cmd::PaneCmdObservation;
+    use crate::pane::cmd::PaneProcess;
     use crate::pane::runtime::test_helpers as pane_runtime_test_helpers;
     use crate::pane::split::PaneSplitAxis;
     use crate::server::test_helpers as server_test_helpers;
@@ -569,23 +531,19 @@ mod tests {
         let change = tracked_processes.observe_pane_cmd(
             &MuxrConfig::new()?,
             pane_id,
-            &PaneCmdObservation::FgCmd(crate::pane::cmd::FgCmd::from_test_cmd(PaneCmd {
-                executable: "codex".to_owned(),
+            &PaneCmdObservation::FgCmd(crate::pane::cmd::FgCmd::from_test_cmd(PaneProcess {
+                name: Some("codex".to_owned()),
                 path: None,
                 pid: 42,
             })),
         );
 
-        assert_that!(change, eq(TrackedProcessStateChange::Changed));
+        assert_that!(change, eq(ForegroundChange::Activity));
 
         let tracked_snapshot = tracked_processes.snapshot(&layout);
 
-        let snapshot = crate::screen_render::tests::layout_snapshot_and_persist(
-            &paths,
-            &mut layout,
-            &runtimes,
-            &tracked_snapshot,
-        )?;
+        let snapshot =
+            crate::screen_render::tests::layout_snapshot_and_persist(&paths, &mut layout, &runtimes, tracked_snapshot)?;
 
         let pane = snapshot
             .tabs()

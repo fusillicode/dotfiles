@@ -19,12 +19,11 @@ use muxr_transport::ServerListener;
 use test_that::prelude::*;
 
 use crate::client::session::*;
-use crate::pane::cmd::PaneCmd;
 use crate::pane::cmd::PaneCmdObservation;
 use crate::pane::cmd::PaneCmdSnapshot;
+use crate::pane::cmd::PaneProcess;
 use crate::pane::split::PaneSplitAxis;
-use crate::pane::tracked_process::PaneTrackedProcessSnapshot;
-use crate::pane::tracked_process::TrackedProcessStateChange;
+use crate::pty::ForegroundChange;
 use crate::pty::ShellCmd;
 use crate::session::start_seed::SessionStartSeed;
 use crate::state::PaneTreeRightPane;
@@ -182,7 +181,7 @@ async fn test_handle_pane_output_message_when_batch_reap_removes_panes_drops_cli
 
     let sink_guard_pane_ids = state.sink_guards.iter().map(|sink| sink.pane_id).collect::<Vec<_>>();
     let snapshot = state.pane_tracked_processes.snapshot(state.layout);
-    let tracked_process_pane_ids = snapshot.panes().map(|(pane_id, _pane)| pane_id).collect::<Vec<_>>();
+    let tracked_process_pane_ids = snapshot.pane_ids().collect::<Vec<_>>();
 
     let removed_tracked_processes = (
         state.pane_tracked_processes.remove_pane(first_exited_pane),
@@ -200,7 +199,7 @@ async fn test_handle_pane_output_message_when_batch_reap_removes_panes_drops_cli
             sink_guard_pane_ids,
             tracked_process_pane_ids,
             removed_tracked_processes,
-            self::tracked_process_snapshot_state(&snapshot, surviving_pane)?,
+            snapshot.tracked_process_state(surviving_pane),
             timers.take_cmd_handoff_sample_panes()?,
             timers.take_due_samples()?,
         ),
@@ -210,10 +209,7 @@ async fn test_handle_pane_output_message_when_batch_reap_removes_panes_drops_cli
             vec![surviving_pane],
             vec![surviving_pane],
             vec![surviving_pane],
-            (
-                TrackedProcessStateChange::Unchanged,
-                TrackedProcessStateChange::Unchanged
-            ),
+            (ForegroundChange::Unchanged, ForegroundChange::Unchanged),
             TrackedProcessState::Seen,
             vec![surviving_pane],
             crate::client::timers::PaneSamples {
@@ -308,14 +304,8 @@ async fn test_handle_client_message_when_close_pane_focuses_unseen_fallback_mark
 
     let sink_guard_pane_ids = state.sink_guards.iter().map(|sink| sink.pane_id).collect::<Vec<_>>();
     let snapshot = state.pane_tracked_processes.snapshot(state.layout);
-    let tracked_process_pane_ids = snapshot.panes().map(|(pane_id, _pane)| pane_id).collect::<Vec<_>>();
+    let tracked_process_pane_ids = snapshot.pane_ids().collect::<Vec<_>>();
     let removed_tracked_process = state.pane_tracked_processes.remove_pane(active_pane_id);
-
-    let fallback = snapshot
-        .panes()
-        .find(|(pane_id, _pane)| *pane_id == fallback_pane_id)
-        .map(|(_pane_id, pane)| pane)
-        .ok_or_else(|| rootcause::report!("Expected fallback pane tracked state"))?;
 
     test_that::assert_that!(
         (
@@ -324,7 +314,7 @@ async fn test_handle_client_message_when_close_pane_focuses_unseen_fallback_mark
             sink_guard_pane_ids,
             tracked_process_pane_ids,
             removed_tracked_process,
-            fallback.state(),
+            snapshot.tracked_process_state(fallback_pane_id),
             timers.take_cmd_handoff_sample_panes()?,
         ),
         eq((
@@ -332,7 +322,7 @@ async fn test_handle_client_message_when_close_pane_focuses_unseen_fallback_mark
             vec![fallback_pane_id],
             vec![fallback_pane_id],
             vec![fallback_pane_id],
-            TrackedProcessStateChange::Unchanged,
+            ForegroundChange::Unchanged,
             TrackedProcessState::Seen,
             vec![fallback_pane_id],
         ))
@@ -469,7 +459,7 @@ async fn test_open_file_request_when_right_pane_is_not_nvim_splits_right() -> ro
     let right_pane_snapshot = PaneCmdSnapshot::try_from(&runtimes.handle(right_pane_id)?)?;
 
     test_that::assert_that!(
-        PaneCmdObservation::from(&right_pane_snapshot).nvim_state(),
+        PaneCmdObservation::from(right_pane_snapshot).nvim_state(),
         eq(NvimState::NotRunning)
     );
 
@@ -873,19 +863,6 @@ async fn abort_client_drain(handle: tokio::task::JoinHandle<()>) {
     let _ = tokio::time::timeout(Duration::from_secs(1), handle).await;
 }
 
-fn tracked_process_snapshot_state(
-    snapshot: &PaneTrackedProcessSnapshot,
-    pane_id: PaneId,
-) -> rootcause::Result<TrackedProcessState> {
-    snapshot
-        .panes()
-        .find(|(snapshot_pane_id, _pane)| *snapshot_pane_id == pane_id)
-        .map(|(_pane_id, pane)| pane.state())
-        .ok_or_else(|| {
-            rootcause::report!("Expected muxr tracked process snapshot").attach(format!("pane_id={pane_id}"))
-        })
-}
-
 fn wait_for_pane_exit(runtimes: &PaneRuntimes, pane_id: PaneId) -> rootcause::Result<()> {
     let started_at = Instant::now();
 
@@ -910,7 +887,7 @@ fn wait_for_runtime_fg_cmd(runtimes: &PaneRuntimes, pane_id: PaneId, expected: &
         let output_generation = handle.output_generation();
         let snapshot = PaneCmdSnapshot::try_from(&handle)?;
 
-        if let PaneCmdObservation::FgCmd(fg_cmd) = PaneCmdObservation::from(&snapshot)
+        if let PaneCmdObservation::FgCmd(fg_cmd) = PaneCmdObservation::from(snapshot)
             && fg_cmd.leader_cmd().is_some_and(|cmd| cmd.executable == expected)
         {
             return Ok(());
@@ -1010,8 +987,8 @@ fn seed_fallback_attention(
 }
 
 fn fg_tracked_process(executable: &str) -> PaneCmdObservation {
-    PaneCmdObservation::FgCmd(crate::pane::cmd::FgCmd::from_test_cmd(PaneCmd {
-        executable: executable.to_owned(),
+    PaneCmdObservation::FgCmd(crate::pane::cmd::FgCmd::from_test_cmd(PaneProcess {
+        name: Some(executable.to_owned()),
         path: None,
         pid: 42,
     }))

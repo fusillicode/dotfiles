@@ -1,5 +1,6 @@
 pub use crate::pty::cmd::ShellCmd;
 pub use crate::pty::cmd::UnavailablePaneCwd;
+pub use crate::pty::event::ForegroundChange;
 pub use crate::pty::event::PtyEvent;
 pub use crate::pty::event::PtyExitStatus;
 pub use crate::pty::session::AgentObserver;

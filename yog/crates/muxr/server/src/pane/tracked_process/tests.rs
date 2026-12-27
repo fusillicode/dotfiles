@@ -3,7 +3,8 @@ use muxr_core::TrackedProcessState::Seen;
 use muxr_core::TrackedProcessState::Unseen;
 use test_that::prelude::*;
 
-use crate::pane::cmd::PaneCmd;
+use crate::pane::cmd::PaneCmdUnknownReason;
+use crate::pane::cmd::PaneProcess;
 use crate::pane::tracked_process::*;
 
 #[rstest::rstest]
@@ -186,14 +187,16 @@ fn test_status_title_when_agent_finishes_requests_attention_only_once(
 }
 
 #[rstest::rstest]
-#[case::same_agent("codex", 42, TrackedProcessStateChange::Changed, Busy)]
-#[case::other_group("codex", 43, TrackedProcessStateChange::Unchanged, Seen)]
-#[case::other_agent("claude", 42, TrackedProcessStateChange::Unchanged, Seen)]
+#[case::same_agent(command("codex", 42), ForegroundChange::Activity, Some(Busy))]
+#[case::other_group(command("codex", 43), ForegroundChange::Unchanged, Some(Seen))]
+#[case::other_agent(command("claude", 42), ForegroundChange::Unchanged, Some(Seen))]
+#[case::shell(PaneCmdObservation::Shell, ForegroundChange::Unchanged, None)]
+#[case::ordinary(command("sleep", 43), ForegroundChange::Unchanged, None)]
+#[case::failed_lookup(missing_group(), ForegroundChange::Activity, Some(Busy))]
 fn test_refresh_when_discovery_races_first_report_applies_only_matching_status(
-    #[case] agent: &str,
-    #[case] group: u32,
-    #[case] expected_change: TrackedProcessStateChange,
-    #[case] expected_state: TrackedProcessState,
+    #[case] newer: PaneCmdObservation,
+    #[case] expected_change: ForegroundChange,
+    #[case] expected_state: Option<TrackedProcessState>,
 ) -> rootcause::Result<()> {
     let config = MuxrConfig::new()?;
     let pane = PaneId::new(1)?;
@@ -209,7 +212,7 @@ fn test_refresh_when_discovery_races_first_report_applies_only_matching_status(
         pane,
         || {
             // The handoff timer publishes while the PTY reader is sampling the foreground.
-            tracker.observe_pane_cmd(&config, pane, &command(agent, group));
+            tracker.observe_pane_cmd(&config, pane, &newer);
 
             command("codex", 42)
         },
@@ -217,7 +220,34 @@ fn test_refresh_when_discovery_races_first_report_applies_only_matching_status(
     );
 
     assert_that!(change, eq(expected_change));
-    assert_that!(state(&tracker, pane), eq(Some(expected_state)));
+    assert_that!(state(&tracker, pane), eq(expected_state));
+
+    Ok(())
+}
+
+#[rstest::rstest]
+#[case::shell(PaneCmdObservation::Shell, None)]
+#[case::ordinary(command("sleep", 43), Some(("sleep", TrackedProcessState::None)))]
+#[case::replacement(command("claude", 43), Some(("cl", Seen)))]
+#[case::failed_lookup(missing_group(), Some(("cx", Seen)))]
+fn test_finish_sample_when_agent_discovery_finishes_first_applies_newer_verified_observation(
+    #[case] newer: PaneCmdObservation,
+    #[case] expected: Option<(&str, TrackedProcessState)>,
+) -> rootcause::Result<()> {
+    let config = MuxrConfig::new()?;
+    let pane = PaneId::new(1)?;
+    let mut attachment = Attachment::default();
+    let first_sample = attachment.begin_sample(pane);
+    let next_sample = attachment.begin_sample(pane);
+    let first = TrackedProcessCmdObservation::from_pane_cmd(&config, &command("codex", 42));
+    let next = TrackedProcessCmdObservation::from_pane_cmd(&config, &newer);
+
+    attachment.finish_sample(first_sample, first, Vec::new());
+    attachment.finish_sample(next_sample, next, Vec::new());
+
+    let entry = attachment.by_pane.get(&pane).and_then(PaneSlot::snapshot);
+
+    assert_that!(entry, eq(expected));
 
     Ok(())
 }
@@ -242,7 +272,7 @@ fn test_refresh_when_agent_leaves_and_returns_discards_old_report() -> rootcause
         vec![AgentSignal::Title("chat - ⏳ Working".to_owned())],
     );
 
-    assert_that!(change, eq(TrackedProcessStateChange::Unchanged));
+    assert_that!(change, eq(ForegroundChange::Unchanged));
     assert_that!(state(&tracker, pane), eq(Some(Seen)));
 
     Ok(())
@@ -257,14 +287,7 @@ fn test_observation_when_replaced_drops_stale_sample_and_preserves_continuous_id
     tracker.observe_test_status(&config, pane, &cmd, b"\x1b]7501;state=working\x07")?;
     tracker.observe_pane_cmd(&config, pane, &cmd);
 
-    tracker.observe_test_status(
-        &config,
-        pane,
-        &PaneCmdObservation::Unknown {
-            reason: crate::pane::cmd::PaneCmdUnknownReason::MissingFgProcessGroup,
-        },
-        b"\x1b]7501;state=done\x07",
-    )?;
+    tracker.observe_test_status(&config, pane, &missing_group(), b"\x1b]7501;state=done\x07")?;
 
     assert_that!(state(&tracker, pane), eq(Some(Busy)));
 
@@ -419,9 +442,106 @@ fn test_pane_when_reused_or_untracked_drops_old_status() -> rootcause::Result<()
     Ok(())
 }
 
+#[rstest::rstest]
+#[case::leader(Some("cargo"), Ok(vec![(43, Some("rustc"))]), Some(("cargo", TrackedProcessState::None)))]
+#[case::wrapped_agent(Some("agg"), Ok(vec![(43, Some("codex"))]), Some(("cx", Seen)))]
+#[case::padded_agent(Some("agg"), Ok(vec![(43, Some("codex "))]), Some(("cx", Seen)))]
+#[case::recovered_leader(None, Ok(vec![(42, Some("cat"))]), Some(("cat", TrackedProcessState::None)))]
+#[case::survivor(None, Ok(vec![(43, Some("cat"))]), Some(("cat", TrackedProcessState::None)))]
+#[case::ambiguous(None, Ok(vec![(43, Some("cat")), (44, Some("cat"))]), None)]
+#[case::partial(None, Ok(vec![(43, Some("cat")), (44, None)]), None)]
+#[case::unreadable(None, Ok(vec![(43, None)]), None)]
+#[case::empty(None, Ok(vec![]), None)]
+#[case::failed(None, Err(ProcessGroupLookupError::Failed), None)]
+fn test_foreground_when_group_is_sampled_projects_only_verified_labels(
+    #[case] leader: Option<&str>,
+    #[case] members: Result<Vec<(u32, Option<&str>)>, ProcessGroupLookupError>,
+    #[case] expected: Option<(&str, TrackedProcessState)>,
+) -> rootcause::Result<()> {
+    let tracker = PaneTrackedProcesses::default();
+    let config = MuxrConfig::new()?;
+    let layout = crate::state::test_helpers::layout("work")?;
+    let pane = layout.active_pane_id()?;
+    tracker.observe_pane_cmd(&config, pane, &command("old", 9));
+
+    let leader = leader.map(|name| PaneProcess {
+        name: Some(name.to_owned()),
+        path: None,
+        pid: 42,
+    });
+
+    let members = members.map(|processes| {
+        processes
+            .into_iter()
+            .map(|(pid, name)| PaneProcess {
+                pid,
+                name: name.map(str::to_owned),
+                path: None,
+            })
+            .collect()
+    });
+
+    let foreground = PaneCmdObservation::FgCmd(FgCmd::from_test_group(42, leader, members));
+
+    tracker.observe_pane_cmd(&config, pane, &foreground);
+    let snapshot = tracker.snapshot(&layout);
+
+    assert_that!(
+        snapshot
+            .cmd_label(pane)
+            .map(|label| (label, snapshot.tracked_process_state(pane))),
+        eq(expected)
+    );
+    assert_that!(tracker.attention_pane_ids(&layout), eq(Vec::new()));
+
+    Ok(())
+}
+
+#[rstest::rstest]
+#[case::shell(PaneCmdObservation::Shell, false)]
+#[case::failed_lookup(missing_group(), false)]
+#[case::reuse(PaneCmdObservation::Shell, true)]
+fn test_refresh_when_newer_sample_clears_label_discards_late_label(
+    #[case] newer: PaneCmdObservation,
+    #[case] reuse: bool,
+) -> rootcause::Result<()> {
+    let tracker = PaneTrackedProcesses::default();
+    let config = MuxrConfig::new()?;
+    let layout = crate::state::test_helpers::layout("work")?;
+    let pane = layout.active_pane_id()?;
+    let initial = tracker.observe_pane_cmd(&config, pane, &command("sleep", 42));
+
+    let late = tracker.refresh(
+        &config,
+        pane,
+        || {
+            if reuse {
+                tracker.remove_pane(pane);
+            }
+
+            tracker.observe_pane_cmd(&config, pane, &newer);
+
+            command("sleep", 42)
+        },
+        Vec::new(),
+    );
+
+    assert_that!(initial, eq(ForegroundChange::LabelOnly));
+    assert_that!(late, eq(ForegroundChange::Unchanged));
+    assert_that!(tracker.snapshot(&layout), eq(PaneSnapshotFields::default()));
+
+    Ok(())
+}
+
+fn missing_group() -> PaneCmdObservation {
+    PaneCmdObservation::Unknown {
+        reason: PaneCmdUnknownReason::MissingFgProcessGroup,
+    }
+}
+
 fn command(executable: &str, pid: u32) -> PaneCmdObservation {
-    PaneCmdObservation::FgCmd(FgCmd::from_test_cmd(PaneCmd {
-        executable: executable.to_owned(),
+    PaneCmdObservation::FgCmd(FgCmd::from_test_cmd(PaneProcess {
+        name: Some(executable.to_owned()),
         path: None,
         pid,
     }))

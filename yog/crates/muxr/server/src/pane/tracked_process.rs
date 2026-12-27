@@ -1,4 +1,4 @@
-//! One foreground agent per pane. Sibling panes are independent.
+//! Foreground labels and agent activity per attached pane. Ordinary programs never own activity.
 //! Command matching sets the label and signal source. Status starts neutral.
 //! See [`lifecycle`] for focus, completion and child dialogs.
 //!
@@ -43,7 +43,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use bbtree::unsync::BBTreeMap;
 use muxr_config::MuxrConfig;
 use muxr_config::TrackedProcess;
 use muxr_config::TrackedProcessId;
@@ -57,7 +56,9 @@ use crate::pane::cmd::PaneCmdSnapshot;
 use crate::pane::cmd::ProcessGroupLookupError;
 use crate::pane::runtime::PaneRuntimes;
 use crate::pane::tracked_process::lifecycle::Lifecycle;
+use crate::pty::ForegroundChange;
 use crate::pty::PtyHandle;
+use crate::state::PaneSnapshotFields;
 use crate::state::SessionLayout;
 use crate::terminal::AgentSignal;
 
@@ -65,40 +66,6 @@ mod lifecycle;
 
 #[cfg(test)]
 mod tests;
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PaneTrackedProcessSnapshotEntry {
-    label: String,
-    state: TrackedProcessState,
-}
-
-impl PaneTrackedProcessSnapshotEntry {
-    pub fn label(&self) -> &str {
-        &self.label
-    }
-
-    pub const fn state(&self) -> TrackedProcessState {
-        self.state
-    }
-}
-
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct PaneTrackedProcessSnapshot {
-    panes: BBTreeMap<PaneId, PaneTrackedProcessSnapshotEntry>,
-}
-
-impl PaneTrackedProcessSnapshot {
-    pub fn panes(&self) -> impl Iterator<Item = (PaneId, &PaneTrackedProcessSnapshotEntry)> {
-        self.panes.iter().map(|(pane_id, pane)| (*pane_id, pane))
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum TrackedProcessStateChange {
-    Changed,
-    #[default]
-    Unchanged,
-}
 
 // A client and its active PTY sinks share one attachment. Detaching drops the
 // last sink, so a later client cannot inherit old status or acknowledgements.
@@ -113,8 +80,8 @@ impl PaneTrackedProcesses {
         config: &MuxrConfig,
         runtimes: &PaneRuntimes,
         pane_ids: &[PaneId],
-    ) -> rootcause::Result<TrackedProcessStateChange> {
-        let mut changes = TrackedProcessStateChange::Unchanged;
+    ) -> rootcause::Result<ForegroundChange> {
+        let mut changes = ForegroundChange::Unchanged;
 
         for pane in pane_ids {
             let handle = runtimes.handle(*pane)?;
@@ -122,13 +89,11 @@ impl PaneTrackedProcesses {
             let change = self.refresh(
                 config,
                 *pane,
-                || PaneCmdObservation::from(&PaneCmdSnapshot::sample(handle.fg_process_group(), handle.process_id())),
+                || PaneCmdObservation::from(PaneCmdSnapshot::sample(handle.fg_process_group(), handle.process_id())),
                 Vec::new(),
             );
 
-            if change == TrackedProcessStateChange::Changed {
-                changes = change;
-            }
+            changes = changes.merge(change);
         }
 
         Ok(changes)
@@ -171,30 +136,24 @@ impl PaneTrackedProcesses {
         panes
     }
 
-    pub fn snapshot(&self, layout: &SessionLayout) -> PaneTrackedProcessSnapshot {
+    pub fn snapshot(&self, layout: &SessionLayout) -> PaneSnapshotFields {
         let attached = self.inner.lock();
-        let mut panes = BBTreeMap::new();
+        let mut fields = PaneSnapshotFields::default();
 
         layout.for_each_pane_id(|id| {
-            if let Some(process) = attached.by_pane.get(&id).and_then(|slot| slot.process.as_ref()) {
-                panes.insert(
-                    id,
-                    PaneTrackedProcessSnapshotEntry {
-                        label: process.identity.label.to_owned(),
-                        state: process.lifecycle.state(),
-                    },
-                );
+            if let Some((label, state)) = attached.by_pane.get(&id).and_then(PaneSlot::snapshot) {
+                fields.insert(id, label.to_owned(), state);
             }
         });
 
-        PaneTrackedProcessSnapshot { panes }
+        fields
     }
 
-    pub fn remove_pane(&self, pane: PaneId) -> TrackedProcessStateChange {
+    pub fn remove_pane(&self, pane: PaneId) -> ForegroundChange {
         if self.inner.lock().by_pane.remove(&pane).is_some() {
-            TrackedProcessStateChange::Changed
+            ForegroundChange::Activity
         } else {
-            TrackedProcessStateChange::Unchanged
+            ForegroundChange::Unchanged
         }
     }
 
@@ -225,18 +184,16 @@ impl PaneTrackedProcesses {
                 Some((group, revision))
             }),
             apply: Box::new(move |signals| {
-                let change = processes.refresh(
+                processes.refresh(
                     &config,
                     pane,
                     || {
                         let (group, shell) = sample();
 
-                        PaneCmdObservation::from(&PaneCmdSnapshot::sample(group, shell))
+                        PaneCmdObservation::from(PaneCmdSnapshot::sample(group, shell))
                     },
                     signals,
-                );
-
-                change == TrackedProcessStateChange::Changed
+                )
             }),
         }
     }
@@ -264,7 +221,7 @@ impl PaneTrackedProcesses {
         config: &MuxrConfig,
         pane: PaneId,
         observation: &PaneCmdObservation,
-    ) -> TrackedProcessStateChange {
+    ) -> ForegroundChange {
         self.refresh(config, pane, || observation.clone(), Vec::new())
     }
 
@@ -272,35 +229,88 @@ impl PaneTrackedProcesses {
         &self,
         config: &MuxrConfig,
         pane: PaneId,
-        sample: impl FnOnce() -> PaneCmdObservation,
+        read_cmd: impl FnOnce() -> PaneCmdObservation,
         signals: Vec<AgentSignal>,
-    ) -> TrackedProcessStateChange {
+    ) -> ForegroundChange {
         // Process enumeration can block. Do it outside the lock and discard a stale
         // observation if another reader has already discovered a replacement.
-        let revision = self.inner.lock().by_pane.entry(pane).or_default().revision;
-        let observation = sample();
+        let sample = self.inner.lock().begin_sample(pane);
+        let observation = TrackedProcessCmdObservation::from_pane_cmd(config, &read_cmd());
 
-        let identity = match TrackedProcessCmdObservation::from_pane_cmd(config, &observation) {
-            TrackedProcessCmdObservation::Tracked(identity) => Some(identity),
-            TrackedProcessCmdObservation::TrustedUntracked => None,
-            TrackedProcessCmdObservation::Unknown => return TrackedProcessStateChange::Unchanged,
+        self.inner.lock().finish_sample(sample, observation, signals)
+    }
+}
+
+#[derive(Debug, Default)]
+struct Attachment {
+    next_sample: u64,
+    by_pane: HashMap<PaneId, PaneSlot>,
+    focused: Option<PaneId>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Sample {
+    pane: PaneId,
+    revision: u64,
+    id: u64,
+}
+
+impl Attachment {
+    fn begin_sample(&mut self, pane: PaneId) -> Sample {
+        self.next_sample = self.next_sample.wrapping_add(1);
+        let sample_id = self.next_sample;
+
+        let slot = self.by_pane.entry(pane).or_insert_with(|| PaneSlot {
+            latest_verified: sample_id,
+            latest_label: sample_id,
+            ..PaneSlot::default()
+        });
+
+        Sample {
+            pane,
+            revision: slot.revision,
+            id: sample_id,
+        }
+    }
+
+    fn finish_sample(
+        &mut self,
+        sample: Sample,
+        observation: TrackedProcessCmdObservation,
+        signals: Vec<AgentSignal>,
+    ) -> ForegroundChange {
+        let Some(slot) = self.by_pane.get_mut(&sample.pane) else {
+            return ForegroundChange::Unchanged;
         };
 
-        let mut attached = self.inner.lock();
-        let focused = attached.focused == Some(pane);
+        // A failed lookup can clear an ordinary label, but cannot disprove an agent
+        // report still being sampled. Only verified observations supersede that report.
+        let (identity, label) = match observation {
+            TrackedProcessCmdObservation::Tracked(agent) => (Some(agent), None),
+            TrackedProcessCmdObservation::TrustedUntracked(label) => (None, label),
+            TrackedProcessCmdObservation::Unknown(label) => {
+                if slot.process.is_some() || slot.revision != sample.revision {
+                    return ForegroundChange::Unchanged;
+                }
 
-        let Some(slot) = attached.by_pane.get_mut(&pane) else {
-            return TrackedProcessStateChange::Unchanged;
+                return slot.update_label(sample.id, label);
+            }
         };
 
-        if !slot.accepts_sample(revision, identity) {
-            return TrackedProcessStateChange::Unchanged;
+        if !slot.accepts_verified_sample(sample, identity) {
+            return ForegroundChange::Unchanged;
         }
 
-        let change = slot.observe(identity, signals, focused);
-        drop(attached);
+        slot.latest_verified = slot.latest_verified.max(sample.id);
+        let change = slot.observe(identity, signals, self.focused == Some(sample.pane));
 
-        change
+        if identity.is_some() {
+            slot.label = None;
+
+            return change;
+        }
+
+        change.merge(slot.update_label(sample.id, label))
     }
 }
 
@@ -319,11 +329,38 @@ struct TrackedPane {
 
 #[derive(Debug, Default)]
 struct PaneSlot {
+    latest_verified: u64,
+    latest_label: u64,
+    label: Option<String>,
     revision: u64,
     process: Option<TrackedPane>,
 }
 
 impl PaneSlot {
+    fn update_label(&mut self, sample_id: u64, label: Option<String>) -> ForegroundChange {
+        if self.latest_label > sample_id {
+            return ForegroundChange::Unchanged;
+        }
+
+        self.latest_label = sample_id;
+
+        if self.label == label {
+            return ForegroundChange::Unchanged;
+        }
+
+        self.label = label;
+
+        ForegroundChange::LabelOnly
+    }
+
+    fn snapshot(&self) -> Option<(&str, TrackedProcessState)> {
+        if let Some(agent) = &self.process {
+            return Some((agent.identity.label, agent.lifecycle.state()));
+        }
+
+        Some((self.label.as_deref()?, TrackedProcessState::None))
+    }
+
     // A partial frame can arrive before the first command sample for its group.
     // Stamp it with the revision that discovering this group will publish.
     fn revision_for_group(&self, group: u32) -> u64 {
@@ -334,22 +371,19 @@ impl PaneSlot {
         }
     }
 
-    fn accepts_sample(&self, revision: u64, identity: Option<Identity>) -> bool {
-        if self.revision == revision {
+    fn accepts_verified_sample(&self, sample: Sample, identity: Option<Identity>) -> bool {
+        // An older discovery can advance the revision while a newer lookup is in flight.
+        if sample.id >= self.latest_verified {
             return true;
         }
 
-        // A timer can publish the same identity while we sample it. Leaving
-        // and returning also matches the identity, but advances twice.
-        self.revision == revision.wrapping_add(1) && self.process.as_ref().is_some_and(|p| Some(p.identity) == identity)
+        // A late report can still belong to the same agent if a timer discovered it
+        // first. Leaving and returning to that identity advances the revision twice.
+        self.process.as_ref().is_some_and(|p| Some(p.identity) == identity)
+            && (self.revision == sample.revision || self.revision == sample.revision.wrapping_add(1))
     }
 
-    fn observe(
-        &mut self,
-        identity: Option<Identity>,
-        signals: Vec<AgentSignal>,
-        focused: bool,
-    ) -> TrackedProcessStateChange {
+    fn observe(&mut self, identity: Option<Identity>, signals: Vec<AgentSignal>, focused: bool) -> ForegroundChange {
         let mut changed = self.process.as_ref().map(|p| p.identity) != identity;
 
         if changed {
@@ -372,32 +406,26 @@ impl PaneSlot {
         }
 
         if changed {
-            return TrackedProcessStateChange::Changed;
+            return ForegroundChange::Activity;
         }
 
-        TrackedProcessStateChange::Unchanged
+        ForegroundChange::Unchanged
     }
 }
 
-#[derive(Debug, Default)]
-struct Attachment {
-    by_pane: HashMap<PaneId, PaneSlot>,
-    focused: Option<PaneId>,
-}
-
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 enum TrackedProcessCmdObservation {
     Tracked(Identity),
-    TrustedUntracked,
-    Unknown,
+    TrustedUntracked(Option<String>),
+    Unknown(Option<String>),
 }
 
 impl TrackedProcessCmdObservation {
     fn from_pane_cmd(config: &MuxrConfig, observation: &PaneCmdObservation) -> Self {
         match observation {
             PaneCmdObservation::FgCmd(command) => Self::from_fg_cmd(config, command),
-            PaneCmdObservation::Shell => Self::TrustedUntracked,
-            PaneCmdObservation::Unknown { .. } => Self::Unknown,
+            PaneCmdObservation::Shell => Self::TrustedUntracked(None),
+            PaneCmdObservation::Unknown { .. } => Self::Unknown(None),
         }
     }
 
@@ -413,27 +441,34 @@ impl TrackedProcessCmdObservation {
         let leader = command.leader_cmd();
 
         if let Some(cmd) = leader
-            && let Some(process) = config.tracked_process_for_cmd(&cmd.executable, cmd.path.as_deref())
+            && let Some(process) = config.tracked_process_for_cmd(cmd.executable, cmd.path)
         {
             return tracked(process);
         }
 
-        let members = match command.process_group_cmds() {
+        let members = match command.group_members() {
             Ok(members) => members,
-            Err(ProcessGroupLookupError::Failed) => return Self::Unknown,
+            Err(ProcessGroupLookupError::Failed) => return Self::Unknown(None),
         };
 
-        if let Some(process) = members
-            .iter()
-            .find_map(|cmd| config.tracked_process_for_cmd(&cmd.executable, cmd.path.as_deref()))
-        {
-            return tracked(process);
+        let mut survivor = None;
+
+        for member in &members {
+            let Some(cmd) = member.cmd() else {
+                continue;
+            };
+
+            if let Some(process) = config.tracked_process_for_cmd(cmd.executable, cmd.path) {
+                return tracked(process);
+            }
+
+            if leader.is_none() && members.len() == 1 {
+                survivor = cmd.display_name().map(str::to_owned);
+            }
         }
 
-        if leader.is_none() {
-            return Self::Unknown;
-        }
-
-        Self::TrustedUntracked
+        leader.map_or(Self::Unknown(survivor), |cmd| {
+            Self::TrustedUntracked(cmd.display_name().map(str::to_owned))
+        })
     }
 }

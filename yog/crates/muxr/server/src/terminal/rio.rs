@@ -25,7 +25,6 @@ pub(super) struct Events {
     pub(super) cursor_change: CursorChange,
     pub(super) replies: Vec<Vec<u8>>,
     pub(super) signals: Vec<AgentSignal>,
-    pub(super) titles: Vec<Option<String>>,
 }
 
 impl Events {
@@ -36,7 +35,6 @@ impl Events {
 
         self.replies.append(&mut other.replies);
         self.signals.append(&mut other.signals);
-        self.titles.append(&mut other.titles);
     }
 }
 
@@ -70,15 +68,13 @@ impl EventListener for Listener {
                 ProgramStatusEvent::Reset => AgentSignal::Reset,
                 ProgramStatusEvent::PromptStart => AgentSignal::Prompt,
             }),
-            RioEvent::ResetTitle => events.titles.push(None),
-            RioEvent::Title(_, title) | RioEvent::TitleWithSubtitle(title, _) => {
-                let title = title.trim().to_owned();
-                events.titles.push((!title.is_empty()).then_some(title));
-            }
             RioEvent::CursorBlinkingChange | RioEvent::CursorBlinkingChangeOnRoute(_) => {
                 events.cursor_change = CursorChange::Changed;
             }
-            RioEvent::PrepareRender(_)
+            RioEvent::ResetTitle
+            | RioEvent::Title(..)
+            | RioEvent::TitleWithSubtitle(..)
+            | RioEvent::PrepareRender(_)
             | RioEvent::PrepareRenderOnRoute(..)
             | RioEvent::PrepareUpdateConfig
             | RioEvent::Render

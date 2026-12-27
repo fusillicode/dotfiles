@@ -1,7 +1,6 @@
 pub use server::serve_session;
 
 mod client;
-mod cmd_label;
 mod event_writer;
 mod keyboard_input;
 mod pane;

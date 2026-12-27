@@ -119,7 +119,10 @@ async fn test_handle_output_activity_sample_when_runtime_process_is_tracked_stay
 
     test_that::assert_that!(flow, eq(ClientSessionFlow::Continue));
     test_that::assert_that!(
-        self::tracked_process_snapshot_state(&state.pane_tracked_processes.snapshot(state.layout), fixture.pane_id)?,
+        state
+            .pane_tracked_processes
+            .snapshot(state.layout)
+            .tracked_process_state(fixture.pane_id),
         eq(TrackedProcessState::Seen)
     );
 
@@ -153,7 +156,7 @@ fn test_pty_observer_when_matched_process_reports_status_updates_attached_snapsh
     }
 
     assert_that!(
-        tracked_process_snapshot_state(&tracker.snapshot(&fixture.layout), fixture.pane_id)?,
+        tracker.snapshot(&fixture.layout).tracked_process_state(fixture.pane_id),
         eq(TrackedProcessState::Busy)
     );
 
@@ -175,16 +178,30 @@ fn test_pty_observer_when_discovery_splits_first_report_preserves_busy() -> root
 
     assert_that!(handle.take_status_dirty(), eq(true));
     assert_that!(
-        tracked_process_snapshot_state(&tracker.snapshot(&fixture.layout), fixture.pane_id)?,
+        tracker.snapshot(&fixture.layout).tracked_process_state(fixture.pane_id),
         eq(TrackedProcessState::Busy)
     );
 
     Ok(())
 }
 
+#[rstest::rstest]
+#[case::agent("cx", TrackedProcessState::Busy)]
+#[case::ordinary("cat", TrackedProcessState::None)]
 #[tokio::test(start_paused = true)]
-async fn test_handle_pane_output_when_exit_fills_channel_delivers_status_only_layout_update() -> rootcause::Result<()> {
+async fn test_handle_pane_output_when_exit_fills_channel_delivers_foreground_update(
+    #[case] label: &str,
+    #[case] expected: TrackedProcessState,
+) -> rootcause::Result<()> {
     let mut fixture = tracked_cat_runtime_fixture()?;
+
+    if expected == TrackedProcessState::None {
+        Arc::make_mut(&mut fixture.config.user_config)
+            .tracked_processes
+            .processes
+            .clear();
+    }
+
     let mut timers = ClientTimers::new(&fixture.config)?;
     let pane_tracked_processes = PaneTrackedProcesses::default();
 
@@ -260,9 +277,13 @@ async fn test_handle_pane_output_when_exit_fills_channel_delivers_status_only_la
         .iter()
         .flat_map(muxr_core::TabSnapshot::panes)
         .find(|pane| pane.id == fixture.pane_id)
-        .map(|pane| pane.tracked_process_state);
+        .map(|pane| (pane.cmd_label.as_deref(), pane.tracked_process_state));
 
-    assert_that!(status, eq(Some(TrackedProcessState::Busy)));
+    assert_that!(status, eq(Some((Some(label), expected))));
+
+    if expected == TrackedProcessState::None {
+        assert_that!(render_dmg.is_clean(), eq(true));
+    }
 
     abort_client_drain(client_drain).await;
 

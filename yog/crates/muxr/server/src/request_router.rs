@@ -36,6 +36,7 @@ use crate::render_state::PaneInputRenderPriority;
 use crate::scrollback_editor::ScrollbackEditorOpenClientOutcome;
 use crate::session::delete;
 use crate::session::runtime::SessionClientMessage;
+use crate::state::persisted;
 use crate::tab::create;
 use crate::tab::create::TabCreateClientOutcome;
 use crate::tab::focus::TabFocusClientOutcome;
@@ -58,6 +59,7 @@ pub async fn handle_client_message(
         Err(error) if error.current_context_as_any().is::<crate::pty::UnavailablePaneCwd>() => {
             // Spawn rolled back the layout. A file link may still have focused its source pane.
             tracing::warn!(kind = "pane_cwd_unavailable", %error, "Cannot open pane in unavailable directory");
+
             crate::screen_render::send_layout_and_render_diff(event_writer, state).await
         }
         result => result,
@@ -378,7 +380,7 @@ async fn send_detached_event(
 
     // A detach can arrive before the delayed output sample.
     let changed = state.runtimes.sync_layout_cwds(state.layout);
-    crate::state::persisted::save_cwd_changes(&state.config.paths, state.layout, changed);
+    persisted::save_cwd_changes(&state.config.paths, state.layout, changed);
 
     lifecycle::record_detach_ack_send_failure(
         crate::event_writer::send_lifecycle_event_failure(
@@ -670,8 +672,8 @@ mod tests {
 
     use super::*;
     use crate::pane::cmd::NvimState;
-    use crate::pane::cmd::PaneCmd;
     use crate::pane::cmd::PaneCmdObservation;
+    use crate::pane::cmd::PaneProcess;
     use crate::render_state::PaneRenderSignal;
 
     #[tokio::test(start_paused = true)]
@@ -735,13 +737,14 @@ mod tests {
         assert_that!(self::fg_tracked_process("nvim").nvim_state(), eq(NvimState::Running));
         assert_that!(
             crate::pane::cmd::PaneCmdObservation::FgCmd(crate::pane::cmd::FgCmd::from_test_group(
-                Some(PaneCmd {
-                    executable: "zsh".to_owned(),
+                42,
+                Some(PaneProcess {
+                    name: Some("zsh".to_owned()),
                     path: None,
                     pid: 42,
                 }),
-                Ok(vec![PaneCmd {
-                    executable: "nvim".to_owned(),
+                Ok(vec![PaneProcess {
+                    name: Some("nvim".to_owned()),
                     path: None,
                     pid: 43,
                 }]),
@@ -777,8 +780,8 @@ mod tests {
     }
 
     fn fg_tracked_process(executable: &str) -> PaneCmdObservation {
-        PaneCmdObservation::FgCmd(crate::pane::cmd::FgCmd::from_test_cmd(PaneCmd {
-            executable: executable.to_owned(),
+        PaneCmdObservation::FgCmd(crate::pane::cmd::FgCmd::from_test_cmd(PaneProcess {
+            name: Some(executable.to_owned()),
             path: None,
             pid: 42,
         }))

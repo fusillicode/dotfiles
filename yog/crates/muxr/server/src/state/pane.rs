@@ -4,7 +4,6 @@ use muxr_core::TrackedProcessState;
 use serde::Deserialize;
 use serde::Serialize;
 
-use crate::cmd_label;
 use crate::pane::split::PaneSplitAxis;
 use crate::pane::split::PaneSplitRatio;
 use crate::pty::PtyExitStatus;
@@ -152,20 +151,14 @@ impl Pane {
         self.state = PaneState::ProcessExited { at, status };
     }
 
-    /// Build a client snapshot with live runtime cmd metadata overriding decorative terminal titles.
     pub fn snapshot_with_runtime_metadata(
         &self,
-        terminal_title: Option<&str>,
         runtime_cmd_label: Option<&str>,
         runtime_tracked_process_state: TrackedProcessState,
     ) -> PaneSnapshot {
         PaneSnapshot {
             tracked_process_state: runtime_tracked_process_state,
-            cmd_label: runtime_cmd_label
-                .map(str::trim)
-                .filter(|cmd| !cmd.is_empty())
-                .map(ToOwned::to_owned)
-                .or_else(|| cmd_label::from_title(terminal_title, &self.cwd)),
+            cmd_label: runtime_cmd_label.map(str::to_owned),
             cwd: self.cwd.clone(),
             focus_seq: self.focus_seq,
             id: self.id,
@@ -189,11 +182,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_snapshot_with_runtime_metadata_when_title_is_another_directory_keeps_pane_cwd() -> rootcause::Result<()> {
-        let snapshot = pane()?.snapshot_with_runtime_metadata(Some("/"), None, TrackedProcessState::None);
+    fn test_snapshot_with_runtime_metadata_when_idle_keeps_cwd_without_launch_label() -> rootcause::Result<()> {
+        let snapshot = pane()?.snapshot_with_runtime_metadata(None, TrackedProcessState::None);
 
         assert_that!(snapshot.cwd, eq("/old/project"));
-        assert_that!(snapshot.cmd_label, eq(Some("/".to_owned())));
+        assert_that!(snapshot.cmd_label, eq(None));
 
         Ok(())
     }
@@ -257,11 +250,11 @@ mod tests {
     }
 
     #[test]
-    fn test_snapshot_with_runtime_metadata_when_title_is_cmd_keeps_pane_cwd() -> rootcause::Result<()> {
-        let snapshot = pane()?.snapshot_with_runtime_metadata(Some("cargo test"), None, TrackedProcessState::None);
+    fn test_snapshot_with_runtime_metadata_when_cmd_is_present_keeps_pane_cwd() -> rootcause::Result<()> {
+        let snapshot = pane()?.snapshot_with_runtime_metadata(Some("cargo"), TrackedProcessState::None);
 
         assert_that!(snapshot.cwd, eq("/old/project"));
-        assert_that!(snapshot.cmd_label, eq(Some("cargo test".to_owned())));
+        assert_that!(snapshot.cmd_label, eq(Some("cargo".to_owned())));
 
         Ok(())
     }
@@ -274,21 +267,10 @@ mod tests {
     fn test_snapshot_with_runtime_metadata_when_runtime_tracked_process_state_varies_projects_state(
         #[case] tracked_process_state: TrackedProcessState,
     ) -> rootcause::Result<()> {
-        let snapshot = pane()?.snapshot_with_runtime_metadata(Some("dotfiles"), None, tracked_process_state);
+        let snapshot = pane()?.snapshot_with_runtime_metadata(Some("dotfiles"), tracked_process_state);
 
         assert_that!(snapshot.tracked_process_state, eq(tracked_process_state));
         assert_that!(snapshot.cmd_label, eq(Some("dotfiles".to_owned())));
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_snapshot_with_runtime_metadata_when_runtime_cmd_is_present_overrides_terminal_title()
-    -> rootcause::Result<()> {
-        let snapshot =
-            pane()?.snapshot_with_runtime_metadata(Some("dotfiles"), Some("codex"), TrackedProcessState::None);
-
-        assert_that!(snapshot.cmd_label, eq(Some("codex".to_owned())));
 
         Ok(())
     }

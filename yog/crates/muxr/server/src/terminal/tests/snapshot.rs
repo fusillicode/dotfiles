@@ -107,6 +107,7 @@ fn test_terminal_state_snapshot_when_osc8_span_is_rendered_shares_uri_allocation
 fn test_terminal_state_snapshot_when_cells_are_erased_preserves_background_colors() -> rootcause::Result<()> {
     let mut terminal = terminal_state(&TerminalSize::new(2, 1)?);
     let _erase = terminal.process(b"\x1b[48;5;123m\x1b[X\x1b[C\x1b[48;2;10;20;30m\x1b[X");
+
     let expected = [RenderColor::Indexed(123), RenderColor::Rgb { r: 10, g: 20, b: 30 }].map(|bg| {
         RenderCell::narrow(
             " ",
@@ -468,6 +469,7 @@ fn test_terminal_state_when_scrolls_span_writes_moves_styled_rows_once() -> root
 
     let mut cached = terminal.render_snapshot(TerminalSnapshotScope::Full)?;
     let original = cached.rows().get(2).and_then(|row| row.cells().first()).cloned();
+
     let expected = RenderCell::narrow(
         "e\u{301}",
         RenderStyle {

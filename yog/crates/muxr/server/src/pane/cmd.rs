@@ -15,37 +15,55 @@ pub struct PaneProcess {
 }
 
 impl PaneProcess {
-    fn from_pid(pid: u32) -> Option<Self> {
-        let Ok(pid_i32) = i32::try_from(pid) else {
-            return None;
-        };
+    pub(super) fn cmd(&self) -> Option<PaneCmd<'_>> {
+        let path = self.path.as_deref();
+        let name = self.name.as_deref();
+        let executable = path
+            .and_then(process_executable)
+            .or_else(|| name.and_then(process_executable))?;
 
-        Some(Self {
-            // Process lookup can race with foreground-process exit. Treat misses as absent metadata; observation stays
-            // Unknown instead of clearing a live command from one failed sample.
-            name: proc_pid::name(pid_i32).ok(),
-            path: proc_pid::pidpath(pid_i32).ok(),
-            pid,
+        // Display validation needs the untrimmed source, even when matching used the fallback name.
+        Some(PaneCmd {
+            executable,
+            path,
+            raw_display: path.or(name)?,
         })
     }
 
-    fn cmd(&self) -> Option<PaneCmd> {
-        let executable =
-            process_executable(self.path.as_deref()).or_else(|| process_executable(self.name.as_deref()))?;
+    fn from_pid(pid: u32) -> Self {
+        let raw = i32::try_from(pid).ok();
 
-        Some(PaneCmd {
-            executable: executable.to_owned(),
-            path: self.path.clone(),
-            pid: self.pid,
-        })
+        Self {
+            // Keep the PID even when a process exits between enumeration and lookup.
+            name: raw.and_then(|id| proc_pid::name(id).ok()),
+            path: raw.and_then(|id| proc_pid::pidpath(id).ok()),
+            pid,
+        }
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PaneCmd {
-    pub executable: String,
-    pub path: Option<String>,
-    pub pid: u32,
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PaneCmd<'a> {
+    pub(crate) executable: &'a str,
+    pub(super) path: Option<&'a str>,
+    raw_display: &'a str,
+}
+
+impl PaneCmd<'_> {
+    pub(super) fn display_name(&self) -> Option<&str> {
+        let name = self.raw_display.rsplit('/').next()?;
+
+        if name.chars().any(|c| {
+            c.is_control()
+                || matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        }) {
+            return None;
+        }
+
+        let name = name.trim();
+
+        (!matches!(name, "" | "." | "..")).then_some(name)
+    }
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -59,7 +77,7 @@ impl PaneCmdSnapshot {
     pub(crate) fn sample(fg_process_group: Option<u32>, shell_pid: Option<u32>) -> Self {
         Self {
             fg_process_group,
-            fg_process_group_leader: fg_process_group.and_then(PaneProcess::from_pid),
+            fg_process_group_leader: fg_process_group.map(PaneProcess::from_pid),
             shell_pid,
         }
     }
@@ -92,8 +110,15 @@ impl PaneCmdObservation {
             {
                 NvimState::Running
             }
-            Self::FgCmd(foreground) => match foreground.process_group_cmds() {
-                Ok(commands) if commands.iter().any(|command| command.executable == "nvim") => NvimState::Running,
+            Self::FgCmd(foreground) => match foreground.group_members() {
+                Ok(members)
+                    if members
+                        .iter()
+                        .filter_map(PaneProcess::cmd)
+                        .any(|command| command.executable == "nvim") =>
+                {
+                    NvimState::Running
+                }
                 Ok(_) => NvimState::NotRunning,
                 Err(_) => NvimState::Unknown,
             },
@@ -101,8 +126,8 @@ impl PaneCmdObservation {
     }
 }
 
-impl From<&PaneCmdSnapshot> for PaneCmdObservation {
-    fn from(snapshot: &PaneCmdSnapshot) -> Self {
+impl From<PaneCmdSnapshot> for PaneCmdObservation {
+    fn from(snapshot: PaneCmdSnapshot) -> Self {
         let Some(fg_process_group) = snapshot.fg_process_group else {
             return Self::Unknown {
                 reason: PaneCmdUnknownReason::MissingFgProcessGroup,
@@ -116,15 +141,15 @@ impl From<&PaneCmdSnapshot> for PaneCmdObservation {
             return Self::Shell;
         }
 
-        if let Some(process) = &snapshot.fg_process_group_leader {
-            if snapshot.shell_pid.is_some_and(|shell_pid| process.pid == shell_pid) {
-                return Self::Shell;
-            }
+        let leader = snapshot.fg_process_group_leader;
 
-            return Self::FgCmd(FgCmd::live(process.cmd(), fg_process_group, snapshot.shell_pid));
+        if let Some(process) = &leader
+            && snapshot.shell_pid == Some(process.pid)
+        {
+            return Self::Shell;
         }
 
-        Self::FgCmd(FgCmd::live(None, fg_process_group, snapshot.shell_pid))
+        Self::FgCmd(FgCmd::live(leader, fg_process_group, snapshot.shell_pid))
     }
 }
 
@@ -141,45 +166,42 @@ pub enum NvimState {
 /// check the leader first and only scan the process group when the leader itself is not tracked.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FgCmd {
-    leader_cmd: Option<PaneCmd>,
+    leader: Option<PaneProcess>,
     process_group: FgProcessGroup,
-    process_group_cmds: Option<Result<Vec<PaneCmd>, ProcessGroupLookupError>>,
+    group_members: Option<Result<Vec<PaneProcess>, ProcessGroupLookupError>>,
 }
 
 impl FgCmd {
-    pub const fn leader_cmd(&self) -> Option<&PaneCmd> {
-        self.leader_cmd.as_ref()
+    pub(crate) fn leader_cmd(&self) -> Option<PaneCmd<'_>> {
+        self.leader.as_ref().and_then(PaneProcess::cmd)
     }
 
-    pub fn process_group_cmds(&self) -> Result<Vec<PaneCmd>, ProcessGroupLookupError> {
-        if let Some(process_group_cmds) = &self.process_group_cmds {
-            return process_group_cmds.clone();
+    pub fn group_members(&self) -> Result<Vec<PaneProcess>, ProcessGroupLookupError> {
+        if let Some(group_members) = &self.group_members {
+            return group_members.clone();
         }
 
-        self.process_group.commands()
+        self.process_group.members()
     }
 
     #[cfg(test)]
-    pub const fn from_test_cmd(cmd: PaneCmd) -> Self {
-        let pid = cmd.pid;
-        let mut group = Self::from_test_group(Some(cmd), Ok(Vec::new()));
-        group.process_group.pid = pid;
-
-        group
+    pub const fn from_test_cmd(leader: PaneProcess) -> Self {
+        Self::from_test_group(leader.pid, Some(leader), Ok(Vec::new()))
     }
 
     #[cfg(test)]
     pub const fn from_test_group(
-        leader_cmd: Option<PaneCmd>,
-        process_group_cmds: Result<Vec<PaneCmd>, ProcessGroupLookupError>,
+        group_id: u32,
+        leader: Option<PaneProcess>,
+        group_members: Result<Vec<PaneProcess>, ProcessGroupLookupError>,
     ) -> Self {
         Self {
-            leader_cmd,
+            leader,
             process_group: FgProcessGroup {
-                pid: 0,
+                pid: group_id,
                 shell_pid: None,
             },
-            process_group_cmds: Some(process_group_cmds),
+            group_members: Some(group_members),
         }
     }
 
@@ -187,14 +209,14 @@ impl FgCmd {
         self.process_group.pid
     }
 
-    const fn live(leader_cmd: Option<PaneCmd>, process_group: u32, shell_pid: Option<u32>) -> Self {
+    const fn live(leader: Option<PaneProcess>, process_group: u32, shell_pid: Option<u32>) -> Self {
         Self {
-            leader_cmd,
+            leader,
             process_group: FgProcessGroup {
                 pid: process_group,
                 shell_pid,
             },
-            process_group_cmds: None,
+            group_members: None,
         }
     }
 }
@@ -216,35 +238,29 @@ struct FgProcessGroup {
 }
 
 impl FgProcessGroup {
-    fn commands(&self) -> Result<Vec<PaneCmd>, ProcessGroupLookupError> {
-        process_group_members(self.pid).map(|members| {
-            members
-                .into_iter()
-                .filter(|member| self.shell_pid != Some(member.pid))
-                .filter_map(|member| member.cmd())
-                .collect()
-        })
+    fn members(&self) -> Result<Vec<PaneProcess>, ProcessGroupLookupError> {
+        let mut pids = processes::pids_by_type(ProcFilter::ByProgramGroup { pgrpid: self.pid })
+            .map_err(|_| ProcessGroupLookupError::Failed)?;
+
+        pids.sort_unstable();
+
+        // Unreadable members still count when deciding if a pipeline has a single survivor.
+        Ok(pids
+            .into_iter()
+            .filter(|pid| Some(*pid) != self.shell_pid)
+            .map(PaneProcess::from_pid)
+            .collect())
     }
 }
 
-fn process_executable(raw: Option<&str>) -> Option<&str> {
-    let raw = raw?.trim();
+fn process_executable(raw: &str) -> Option<&str> {
+    let raw = raw.trim();
 
     if raw.is_empty() {
         return None;
     }
 
     Path::new(raw).file_name().and_then(|name| name.to_str()).or(Some(raw))
-}
-
-fn process_group_members(process_group: u32) -> Result<Vec<PaneProcess>, ProcessGroupLookupError> {
-    let Ok(mut pids) = processes::pids_by_type(ProcFilter::ByProgramGroup { pgrpid: process_group }) else {
-        return Err(ProcessGroupLookupError::Failed);
-    };
-
-    pids.sort_unstable();
-
-    Ok(pids.into_iter().filter_map(PaneProcess::from_pid).collect())
 }
 
 #[cfg(test)]
@@ -255,7 +271,7 @@ mod tests {
 
     #[test]
     fn test_observe_pane_cmd_when_fg_leader_is_shell_returns_shell() {
-        let observation = PaneCmdObservation::from(&PaneCmdSnapshot {
+        let observation = PaneCmdObservation::from(PaneCmdSnapshot {
             fg_process_group: Some(9322),
             fg_process_group_leader: Some(process(9322, "zsh")),
             shell_pid: Some(9322),
@@ -266,7 +282,7 @@ mod tests {
 
     #[test]
     fn test_observe_pane_cmd_when_fg_leader_has_path_returns_fg_cmd() {
-        let observation = PaneCmdObservation::from(&PaneCmdSnapshot {
+        let observation = PaneCmdObservation::from(PaneCmdSnapshot {
             fg_process_group: Some(9400),
             fg_process_group_leader: Some(process_with_path(
                 9400,
@@ -288,12 +304,12 @@ mod tests {
         let cmd = fg_cmd.leader_cmd().expect("expected leader command");
 
         assert_that!(cmd.executable, eq("demo-aarch64-apple-darwin"));
-        assert_that!(cmd.pid, eq(9400));
+        assert_that!(fg_cmd.leader.as_ref().map(|leader| leader.pid), eq(Some(9400)));
     }
 
     #[test]
     fn test_observe_pane_cmd_when_leader_is_missing_returns_fg_cmd_without_leader() {
-        let observation = PaneCmdObservation::from(&PaneCmdSnapshot {
+        let observation = PaneCmdObservation::from(PaneCmdSnapshot {
             fg_process_group: Some(9400),
             fg_process_group_leader: None,
             shell_pid: Some(9322),
@@ -314,8 +330,9 @@ mod tests {
     #[test]
     fn test_observe_pane_cmd_when_fg_group_has_child_command_returns_group_cmd() {
         let observation = PaneCmdObservation::FgCmd(FgCmd::from_test_group(
-            Some(cmd(17869, "agg")),
-            Ok(vec![self::cmd(17989, "codex")]),
+            17869,
+            Some(process(17869, "agg")),
+            Ok(vec![process(17989, "codex")]),
         ));
 
         assert_that!(observation, matches_pattern!(PaneCmdObservation::FgCmd(anything())));
@@ -331,13 +348,32 @@ mod tests {
             fg_cmd.leader_cmd().expect("expected leader command").executable,
             eq("agg")
         );
-        assert_that!(fg_cmd.process_group_cmds(), eq(Ok(vec![self::cmd(17989, "codex")])));
+        assert_that!(fg_cmd.group_members(), eq(Ok(vec![process(17989, "codex")])));
+    }
+
+    #[rstest::rstest]
+    #[case::path(process_with_path(42, "other", "/bin/nvim "), Some("nvim"))]
+    #[case::name(process(42, " nvim "), Some("nvim"))]
+    #[case::control(process(42, "nvim\n"), None)]
+    #[case::name_with_path(process(42, "/tools/nvim "), Some("nvim"))]
+    #[case::blank_path(process_with_path(42, "nvim", "  "), None)]
+    fn test_nvim_state_when_executable_has_whitespace_matches_independently_of_display(
+        #[case] process: PaneProcess,
+        #[case] expected_label: Option<&str>,
+    ) {
+        let cmd = process.cmd().expect("expected command");
+        let label = cmd.display_name().map(str::to_owned);
+        let observation = PaneCmdObservation::FgCmd(FgCmd::from_test_cmd(process));
+
+        assert_that!(observation.nvim_state(), eq(NvimState::Running));
+        assert_that!(label.as_deref(), eq(expected_label));
     }
 
     #[test]
     fn test_nvim_state_when_process_group_lookup_fails_returns_unknown() {
         let observation = PaneCmdObservation::FgCmd(FgCmd::from_test_group(
-            Some(cmd(17869, "shell-wrapper")),
+            17869,
+            Some(process(17869, "shell-wrapper")),
             Err(ProcessGroupLookupError::Failed),
         ));
 
@@ -346,7 +382,7 @@ mod tests {
 
     #[test]
     fn test_observe_pane_cmd_when_cmd_exits_and_shell_is_fg_returns_shell() {
-        let observation = PaneCmdObservation::from(&PaneCmdSnapshot {
+        let observation = PaneCmdObservation::from(PaneCmdSnapshot {
             fg_process_group: Some(9322),
             fg_process_group_leader: Some(process(9322, "zsh")),
             shell_pid: Some(9322),
@@ -357,7 +393,7 @@ mod tests {
 
     #[test]
     fn test_observe_pane_cmd_when_fg_is_untracked_returns_cmd() {
-        let observation = PaneCmdObservation::from(&PaneCmdSnapshot {
+        let observation = PaneCmdObservation::from(PaneCmdSnapshot {
             fg_process_group: Some(4242),
             fg_process_group_leader: Some(process(4242, "nvim")),
             shell_pid: Some(9322),
@@ -378,6 +414,30 @@ mod tests {
         );
     }
 
+    #[rstest::rstest]
+    #[case(None, Some("safe"))]
+    #[case(Some("/bin/東京\u{200d}x"), Some("東京\u{200d}x"))]
+    #[case(Some(""), None)]
+    #[case(Some("  "), None)]
+    #[case(Some("/bin/."), None)]
+    #[case(Some("/bin/.."), None)]
+    #[case(Some("/bin/a\x1bb"), None)]
+    #[case(Some("/bin/a\n"), None)]
+    #[case(Some("/bin/a\u{202e}b"), None)]
+    #[case(Some("/bin/a\u{2066}b"), None)]
+    fn test_display_name_when_path_is_present_never_substitutes_process_name(
+        #[case] path: Option<&str>,
+        #[case] expected: Option<&str>,
+    ) {
+        let mut process = process(42, "safe");
+        process.path = path.map(str::to_owned);
+        let cmd = process.cmd().expect("process has a name");
+
+        let name = cmd.display_name();
+
+        assert_that!(name, eq(expected));
+    }
+
     fn process(pid: u32, name: &str) -> PaneProcess {
         PaneProcess {
             name: Some(name.to_owned()),
@@ -390,14 +450,6 @@ mod tests {
         PaneProcess {
             name: Some(name.to_owned()),
             path: Some(path.to_owned()),
-            pid,
-        }
-    }
-
-    fn cmd(pid: u32, executable: &str) -> PaneCmd {
-        PaneCmd {
-            executable: executable.to_owned(),
-            path: None,
             pid,
         }
     }

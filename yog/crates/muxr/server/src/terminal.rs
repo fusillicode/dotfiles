@@ -133,8 +133,6 @@ pub struct TerminalState {
     last_rendered_viewport: Option<RenderedViewport>,
     rio: RioTerminal,
     visible_rows: VisibleRows,
-    title: Option<String>,
-    title_changes: Vec<Option<String>>,
 }
 
 impl TerminalState {
@@ -147,8 +145,6 @@ impl TerminalState {
             last_rendered_viewport: None,
             visible_rows: VisibleRows::default(),
             rio: RioTerminal::new(usize::from(size.cols()), usize::from(size.rows()), scrollback.rows),
-            title: None,
-            title_changes: Vec::new(),
         }
     }
 
@@ -206,13 +202,6 @@ impl TerminalState {
             replies.push(reply);
         }
 
-        for title in events.titles {
-            if self.title != title {
-                self.title.clone_from(&title);
-                self.title_changes.push(title);
-            }
-        }
-
         let cursor_changed = cursor_visibility_before != terminal.cursor().is_visible()
             || terminal_control.cursor != CursorControl::Unchanged
             || cursor_values_changed
@@ -235,15 +224,6 @@ impl TerminalState {
 
     pub fn resize(&mut self, size: &TerminalSize) {
         self.rio.resize(usize::from(size.cols()), usize::from(size.rows()));
-    }
-
-    pub fn title(&self) -> Option<String> {
-        self.title.clone()
-    }
-
-    pub fn take_title_changes(&mut self) -> Vec<Option<String>> {
-        // Return the existing queue allocation and reset it; collecting a drain would allocate another buffer.
-        std::mem::take(&mut self.title_changes)
     }
 
     pub fn scroll(&mut self, direction: PaneScrollDirection) -> TerminalScrollMove {
