@@ -7,7 +7,7 @@ Follow [incremental delivery](../../shared/incremental-delivery.md). Record evid
 3. External guarantees and prerequisites
 4. Failures, retries, concurrency and recovery
 5. Existing callers, data and in-flight work
-6. Merge safety, deployment, rollback and activation
+6. Intermediate merge safety and release constraints affecting implementation
 7. Observable checks for each outcome
 
 Require explicit approval of prerequisite behavior changes before readiness. Run a separate adversarial review alongside executability. Challenge all seven checks, including intermediate states.

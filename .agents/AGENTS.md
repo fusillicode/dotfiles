@@ -3,6 +3,8 @@
 ## Scope and safety
 
 - Preserve unrelated changes.
+- Report unrelated defects separately without fixing them.
+- Ask before consolidating existing code across distinct responsibilities.
 - Follow repo branch conventions. Otherwise, generate the name with `agg brancho`.
 - Ask before changing public APIs, wire formats, schemas, storage models, dependencies, architecture boundaries, security properties, or money paths unless authorized for that boundary.
 - Require explicit authorization for the operation and target of commits, pushes, rewrites, branch deletions and destructive actions.
