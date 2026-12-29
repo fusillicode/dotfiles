@@ -356,13 +356,13 @@ pub struct PaneSnapshot {
     pub tracked_process_state: TrackedProcessState,
     /// Current pane working directory, used by the client tab bar.
     pub cwd: String,
-    /// Shell-provided cmd label from the pane terminal title, used by the client tab bar.
+    /// Foreground command label, used by the client tab bar.
     pub cmd_label: Option<String>,
     /// Last focus sequence assigned by the server, used to pick a representative pane.
     pub focus_seq: u64,
     /// Stable pane id.
     pub id: PaneId,
-    /// Pane title displayed in tab and pane UI.
+    /// Live foreground agent title for this attachment, empty when unavailable.
     pub title: String,
 }
 

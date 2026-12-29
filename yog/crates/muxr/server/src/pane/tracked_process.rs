@@ -12,6 +12,12 @@
 //!
 //! muxr answers OSC 7501 capability queries. Claude Code checks support before reporting.
 //!
+//! # Codex
+//!
+//! muxr displays the terminal title Codex sends. To show chat names in the sidebar, set
+//! `terminal_title = ["thread-name"]` under `[tui]` in `~/.codex/config.toml`. With
+//! `["project-name"]`, chats in the same project share a title. This setting does not affect activity reports.
+//!
 //! # Cursor
 //!
 //! **Status titles default to off.** Cursor stays neutral until you enable them manually.
@@ -38,8 +44,8 @@
 //! - **Foreground changes** clear state on a shell, untracked command, new process group or different agent. A
 //!   same-agent replacement in the same group can go undetected between samples.
 //! - **Rapid handoffs** can misattribute buffered reports because PTY output lacks writer identity. We accept this rare
-//!   race in interactive use. Only the indicator is wrong until a new signal or reset.
-//! - **Detaching** drops status and unread requests. Reattached panes stay neutral until a fresh report.
+//!   race in interactive use. This can affect both the title and the indicator.
+//! - **Detaching** drops titles, status and unread requests. Reattached panes stay neutral until a fresh report.
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -141,8 +147,8 @@ impl PaneTrackedProcesses {
         let mut fields = PaneSnapshotFields::default();
 
         layout.for_each_pane_id(|id| {
-            if let Some((label, state)) = attached.by_pane.get(&id).and_then(PaneSlot::snapshot) {
-                fields.insert(id, label.to_owned(), state);
+            if let Some((label, state, title)) = attached.by_pane.get(&id).and_then(PaneSlot::snapshot) {
+                fields.insert(id, label.to_owned(), state, title.to_owned());
             }
         });
 
@@ -248,13 +254,6 @@ struct Attachment {
     focused: Option<PaneId>,
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Sample {
-    pane: PaneId,
-    revision: u64,
-    id: u64,
-}
-
 impl Attachment {
     fn begin_sample(&mut self, pane: PaneId) -> Sample {
         self.next_sample = self.next_sample.wrapping_add(1);
@@ -314,6 +313,13 @@ impl Attachment {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+struct Sample {
+    pane: PaneId,
+    revision: u64,
+    id: u64,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Identity {
     group: u32,
@@ -325,6 +331,37 @@ struct Identity {
 struct TrackedPane {
     identity: Identity,
     lifecycle: Lifecycle,
+    title: String,
+}
+
+impl TrackedPane {
+    fn apply(&mut self, signals: Vec<AgentSignal>, focused: bool) -> ForegroundChange {
+        let before = self.lifecycle.state();
+        let mut change = ForegroundChange::Unchanged;
+
+        for signal in signals {
+            let title = match &signal {
+                AgentSignal::Title(text) | AgentSignal::WindowTitle(text) => Some(text.as_str()),
+                AgentSignal::Reset => Some(""),
+                AgentSignal::ActivityOnlyTitle(_) | AgentSignal::Prompt | AgentSignal::Status(_) => None,
+            };
+
+            if let Some(text) = title
+                && self.title != text
+            {
+                text.clone_into(&mut self.title);
+                change = ForegroundChange::LabelOnly;
+            }
+
+            self.lifecycle.apply(self.identity.agent, signal, focused);
+        }
+
+        if self.lifecycle.state() == before {
+            change
+        } else {
+            ForegroundChange::Activity
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -353,12 +390,12 @@ impl PaneSlot {
         ForegroundChange::LabelOnly
     }
 
-    fn snapshot(&self) -> Option<(&str, TrackedProcessState)> {
+    fn snapshot(&self) -> Option<(&str, TrackedProcessState, &str)> {
         if let Some(agent) = &self.process {
-            return Some((agent.identity.label, agent.lifecycle.state()));
+            return Some((agent.identity.label, agent.lifecycle.state(), &agent.title));
         }
 
-        Some((self.label.as_deref()?, TrackedProcessState::None))
+        Some((self.label.as_deref()?, TrackedProcessState::None, ""))
     }
 
     // A partial frame can arrive before the first command sample for its group.
@@ -384,7 +421,9 @@ impl PaneSlot {
     }
 
     fn observe(&mut self, identity: Option<Identity>, signals: Vec<AgentSignal>, focused: bool) -> ForegroundChange {
-        let mut changed = self.process.as_ref().map(|p| p.identity) != identity;
+        // We track the agent by process group. If a wrapper restarts the same agent in that group
+        // between samples, the old title can remain until the new instance sends a title or a reset.
+        let changed = self.process.as_ref().map(|p| p.identity) != identity;
 
         if changed {
             self.revision = self.revision.wrapping_add(1);
@@ -392,24 +431,16 @@ impl PaneSlot {
             self.process = identity.map(|identity| TrackedPane {
                 identity,
                 lifecycle: Lifecycle::default(),
+                title: String::new(),
             });
         }
 
-        if let Some(pane) = self.process.as_mut() {
-            let before = pane.lifecycle.state();
+        let update = self
+            .process
+            .as_mut()
+            .map_or(ForegroundChange::Unchanged, |pane| pane.apply(signals, focused));
 
-            for signal in signals {
-                pane.lifecycle.apply(pane.identity.agent, signal, focused);
-            }
-
-            changed |= pane.lifecycle.state() != before;
-        }
-
-        if changed {
-            return ForegroundChange::Activity;
-        }
-
-        ForegroundChange::Unchanged
+        if changed { ForegroundChange::Activity } else { update }
     }
 }
 

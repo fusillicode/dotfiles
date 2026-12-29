@@ -724,7 +724,7 @@ mod tests {
         assert_that!(terminal_output, contains_substring("\x1b[?2026h"));
         assert_that!(terminal_output, ends_with("\x1b[?2026l"));
 
-        let tab_bar_index = terminal_output.find("tab-1").unwrap_or(usize::MAX);
+        let tab_bar_index = terminal_output.find("Fix login").unwrap_or(usize::MAX);
         let pane_index = terminal_output.find("ab").unwrap_or(usize::MAX);
 
         assert_that!(terminal_output, not(contains_substring("\x1b[2J")));
@@ -957,7 +957,7 @@ mod tests {
 
         let terminal_output = String::from_utf8(transaction)?;
 
-        assert_that!(terminal_output, contains_substring("tab-1"));
+        assert_that!(terminal_output, contains_substring("Fix login"));
         assert_that!(terminal_output, not(contains_substring("\x1b[2J")));
 
         Ok(())
@@ -1516,12 +1516,12 @@ mod tests {
                     "default",
                     muxr_core::PaneId::new(1)?,
                     vec![muxr_core::PaneSnapshot {
-                        tracked_process_state: muxr_core::TrackedProcessState::None,
+                        tracked_process_state: muxr_core::TrackedProcessState::Seen,
                         cwd: "/tmp/tab-1".to_owned(),
-                        cmd_label: None,
+                        cmd_label: Some("cx".to_owned()),
                         focus_seq: 1,
                         id: muxr_core::PaneId::new(1)?,
-                        title: "shell".to_owned(),
+                        title: "Fix login".to_owned(),
                     }],
                 )?,
                 muxr_core::TabSnapshot::new(
@@ -1534,7 +1534,7 @@ mod tests {
                         cmd_label: None,
                         focus_seq: 1,
                         id: muxr_core::PaneId::new(2)?,
-                        title: "shell".to_owned(),
+                        title: String::new(),
                     }],
                 )?,
             ],

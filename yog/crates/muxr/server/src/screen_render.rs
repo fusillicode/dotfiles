@@ -329,6 +329,7 @@ fn layout_snapshot_and_maybe_persist(
     }
 
     runtimes.apply_fixed_labels(&mut fields);
+
     layout.snapshot_with_runtime_metadata(&fields)
 }
 

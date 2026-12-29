@@ -187,6 +187,30 @@ fn test_status_title_when_agent_finishes_requests_attention_only_once(
 }
 
 #[rstest::rstest]
+#[case::cursor("cursor", "chat\u{200e} - ⏳ Working", Busy)]
+#[case::gemini("gemini", "✋  Action Required (repo\tname)", Unseen)]
+fn test_status_title_when_unsafe_for_display_updates_activity_and_keeps_safe_title(
+    #[case] name: &str,
+    #[case] title: &str,
+    #[case] expected: TrackedProcessState,
+) -> rootcause::Result<()> {
+    let config = MuxrConfig::new()?;
+    let layout = crate::state::test_helpers::layout("work")?;
+    let pane = layout.active_pane_id()?;
+    let tracker = PaneTrackedProcesses::default();
+    let agent = command(name, 42);
+    tracker.observe_test_status(&config, pane, &agent, b"\x1b]0;First\x07")?;
+
+    tracker.observe_test_status(&config, pane, &agent, format!("\x1b]0;{title}\x07").as_bytes())?;
+    let fields = tracker.snapshot(&layout);
+
+    assert_that!(fields.tracked_process_state(pane), eq(expected));
+    assert_that!(fields.title(pane), eq("First"));
+
+    Ok(())
+}
+
+#[rstest::rstest]
 #[case::same_agent(command("codex", 42), ForegroundChange::Activity, Some(Busy))]
 #[case::other_group(command("codex", 43), ForegroundChange::Unchanged, Some(Seen))]
 #[case::other_agent(command("claude", 42), ForegroundChange::Unchanged, Some(Seen))]
@@ -245,7 +269,11 @@ fn test_finish_sample_when_agent_discovery_finishes_first_applies_newer_verified
     attachment.finish_sample(first_sample, first, Vec::new());
     attachment.finish_sample(next_sample, next, Vec::new());
 
-    let entry = attachment.by_pane.get(&pane).and_then(PaneSlot::snapshot);
+    let entry = attachment
+        .by_pane
+        .get(&pane)
+        .and_then(PaneSlot::snapshot)
+        .map(|(label, state, _)| (label, state));
 
     assert_that!(entry, eq(expected));
 
@@ -529,6 +557,117 @@ fn test_refresh_when_newer_sample_clears_label_discards_late_label(
     assert_that!(initial, eq(ForegroundChange::LabelOnly));
     assert_that!(late, eq(ForegroundChange::Unchanged));
     assert_that!(tracker.snapshot(&layout), eq(PaneSnapshotFields::default()));
+
+    Ok(())
+}
+
+#[rstest::rstest]
+#[case::icon_and_title("0")]
+#[case::window_title("2")]
+fn test_harness_title_when_agent_reports_path_only_changes_live_title(#[case] osc: &str) -> rootcause::Result<()> {
+    let tracker = PaneTrackedProcesses::default();
+    let config = MuxrConfig::new()?;
+    let layout = crate::state::test_helpers::layout("work")?;
+    let pane = layout.active_pane_id()?;
+    let agent = command("codex", 42);
+    tracker.observe_pane_cmd(&config, pane, &agent);
+
+    let mut expected = layout
+        .snapshot_with_runtime_metadata(&tracker.snapshot(&layout))?
+        .tabs()[0]
+        .panes()[0]
+        .clone();
+
+    expected.title = "/".to_owned();
+
+    tracker.observe_test_status(&config, pane, &agent, format!("\x1b]{osc};/\x07").as_bytes())?;
+    let snapshot = layout.snapshot_with_runtime_metadata(&tracker.snapshot(&layout))?;
+
+    assert_that!(snapshot.tabs()[0].panes()[0], eq(expected));
+
+    Ok(())
+}
+#[rstest::rstest]
+#[case::empty(b"\x1b]0;\x07", command("codex", 42), "")]
+#[case::reset(b"\x1bc", command("codex", 42), "")]
+#[case::shell(b"\x1b]0;zsh\x07", PaneCmdObservation::Shell, "")]
+#[case::replacement(b"", command("claude", 43), "")]
+#[case::new_group(b"", command("codex", 43), "")]
+#[case::unverified(b"\x1b]0;unverified\x07", missing_group(), "First")]
+#[case::update(b"\x1b]2;Second\x1b\\", command("codex", 42), "Second")]
+fn test_harness_title_when_foreground_changes_tracks_current_owner(
+    #[case] bytes: &[u8],
+    #[case] next: PaneCmdObservation,
+    #[case] expected: &str,
+) -> rootcause::Result<()> {
+    let tracker = PaneTrackedProcesses::default();
+    let config = MuxrConfig::new()?;
+    let layout = crate::state::test_helpers::layout("work")?;
+    let pane = layout.active_pane_id()?;
+    let agent = command("codex", 42);
+    tracker.observe_test_status(&config, pane, &agent, b"\x1b]0;First\x07")?;
+
+    tracker.observe_test_status(&config, pane, &next, bytes)?;
+    let snapshot = layout.snapshot_with_runtime_metadata(&tracker.snapshot(&layout))?;
+
+    assert_that!(snapshot.tabs()[0].panes()[0].title, eq(expected));
+
+    Ok(())
+}
+
+#[test]
+fn test_harness_title_when_only_window_title_changes_redraws_sidebar_once() -> rootcause::Result<()> {
+    let tracker = PaneTrackedProcesses::default();
+    let config = MuxrConfig::new()?;
+    let layout = crate::state::test_helpers::layout("work")?;
+    let pane = layout.active_pane_id()?;
+    let agent = command("cursor", 42);
+    tracker.observe_pane_cmd(&config, pane, &agent);
+
+    let send = || {
+        tracker.refresh(
+            &config,
+            pane,
+            || agent.clone(),
+            vec![AgentSignal::WindowTitle("chat - ⏳ Working".to_owned())],
+        )
+    };
+
+    let first = send();
+    let repeated = send();
+    let fields = tracker.snapshot(&layout);
+
+    assert_that!(first, eq(ForegroundChange::LabelOnly));
+    assert_that!(repeated, eq(ForegroundChange::Unchanged));
+    assert_that!(fields.title(pane), eq("chat - ⏳ Working"));
+    assert_that!(fields.tracked_process_state(pane), eq(Seen));
+
+    Ok(())
+}
+
+#[test]
+fn test_harness_title_when_agent_resumes_or_reattaches_requires_new_report() -> rootcause::Result<()> {
+    let tracker = PaneTrackedProcesses::default();
+    let config = MuxrConfig::new()?;
+    let layout = crate::state::test_helpers::layout("work")?;
+    let pane = layout.active_pane_id()?;
+    let agent = command("claude", 42);
+    let report = b"\x1b]2;First\x07";
+    tracker.observe_test_status(&config, pane, &agent, report)?;
+
+    tracker.observe_pane_cmd(&config, pane, &PaneCmdObservation::Shell);
+    tracker.observe_pane_cmd(&config, pane, &agent);
+    let resumed = tracker.snapshot(&layout);
+    tracker.observe_test_status(&config, pane, &agent, report)?;
+    let attached = PaneTrackedProcesses::default();
+    attached.observe_pane_cmd(&config, pane, &agent);
+    let initial = attached.snapshot(&layout);
+    attached.observe_test_status(&config, pane, &agent, report)?;
+
+    assert_that!(resumed.title(pane), eq(""));
+    assert_that!(initial, eq(resumed));
+    assert_that!(attached.snapshot(&layout), eq(tracker.snapshot(&layout)));
+    assert_that!(attached.snapshot(&layout).title(pane), eq("First"));
 
     Ok(())
 }

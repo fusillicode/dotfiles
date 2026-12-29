@@ -57,10 +57,10 @@ pub enum PtyExitResult {
 mod tests {
     use test_that::prelude::*;
 
-    use super::ForegroundChange::Activity;
-    use super::ForegroundChange::LabelOnly;
-    use super::ForegroundChange::Unchanged;
     use super::*;
+    use crate::pty::event::ForegroundChange::Activity;
+    use crate::pty::event::ForegroundChange::LabelOnly;
+    use crate::pty::event::ForegroundChange::Unchanged;
 
     #[rstest::rstest]
     #[case(Unchanged, Unchanged, Unchanged)]

@@ -88,7 +88,9 @@ impl Lifecycle {
                     *self = Self::default();
                 }
             }
-            AgentSignal::Title(title) => {
+            // Only OSC 0 carries activity for Cursor and Gemini.
+            AgentSignal::WindowTitle(_) => {}
+            AgentSignal::Title(title) | AgentSignal::ActivityOnlyTitle(title) => {
                 let phase = match agent {
                     TrackedProcessId::Cursor => cursor_phase(&title),
                     TrackedProcessId::Gemini => gemini_phase(&title),

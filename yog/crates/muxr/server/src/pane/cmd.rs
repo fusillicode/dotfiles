@@ -18,6 +18,7 @@ impl PaneProcess {
     pub(super) fn cmd(&self) -> Option<PaneCmd<'_>> {
         let path = self.path.as_deref();
         let name = self.name.as_deref();
+
         let executable = path
             .and_then(process_executable)
             .or_else(|| name.and_then(process_executable))?;
@@ -172,10 +173,6 @@ pub struct FgCmd {
 }
 
 impl FgCmd {
-    pub(crate) fn leader_cmd(&self) -> Option<PaneCmd<'_>> {
-        self.leader.as_ref().and_then(PaneProcess::cmd)
-    }
-
     pub fn group_members(&self) -> Result<Vec<PaneProcess>, ProcessGroupLookupError> {
         if let Some(group_members) = &self.group_members {
             return group_members.clone();
@@ -203,6 +200,10 @@ impl FgCmd {
             },
             group_members: Some(group_members),
         }
+    }
+
+    pub(crate) fn leader_cmd(&self) -> Option<PaneCmd<'_>> {
+        self.leader.as_ref().and_then(PaneProcess::cmd)
     }
 
     pub(crate) const fn group_id(&self) -> u32 {

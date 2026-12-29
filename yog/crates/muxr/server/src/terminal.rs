@@ -123,6 +123,9 @@ pub enum AgentSignal {
     Prompt,
     Reset,
     Title(String),
+    /// OSC 0 can carry a valid activity marker even when the text is unsafe to display.
+    ActivityOnlyTitle(String),
+    WindowTitle(String),
 }
 
 pub struct TerminalState {

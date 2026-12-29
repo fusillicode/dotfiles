@@ -1031,8 +1031,8 @@ mod tests {
         let initial = String::from_utf8(output.transaction(0)?)?;
         let delta = String::from_utf8(output.transaction(1)?)?;
 
-        assert_that!(initial, contains_substring("/tmp"));
-        assert_that!(delta, not(contains_substring("/tmp")));
+        assert_that!(initial, contains_substring("Fix login"));
+        assert_that!(delta, not(contains_substring("Fix login")));
         assert_that!(delta, not(contains_substring("\x1b[2J")));
 
         coordinator.complete(&mut renderer, &output)?;
@@ -1698,12 +1698,12 @@ mod tests {
         let active_pane = PaneId::new(1)?;
 
         let pane = PaneSnapshot {
-            tracked_process_state: muxr_core::TrackedProcessState::None,
+            tracked_process_state: muxr_core::TrackedProcessState::Seen,
             cwd: "/tmp".to_owned(),
-            cmd_label: None,
+            cmd_label: Some("cx".to_owned()),
             focus_seq: 1,
             id: active_pane,
-            title: "shell".to_owned(),
+            title: "Fix login".to_owned(),
         };
 
         let tab = TabSnapshot::new(active_tab, "default", active_pane, vec![pane])?;

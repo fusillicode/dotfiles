@@ -1,3 +1,5 @@
+use std::str;
+
 use smallvec::SmallVec;
 
 use crate::terminal::AgentSignal;
@@ -602,12 +604,8 @@ impl RioInputFilter {
             return;
         }
 
-        if complete
-            && let Some(title) = body.strip_prefix(b"\x1b]0;")
-            && let Ok(title) = std::str::from_utf8(title)
-        {
-            self.markers
-                .push((self.output.len(), AgentSignal::Title(title.to_owned())));
+        if complete && let Some(signal) = title_signal(body) {
+            self.markers.push((self.output.len(), signal));
         }
 
         self.flush_pending();
@@ -825,6 +823,29 @@ impl C1Normalizer {
 
 const fn is_bell_terminator(byte: u8, terminator: StringTerminator) -> bool {
     byte == b'\x07' && matches!(terminator, StringTerminator::BellOrStringTerminator)
+}
+
+fn title_signal(body: &[u8]) -> Option<AgentSignal> {
+    let [0x1b, b']', command @ (b'0' | b'2'), b';', payload @ ..] = body else {
+        return None;
+    };
+
+    let text = str::from_utf8(payload).ok()?;
+
+    let unsafe_for_display = text.chars().any(|c| {
+        c.is_control()
+            || matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    });
+
+    if unsafe_for_display {
+        return (*command == b'0').then(|| AgentSignal::ActivityOnlyTitle(text.to_owned()));
+    }
+
+    Some(if *command == b'0' {
+        AgentSignal::Title(text.to_owned())
+    } else {
+        AgentSignal::WindowTitle(text.to_owned())
+    })
 }
 
 const fn is_string_cancel(byte: u8) -> bool {

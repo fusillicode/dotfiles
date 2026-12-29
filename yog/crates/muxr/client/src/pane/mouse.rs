@@ -363,7 +363,7 @@ mod tests {
                     ClientMouseEvent {
                         button: 0,
                         phase: ClientMouseEventPhase::Press,
-                        position: ClientMousePosition { row: 3, col: 1 }
+                        position: ClientMousePosition { row: 4, col: 1 }
                     },
                     &input_sender,
                     &mut renderer,

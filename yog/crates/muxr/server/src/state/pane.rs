@@ -154,6 +154,7 @@ impl Pane {
     pub fn snapshot_with_runtime_metadata(
         &self,
         runtime_cmd_label: Option<&str>,
+        runtime_title: &str,
         runtime_tracked_process_state: TrackedProcessState,
     ) -> PaneSnapshot {
         PaneSnapshot {
@@ -162,7 +163,7 @@ impl Pane {
             cwd: self.cwd.clone(),
             focus_seq: self.focus_seq,
             id: self.id,
-            title: self.title.clone(),
+            title: runtime_title.to_owned(),
         }
     }
 }
@@ -183,7 +184,7 @@ mod tests {
 
     #[test]
     fn test_snapshot_with_runtime_metadata_when_idle_keeps_cwd_without_launch_label() -> rootcause::Result<()> {
-        let snapshot = pane()?.snapshot_with_runtime_metadata(None, TrackedProcessState::None);
+        let snapshot = pane()?.snapshot_with_runtime_metadata(None, "", TrackedProcessState::None);
 
         assert_that!(snapshot.cwd, eq("/old/project"));
         assert_that!(snapshot.cmd_label, eq(None));
@@ -251,7 +252,7 @@ mod tests {
 
     #[test]
     fn test_snapshot_with_runtime_metadata_when_cmd_is_present_keeps_pane_cwd() -> rootcause::Result<()> {
-        let snapshot = pane()?.snapshot_with_runtime_metadata(Some("cargo"), TrackedProcessState::None);
+        let snapshot = pane()?.snapshot_with_runtime_metadata(Some("cargo"), "", TrackedProcessState::None);
 
         assert_that!(snapshot.cwd, eq("/old/project"));
         assert_that!(snapshot.cmd_label, eq(Some("cargo".to_owned())));
@@ -267,7 +268,7 @@ mod tests {
     fn test_snapshot_with_runtime_metadata_when_runtime_tracked_process_state_varies_projects_state(
         #[case] tracked_process_state: TrackedProcessState,
     ) -> rootcause::Result<()> {
-        let snapshot = pane()?.snapshot_with_runtime_metadata(Some("dotfiles"), tracked_process_state);
+        let snapshot = pane()?.snapshot_with_runtime_metadata(Some("dotfiles"), "", tracked_process_state);
 
         assert_that!(snapshot.tracked_process_state, eq(tracked_process_state));
         assert_that!(snapshot.cmd_label, eq(Some("dotfiles".to_owned())));

@@ -624,6 +624,26 @@ fn test_program_status_when_attachment_changes_accepts_only_new_sequences(
     Ok(())
 }
 
+#[rstest::rstest]
+#[case::control(b"bad\rtitle".to_vec())]
+#[case::bidi("bad\u{202e}title".as_bytes().to_vec())]
+#[case::invalid(vec![0xff])]
+#[case::oversized(vec![b'x'; 8193])]
+fn test_title_when_payload_is_unsafe_or_incomplete_only_emits_next_valid_title(
+    #[case] payload: Vec<u8>,
+) -> rootcause::Result<()> {
+    let mut terminal = terminal_state(&terminal_size()?);
+    let _start = terminal.process(b"\x1b]2;");
+
+    let _body = terminal.process(&payload);
+    let _end = terminal.process(b"\x07\x1b]2;New\x07");
+    let signals = terminal.take_agent_signals();
+
+    assert_that!(signals, eq(vec![AgentSignal::WindowTitle("New".to_owned())]));
+
+    Ok(())
+}
+
 #[test]
 fn test_title_when_new_escape_interrupts_stale_report_publishes_only_fresh_title() -> rootcause::Result<()> {
     let mut terminal = terminal_state(&terminal_size()?);
@@ -713,12 +733,16 @@ fn test_program_status_when_reports_and_prompts_are_interleaved_preserves_order_
 }
 
 #[test]
-fn test_title_when_truncated_or_osc_two_does_not_emit_agent_signal() -> rootcause::Result<()> {
+fn test_title_when_osc_two_follows_truncated_osc_zero_only_emits_window_title() -> rootcause::Result<()> {
     let mut terminal = terminal_state(&terminal_size()?);
     let bytes = format!("\x1b]0;{}\x07\x1b]2;chat - ✅ Ready\x07", "x".repeat(9000));
+
     let _outcome = terminal.process(bytes.as_bytes());
 
-    assert_that!(terminal.take_agent_signals(), eq(Vec::new()));
+    assert_that!(
+        terminal.take_agent_signals(),
+        eq(vec![AgentSignal::WindowTitle("chat - ✅ Ready".to_owned())])
+    );
 
     Ok(())
 }

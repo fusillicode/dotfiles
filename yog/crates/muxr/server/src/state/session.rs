@@ -26,11 +26,12 @@ pub struct PaneSnapshotFields {
 }
 
 impl PaneSnapshotFields {
-    pub fn insert(&mut self, pane_id: PaneId, label: String, state: TrackedProcessState) {
+    pub fn insert(&mut self, pane_id: PaneId, label: String, state: TrackedProcessState, title: String) {
         self.panes.insert(
             pane_id,
             PaneSnapshotFieldsEntry {
                 cmd_label: label,
+                title,
                 tracked_process_state: state,
             },
         );
@@ -40,19 +41,23 @@ impl PaneSnapshotFields {
         self.panes.entry(pane_id).or_default().cmd_label = label;
     }
 
-    #[cfg(test)]
-    pub(crate) fn pane_ids(&self) -> impl Iterator<Item = PaneId> + '_ {
-        self.panes.iter().map(|(id, _)| *id)
-    }
-
     pub fn cmd_label(&self, pane_id: PaneId) -> Option<&str> {
         self.panes.get(&pane_id).map(|pane| pane.cmd_label.as_str())
+    }
+
+    pub fn title(&self, pane_id: PaneId) -> &str {
+        self.panes.get(&pane_id).map_or("", |pane| pane.title.as_str())
     }
 
     pub fn tracked_process_state(&self, pane_id: PaneId) -> TrackedProcessState {
         self.panes
             .get(&pane_id)
             .map_or(TrackedProcessState::None, |pane| pane.tracked_process_state)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pane_ids(&self) -> impl Iterator<Item = PaneId> + '_ {
+        self.panes.iter().map(|(id, _)| *id)
     }
 }
 
@@ -229,6 +234,7 @@ impl SessionLayout {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct PaneSnapshotFieldsEntry {
+    title: String,
     cmd_label: String,
     tracked_process_state: TrackedProcessState,
 }

@@ -23,7 +23,7 @@ use muxr_core::TrackedProcessState;
 use rootcause::prelude::ResultExt;
 use unicode_width::UnicodeWidthChar;
 
-const ROWS_PER_TAB: u16 = 3;
+const ROWS_PER_TAB: u16 = 4;
 const SEPARATOR: &str = "\u{2502}";
 
 /// Queue the left tab sidebar.
@@ -43,43 +43,27 @@ pub fn queue(
     let mut row = 0;
 
     for tab in &tabs {
-        if row >= rows {
-            break;
+        let title = title_label(tab.title, usize::from(config.width.saturating_sub(2)));
+
+        let lines = [
+            (title.as_str(), TrackedProcessState::None),
+            (tab.path_label.as_str(), TrackedProcessState::None),
+            (tab.cmd_label.as_deref().unwrap_or(""), tab.tracked_process_state),
+            ("", TrackedProcessState::None),
+        ];
+
+        for (text, activity) in lines {
+            if row >= rows {
+                break;
+            }
+
+            queue_sidebar_row(stdout, config, row, tab.state, activity, text)?;
+            row = row.saturating_add(1);
         }
-
-        queue_sidebar_row(
-            stdout,
-            config,
-            row,
-            tab.state,
-            TrackedProcessState::None,
-            &tab.path_label,
-        )?;
-
-        row = row.saturating_add(1);
-
-        if row >= rows {
-            break;
-        }
-
-        queue_sidebar_row(
-            stdout,
-            config,
-            row,
-            tab.state,
-            tab.tracked_process_state,
-            tab.cmd_label.as_deref().unwrap_or(""),
-        )?;
-
-        row = row.saturating_add(1);
 
         if row >= rows {
             break;
         }
-
-        // Keep each tab entry a stable three-row block with a spacer row.
-        queue_sidebar_row(stdout, config, row, tab.state, TrackedProcessState::None, "")?;
-        row = row.saturating_add(1);
     }
 
     while row < rows {
@@ -116,7 +100,8 @@ enum TabBarItemState {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-struct SidebarTab {
+struct SidebarTab<'a> {
+    title: &'a str,
     state: TabBarItemState,
     tracked_process_state: TrackedProcessState,
     cmd_label: Option<String>,
@@ -246,13 +231,13 @@ const fn tracked_process_state_dot_color(
     }
 }
 
-fn sidebar_tabs(layout: &LayoutSnapshot) -> Vec<SidebarTab> {
+fn sidebar_tabs(layout: &LayoutSnapshot) -> Vec<SidebarTab<'_>> {
     let home = env::var("HOME").ok();
 
     sidebar_tabs_with_home(layout, home.as_deref())
 }
 
-fn sidebar_tabs_with_home(layout: &LayoutSnapshot, home: Option<&str>) -> Vec<SidebarTab> {
+fn sidebar_tabs_with_home<'a>(layout: &'a LayoutSnapshot, home: Option<&str>) -> Vec<SidebarTab<'a>> {
     layout
         .tabs()
         .iter()
@@ -266,6 +251,7 @@ fn sidebar_tabs_with_home(layout: &LayoutSnapshot, home: Option<&str>) -> Vec<Si
             let display_pane = display_pane(tab, state);
 
             SidebarTab {
+                title: display_pane.map_or("", |pane| pane.title.as_str()),
                 state,
                 tracked_process_state: display_pane.map_or_default(|pane| pane.tracked_process_state),
                 cmd_label: cmd_label(display_pane),
@@ -306,6 +292,17 @@ fn focused_pane_with_tracked_process_state(
         .iter()
         .filter(|pane| pane.tracked_process_state == tracked_process_state)
         .max_by_key(|pane| pane.focus_seq)
+}
+
+fn title_label(title: &str, width: usize) -> String {
+    if width == 0 || terminal_cell_width(title) <= width {
+        return take_terminal_cells(title, width);
+    }
+
+    let mut label = take_terminal_cells(title, width.saturating_sub(1));
+    label.push('…');
+
+    label
 }
 
 fn cmd_label(pane: Option<&PaneSnapshot>) -> Option<String> {
@@ -413,6 +410,8 @@ fn take_terminal_cells(text: &str, max_width: usize) -> String {
         };
 
         if next_width > max_width {
+            // Dropping pending characters avoids a dangling emoji joiner. We accept that this
+            // can also drop a combining accent from the last visible letter at the cutoff.
             pending_zero_width.clear();
             break;
         }
@@ -487,12 +486,14 @@ mod tests {
             sidebar_tabs_with_home(&layout, Some("/Users/me")),
             eq(vec![
                 SidebarTab {
+                    title: "",
                     state: TabBarItemState::Inactive,
                     tracked_process_state: TrackedProcessState::None,
                     cmd_label: None,
                     path_label: "~/w/default".to_owned(),
                 },
                 SidebarTab {
+                    title: "",
                     state: TabBarItemState::Active,
                     tracked_process_state: TrackedProcessState::None,
                     cmd_label: Some("nvim".to_owned()),
@@ -532,12 +533,14 @@ mod tests {
             sidebar_tabs_with_home(&layout, None),
             eq(vec![
                 SidebarTab {
+                    title: "",
                     state: TabBarItemState::Active,
                     tracked_process_state: TrackedProcessState::None,
                     cmd_label: None,
                     path_label: "/t/active".to_owned(),
                 },
                 SidebarTab {
+                    title: "",
                     state: TabBarItemState::Inactive,
                     tracked_process_state: TrackedProcessState::Unseen,
                     cmd_label: Some("codex".to_owned()),
@@ -593,6 +596,7 @@ mod tests {
             pane_snapshot(3, second_cwd, Some(second_cmd_label), tracked_process_state)?;
 
         recent_tracked_process_pane.focus_seq = 20;
+        recent_tracked_process_pane.title = "Recent task".to_owned();
 
         let layout = layout_snapshot(
             1,
@@ -621,6 +625,7 @@ mod tests {
         assert_that!(
             tabs[1],
             eq(SidebarTab {
+                title: "Recent task",
                 state: TabBarItemState::Inactive,
                 tracked_process_state,
                 cmd_label: Some(expected_cmd_label.to_owned()),
@@ -660,6 +665,7 @@ mod tests {
         assert_that!(
             tabs[1],
             eq(SidebarTab {
+                title: "",
                 state: TabBarItemState::Inactive,
                 tracked_process_state: TrackedProcessState::Seen,
                 cmd_label: Some("codex".to_owned()),
@@ -689,6 +695,7 @@ mod tests {
         assert_that!(
             sidebar_tabs_with_home(&layout, None),
             eq(vec![SidebarTab {
+                title: "",
                 state: TabBarItemState::Active,
                 tracked_process_state: TrackedProcessState::Unseen,
                 cmd_label: Some("codex".to_owned()),
@@ -810,7 +817,7 @@ mod tests {
 
         let mut output = CountingWriter::default();
 
-        queue(&mut output, MuxrConfig::new()?.tab_bar, &layout, 2)?;
+        queue(&mut output, MuxrConfig::new()?.tab_bar, &layout, 3)?;
 
         let visible = strip_ansi(&output.rendered_string()?);
 
@@ -840,7 +847,7 @@ mod tests {
 
         let mut output = CountingWriter::default();
 
-        queue(&mut output, MuxrConfig::new()?.tab_bar, &layout, 2)?;
+        queue(&mut output, MuxrConfig::new()?.tab_bar, &layout, 3)?;
 
         let visible = strip_ansi(&output.rendered_string()?);
 
@@ -855,44 +862,46 @@ mod tests {
 
     #[test]
     fn test_queue_when_tab_is_rendered_adds_spacer_row_after_cmd_row() -> rootcause::Result<()> {
-        let layout = layout_snapshot(
-            1,
-            vec![self::tab_snapshot(
-                1,
-                "default",
-                1,
-                vec![self::pane_snapshot(
-                    1,
-                    "project",
-                    Some("cx"),
-                    TrackedProcessState::Busy,
-                )?],
-            )?],
-        )?;
-
+        let mut pane = pane_snapshot(1, "project", Some("cx"), TrackedProcessState::Busy)?;
+        pane.title = "Fix login".to_owned();
+        let layout = layout_snapshot(1, vec![tab_snapshot(1, "default", 1, vec![pane])?])?;
         let mut output = CountingWriter::default();
 
-        queue(&mut output, MuxrConfig::new()?.tab_bar, &layout, 3)?;
+        queue(&mut output, MuxrConfig::new()?.tab_bar, &layout, 4)?;
 
         let visible = strip_ansi(&output.rendered_string()?);
-        let rows = visible.split(SEPARATOR).collect::<Vec<_>>();
+        let rows = visible.split(SEPARATOR).map(str::trim_end).collect::<Vec<_>>();
 
-        assert_that!(rows.len(), eq(4));
-        assert_that!(rows[0], starts_with("\u{258e}project"));
-        assert_that!(rows[1], starts_with("\u{258e}\u{2022} cx"));
-        assert_that!(rows[2].trim(), eq("\u{258e}"));
+        assert_that!(rows, eq(vec!["▎Fix login", "▎project", "▎• cx", "▎", ""]));
 
         Ok(())
     }
 
+    #[rstest::rstest]
+    #[case::fits("界ab", 4, "界ab")]
+    #[case::wide("ab界x", 4, "ab…")]
+    #[case::full("12345678901234567890", 19, "123456789012345678…")]
+    #[case::empty("abc", 0, "")]
+    fn test_title_label_when_width_is_limited_clips_at_cell_boundary(
+        #[case] title: &str,
+        #[case] width: usize,
+        #[case] expected: &str,
+    ) {
+        let label = title_label(title, width);
+
+        assert_that!(label, eq(expected));
+    }
+
     #[rstest]
-    #[case::first_path_row(0, Some(1))]
-    #[case::first_cmd_row(1, Some(1))]
-    #[case::first_spacer_row(2, Some(1))]
-    #[case::second_path_row(3, Some(2))]
-    #[case::second_cmd_row(4, Some(2))]
-    #[case::second_spacer_row(5, Some(2))]
-    #[case::below_tabs(6, None)]
+    #[case::first_title_row(0, Some(1))]
+    #[case::first_path_row(1, Some(1))]
+    #[case::first_cmd_row(2, Some(1))]
+    #[case::first_spacer_row(3, Some(1))]
+    #[case::second_title_row(4, Some(2))]
+    #[case::second_path_row(5, Some(2))]
+    #[case::second_cmd_row(6, Some(2))]
+    #[case::second_spacer_row(7, Some(2))]
+    #[case::below_tabs(8, None)]
     fn test_tab_id_at_row_when_row_varies_returns_clicked_tab(
         #[case] row: u16,
         #[case] expected: Option<u32>,
@@ -971,7 +980,7 @@ mod tests {
             cmd_label: cmd_label.map(str::to_owned),
             focus_seq: u64::from(id),
             id: PaneId::new(id)?,
-            title: "shell".to_owned(),
+            title: String::new(),
         })
     }
 

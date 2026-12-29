@@ -31,6 +31,7 @@ impl Tab {
             .map(|pane| {
                 pane.snapshot_with_runtime_metadata(
                     snapshot_fields.cmd_label(pane.id),
+                    snapshot_fields.title(pane.id),
                     snapshot_fields.tracked_process_state(pane.id),
                 )
             })
