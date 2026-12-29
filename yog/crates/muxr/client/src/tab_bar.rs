@@ -23,7 +23,8 @@ use muxr_core::TrackedProcessState;
 use rootcause::prelude::ResultExt;
 use unicode_width::UnicodeWidthChar;
 
-const ROWS_PER_TAB: u16 = 4;
+const ROWS_PER_TAB: u16 = 3;
+const ACTIVITY_PREFIX: &str = "• ";
 const SEPARATOR: &str = "\u{2502}";
 
 /// Queue the left tab sidebar.
@@ -43,21 +44,15 @@ pub fn queue(
     let mut row = 0;
 
     for tab in &tabs {
-        let title = title_label(tab.title, usize::from(config.width.saturating_sub(2)));
+        let dot = tracked_process_state_dot_color(config, tab.tracked_process_state);
+        let command = tab.command_line(label_width(config, dot));
 
-        let lines = [
-            (title.as_str(), TrackedProcessState::None),
-            (tab.path_label.as_str(), TrackedProcessState::None),
-            (tab.cmd_label.as_deref().unwrap_or(""), tab.tracked_process_state),
-            ("", TrackedProcessState::None),
-        ];
-
-        for (text, activity) in lines {
+        for (text, marker) in [(tab.path_label.as_str(), None), (command.as_str(), dot), ("", None)] {
             if row >= rows {
                 break;
             }
 
-            queue_sidebar_row(stdout, config, row, tab.state, activity, text)?;
+            queue_sidebar_row(stdout, config, row, tab.state, marker, text)?;
             row = row.saturating_add(1);
         }
 
@@ -67,14 +62,7 @@ pub fn queue(
     }
 
     while row < rows {
-        queue_sidebar_row(
-            stdout,
-            config,
-            row,
-            TabBarItemState::Inactive,
-            TrackedProcessState::None,
-            "",
-        )?;
+        queue_sidebar_row(stdout, config, row, TabBarItemState::Inactive, None, "")?;
 
         row = row.saturating_add(1);
     }
@@ -108,15 +96,31 @@ struct SidebarTab<'a> {
     path_label: String,
 }
 
+impl SidebarTab<'_> {
+    fn command_line(&self, width: usize) -> String {
+        match (self.cmd_label.as_deref(), self.title) {
+            (Some(cmd), "") => take_terminal_cells(cmd, width),
+            (Some(cmd), title) => title_label(&format!("{cmd} {title}"), width),
+            (None, title) => title_label(title, width),
+        }
+    }
+}
+
+fn label_width(config: TabBarConfig, dot: Option<RenderColor>) -> usize {
+    let content_width = usize::from(config.width.saturating_sub(2));
+    let prefix_width = dot.map_or(0, |_| terminal_cell_width(ACTIVITY_PREFIX));
+
+    content_width.saturating_sub(prefix_width)
+}
+
 fn queue_sidebar_row(
     stdout: &mut impl Write,
     config: TabBarConfig,
     row: u16,
     state: TabBarItemState,
-    tracked_process_state: TrackedProcessState,
+    dot: Option<RenderColor>,
     text: &str,
 ) -> rootcause::Result<()> {
-    let content_width = usize::from(config.width.saturating_sub(2));
     queue_cmd(stdout, MoveTo(0, row))?;
 
     queue_cmd(
@@ -136,25 +140,15 @@ fn queue_sidebar_row(
     queue_cmd(stdout, Print("\u{258e}"))?;
     queue_sidebar_text_style(stdout, config, state)?;
 
-    // Keep normal labels flush after the rail; marker rows prefix the dot and one space.
-    let marker_width = if tracked_process_state_dot_color(config, tracked_process_state).is_some() {
-        2
-    } else {
-        0
-    };
-
-    // Alacritty advances its grid per codepoint using `unicode-width`, so a Rust character
-    // count is not a terminal width. Use the same cell contract for truncation and padding.
-    let label = take_terminal_cells(text, content_width.saturating_sub(marker_width));
-    let used_width = terminal_cell_width(&label).saturating_add(marker_width);
-    queue_tracked_process_state_marker(stdout, config, state, tracked_process_state)?;
-    queue_cmd(stdout, Print(&label))?;
-    queue_sidebar_text_style(stdout, config, state)?;
-    let trailing_width = content_width.saturating_sub(used_width);
-
-    if trailing_width > 0 {
-        queue_cmd(stdout, Print(pad("", trailing_width)))?;
+    if let Some(color) = dot {
+        queue_cmd(stdout, SetAttribute(Attribute::Bold))?;
+        queue_cmd(stdout, SetForegroundColor(crate::frame_buffer::crossterm_color(color)))?;
+        queue_cmd(stdout, Print(ACTIVITY_PREFIX))?;
+        queue_sidebar_text_style(stdout, config, state)?;
     }
+
+    // Alacritty advances its grid per codepoint. Pad by terminal cells, including the dot.
+    queue_cmd(stdout, Print(pad(text, label_width(config, dot))))?;
 
     queue_cmd(stdout, SetAttribute(Attribute::Reset))?;
 
@@ -197,25 +191,6 @@ fn queue_sidebar_text_style(
     if state == TabBarItemState::Active {
         queue_cmd(stdout, SetAttribute(Attribute::Bold))?;
     }
-
-    Ok(())
-}
-
-fn queue_tracked_process_state_marker(
-    stdout: &mut impl Write,
-    config: TabBarConfig,
-    state: TabBarItemState,
-    tracked_process_state: TrackedProcessState,
-) -> rootcause::Result<()> {
-    let Some(color) = tracked_process_state_dot_color(config, tracked_process_state) else {
-        return Ok(());
-    };
-
-    queue_cmd(stdout, SetAttribute(Attribute::Bold))?;
-    queue_cmd(stdout, SetForegroundColor(crate::frame_buffer::crossterm_color(color)))?;
-    queue_cmd(stdout, Print("\u{2022}"))?;
-    queue_sidebar_text_style(stdout, config, state)?;
-    queue_cmd(stdout, Print(" "))?;
 
     Ok(())
 }
@@ -740,14 +715,7 @@ mod tests {
         let mut output = CountingWriter::default();
         let config = MuxrConfig::new()?.tab_bar;
 
-        queue_sidebar_row(
-            &mut output,
-            config,
-            0,
-            TabBarItemState::Active,
-            TrackedProcessState::None,
-            "/t/👩‍🌾",
-        )?;
+        queue_sidebar_row(&mut output, config, 0, TabBarItemState::Active, None, "/t/👩‍🌾")?;
 
         let visible = strip_ansi(&output.rendered_string()?);
 
@@ -798,81 +766,33 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn test_queue_when_seen_tracked_process_is_rendered_shows_label_without_marker() -> rootcause::Result<()> {
-        let layout = layout_snapshot(
-            1,
-            vec![self::tab_snapshot(
-                1,
-                "default",
-                1,
-                vec![self::pane_snapshot(
-                    1,
-                    "project",
-                    Some("cx"),
-                    TrackedProcessState::Seen,
-                )?],
-            )?],
-        )?;
-
-        let mut output = CountingWriter::default();
-
-        queue(&mut output, MuxrConfig::new()?.tab_bar, &layout, 3)?;
-
-        let visible = strip_ansi(&output.rendered_string()?);
-
-        assert_that!(visible, contains_substring("\u{258e}cx"));
-        assert_that!(visible, not(contains_substring("\u{2022} cx")));
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_queue_when_tracked_process_marker_is_rendered_keeps_labels_flush_and_spaces_marker() -> rootcause::Result<()>
-    {
-        let layout = layout_snapshot(
-            1,
-            vec![self::tab_snapshot(
-                1,
-                "default",
-                1,
-                vec![self::pane_snapshot(
-                    1,
-                    "project",
-                    Some("cx"),
-                    TrackedProcessState::Busy,
-                )?],
-            )?],
-        )?;
-
-        let mut output = CountingWriter::default();
-
-        queue(&mut output, MuxrConfig::new()?.tab_bar, &layout, 3)?;
-
-        let visible = strip_ansi(&output.rendered_string()?);
-
-        assert_that!(visible, contains_substring("\u{258e}project"));
-        assert_that!(visible, contains_substring("\u{258e}\u{2022} cx"));
-        assert_that!(visible, not(contains_substring("\u{258e} project")));
-        assert_that!(visible, not(contains_substring("\u{258e} cx")));
-        assert_that!(visible, not(contains_substring("\u{258e}cx \u{2022}")));
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_queue_when_tab_is_rendered_adds_spacer_row_after_cmd_row() -> rootcause::Result<()> {
-        let mut pane = pane_snapshot(1, "project", Some("cx"), TrackedProcessState::Busy)?;
-        pane.title = "Fix login".to_owned();
+    #[rstest::rstest]
+    #[case::working(TrackedProcessState::Busy, Some("cx"), "Fix login flow", "▎• cx Fix login flow")]
+    #[case::attention(TrackedProcessState::Unseen, Some("cl"), "Review changes", "▎• cl Review changes")]
+    #[case::idle(TrackedProcessState::Seen, Some("cx"), "Fix login flow", "▎cx Fix login flow")]
+    #[case::no_title(TrackedProcessState::Busy, Some("cx"), "", "▎• cx")]
+    #[case::ordinary(TrackedProcessState::None, Some("nvim"), "", "▎nvim")]
+    #[case::shell(TrackedProcessState::None, None, "", "▎")]
+    #[case::clipped(TrackedProcessState::Busy, Some("cx"), "1234567890123456", "▎• cx 1234567890123…")]
+    #[case::fits(TrackedProcessState::Seen, Some("cx"), "1234567890123456", "▎cx 1234567890123456")]
+    fn test_queue_when_activity_varies_shows_path_then_command_and_title_then_spacer(
+        #[case] activity: TrackedProcessState,
+        #[case] command: Option<&str>,
+        #[case] title: &str,
+        #[case] expected: &str,
+    ) -> rootcause::Result<()> {
+        let config = MuxrConfig::new()?.tab_bar;
+        let mut pane = pane_snapshot(1, "project", command, activity)?;
+        pane.title = title.to_owned();
         let layout = layout_snapshot(1, vec![tab_snapshot(1, "default", 1, vec![pane])?])?;
         let mut output = CountingWriter::default();
 
-        queue(&mut output, MuxrConfig::new()?.tab_bar, &layout, 4)?;
+        queue(&mut output, config, &layout, 3)?;
 
         let visible = strip_ansi(&output.rendered_string()?);
         let rows = visible.split(SEPARATOR).map(str::trim_end).collect::<Vec<_>>();
-
-        assert_that!(rows, eq(vec!["▎Fix login", "▎project", "▎• cx", "▎", ""]));
+        assert_that!(rows, eq(vec!["▎project", expected, "▎", ""]));
+        assert_that!(terminal_cell_width(&visible), eq(usize::from(config.width) * 3));
 
         Ok(())
     }
@@ -893,15 +813,13 @@ mod tests {
     }
 
     #[rstest]
-    #[case::first_title_row(0, Some(1))]
-    #[case::first_path_row(1, Some(1))]
-    #[case::first_cmd_row(2, Some(1))]
-    #[case::first_spacer_row(3, Some(1))]
-    #[case::second_title_row(4, Some(2))]
-    #[case::second_path_row(5, Some(2))]
-    #[case::second_cmd_row(6, Some(2))]
-    #[case::second_spacer_row(7, Some(2))]
-    #[case::below_tabs(8, None)]
+    #[case::first_path_row(0, Some(1))]
+    #[case::first_cmd_row(1, Some(1))]
+    #[case::first_spacer_row(2, Some(1))]
+    #[case::second_path_row(3, Some(2))]
+    #[case::second_cmd_row(4, Some(2))]
+    #[case::second_spacer_row(5, Some(2))]
+    #[case::below_tabs(6, None)]
     fn test_tab_id_at_row_when_row_varies_returns_clicked_tab(
         #[case] row: u16,
         #[case] expected: Option<u32>,

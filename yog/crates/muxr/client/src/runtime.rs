@@ -1031,8 +1031,8 @@ mod tests {
         let initial = String::from_utf8(output.transaction(0)?)?;
         let delta = String::from_utf8(output.transaction(1)?)?;
 
-        assert_that!(initial, contains_substring("Fix login"));
-        assert_that!(delta, not(contains_substring("Fix login")));
+        assert_that!(initial, contains_substring("/tmp"));
+        assert_that!(delta, not(contains_substring("/tmp")));
         assert_that!(delta, not(contains_substring("\x1b[2J")));
 
         coordinator.complete(&mut renderer, &output)?;
