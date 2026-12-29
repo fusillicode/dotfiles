@@ -12,12 +12,23 @@ use crate::renderer::FileOpenRelease;
 use crate::runtime::ClientInputSend;
 use crate::runtime::DroppableSendOutcome;
 
+pub const fn is_passive_motion(event: ClientMouseEvent) -> bool {
+    // SGR encodes button-free motion as a press with motion + no button, possibly modified.
+    matches!(event.phase, ClientMouseEventPhase::Press) && event.button & !(4 | 8 | 16) == 35
+}
+
 pub async fn handle_mouse_input_action(
     muxr_config: &MuxrConfig,
     event: ClientMouseEvent,
     input_sender: &Sender<ClientRequest>,
     renderer: &mut ClientRenderer,
 ) -> rootcause::Result<ClientInputSend> {
+    let tab = (event.position.col < muxr_config.tab_bar.width)
+        .then(|| renderer.tab_id_at_sidebar_row(event.position.row))
+        .flatten();
+
+    renderer.hover.observe(event, tab, tokio::time::Instant::now());
+
     if matches!(self::alt_left_click_phase(event), Some(AltLeftClickPhase::Release))
         && matches!(renderer.finish_file_open_capture(), FileOpenRelease::Consumed)
     {
@@ -141,10 +152,9 @@ impl From<ClientMouseEvent> for MouseEventDrop {
                 crate::pane::scroll::MouseWheelEvent::Wheel
             )
         {
-            Self::Droppable
-        } else {
-            Self::Required
+            return Self::Droppable;
         }
+        Self::Required
     }
 }
 

@@ -17,6 +17,7 @@ use muxr_core::PaneScrollDirection;
 use muxr_core::PaneScrollLineMove;
 use muxr_core::RenderUpdate;
 use muxr_core::TabId;
+use muxr_core::TerminalSize;
 
 use crate::copy_selection::SelectionClickOutcome;
 use crate::copy_selection::SelectionClickTracker;
@@ -34,6 +35,8 @@ use crate::frame_buffer::SelectionHighlight;
 use crate::frame_buffer::TerminalOrigin;
 use crate::frame_buffer::TerminalRender;
 use crate::frame_buffer::TerminalUpdateEncoder;
+use crate::tab_bar::tooltip::Hover;
+use crate::tab_bar::tooltip::Tooltip;
 use crate::terminal::MouseAnyMotionCapture;
 use crate::terminal::SynchronizedOutput;
 
@@ -52,6 +55,8 @@ pub enum FileOpenRelease {
 }
 
 pub struct ClientRenderer {
+    pub(crate) hover: Hover,
+    terminal_size: Option<TerminalSize>,
     any_motion_capture: MouseAnyMotionCapture,
     tab_bar_dmg: TabBarDmg,
     selection_style: SelectionStyle,
@@ -95,11 +100,12 @@ impl ClientRenderer {
     pub fn apply_layout(&mut self, layout: LayoutSnapshot) {
         // Layout events precede their matching render baseline; defer tab bar writes so the user never sees new tab
         // state over an old pane frame.
-        self.layout = layout;
+        self.apply_sidebar_layout_logical(layout);
         self.tab_bar_dmg = TabBarDmg::Dirty;
     }
 
     pub fn apply_sidebar_layout_logical(&mut self, layout: LayoutSnapshot) {
+        self.hover.retain(&layout);
         self.layout = layout;
     }
 
@@ -157,8 +163,14 @@ impl ClientRenderer {
     }
 
     pub fn apply_render_logical(&mut self, update: RenderUpdate) -> rootcause::Result<ClientRenderOutcome> {
+        let old_size = self.frame_buffer.size().cloned();
+
         match self.frame_buffer.apply(update)? {
             ApplyOutcome::Applied(_) => {
+                if old_size.is_some() && self.frame_buffer.size() != old_size.as_ref() {
+                    self.hover = Hover::Idle;
+                }
+
                 self.render_generation = self
                     .render_generation
                     .checked_add(1)
@@ -180,6 +192,11 @@ impl ClientRenderer {
 
     pub fn presentation_snapshot(&self) -> ClientPresentationSnapshot {
         ClientPresentationSnapshot {
+            tab_bar_dmg: self.tab_bar_dmg,
+            tooltip: self
+                .terminal_size
+                .as_ref()
+                .and_then(|size| self.hover.tooltip(&self.layout, size, self.tab_bar_config)),
             any_motion_capture: self.any_motion_capture,
             edge_scroll_pending: self.selection_edge_scroll.render_pending().cloned(),
             frame_buffer: self.frame_buffer.clone(),
@@ -189,18 +206,18 @@ impl ClientRenderer {
         }
     }
 
-    pub fn presentation_transaction(
+    pub fn encode_presentation(
         &mut self,
         committed: Option<&ClientPresentationSnapshot>,
+        logical: &ClientPresentationSnapshot,
     ) -> rootcause::Result<Option<Vec<u8>>> {
-        if self.tab_bar_dmg == TabBarDmg::Dirty {
+        if logical.tab_bar_dmg == TabBarDmg::Dirty {
             return Ok(None);
         }
 
-        let logical = self.presentation_snapshot();
         let mouse_changed = committed.is_none_or(|previous| previous.any_motion_capture != logical.any_motion_capture);
 
-        let Some(changes) = self.presentation_changes(committed, &logical)? else {
+        let Some(changes) = logical.changes_since(committed)? else {
             if !mouse_changed {
                 return Ok(None);
             }
@@ -211,8 +228,9 @@ impl ClientRenderer {
             return Ok(Some(transaction));
         };
 
-        let render_tab_bar = committed.is_none_or(|previous| previous.layout != logical.layout)
-            || changes.scope() == RenderFrameScope::Full;
+        let render_tab_bar = committed.is_none_or(|previous| {
+            previous.layout != logical.layout || (previous.tooltip.is_some() && previous.tooltip != logical.tooltip)
+        }) || changes.scope() == RenderFrameScope::Full;
 
         self.render_transaction.clear();
 
@@ -231,11 +249,11 @@ impl ClientRenderer {
             }
 
             if render_tab_bar {
-                let rows = self.frame_buffer.size().map_or(0, muxr_core::TerminalSize::rows);
-                crate::tab_bar::queue(&mut self.render_transaction, self.tab_bar_config, &self.layout, rows)?;
+                let rows = logical.frame_buffer.size().map_or(0, TerminalSize::rows);
+                crate::tab_bar::queue(&mut self.render_transaction, self.tab_bar_config, &logical.layout, rows)?;
             }
 
-            let selection = self.selection.range().map(|range| SelectionHighlight {
+            let selection = logical.selection.as_ref().map(|range| SelectionHighlight {
                 background: self.selection_style.bg,
                 range,
             });
@@ -244,7 +262,7 @@ impl ClientRenderer {
                 &mut self.render_transaction,
                 TerminalRender {
                     changes: &changes,
-                    frame_buffer: &self.frame_buffer,
+                    frame_buffer: &logical.frame_buffer,
                     origin: TerminalOrigin {
                         col: self.tab_bar_config.width,
                         row: 0,
@@ -252,6 +270,10 @@ impl ClientRenderer {
                     selection,
                 },
             )?;
+
+            if let Some(tooltip) = &logical.tooltip {
+                tooltip.queue(&mut self.render_transaction, self.tab_bar_config)?;
+            }
 
             crate::terminal::queue_synchronized_update_end(&mut self.render_transaction, self.synchronized_output)
         })();
@@ -279,6 +301,18 @@ impl ClientRenderer {
     pub fn mouse_request_for_event(&mut self, event: ClientMouseEvent) -> Option<ClientMouseEvent> {
         if crate::pane::scroll::MouseWheelEvent::from(event) == crate::pane::scroll::MouseWheelEvent::Wheel {
             return None;
+        }
+
+        if crate::pane::mouse::is_passive_motion(event) {
+            let region = self
+                .mouse_capture
+                .as_ref()
+                .map(|capture| &capture.region)
+                .or_else(|| self.pane_regions.pane_at(event.position))?;
+
+            if region.mouse_mode() != PaneMouseMode::AnyMotion {
+                return None;
+            }
         }
 
         if let Some(capture) = self.mouse_capture.as_ref() {
@@ -376,6 +410,21 @@ impl ClientRenderer {
         self.selection_edge_scroll.mark_sent(pending);
     }
 
+    pub(crate) const fn resize(&mut self, size: TerminalSize) {
+        self.terminal_size = Some(size);
+        self.hover = Hover::Idle;
+    }
+
+    pub(crate) fn is_waiting_for_resize(&self) -> rootcause::Result<bool> {
+        let (Some(terminal), Some(frame)) = (&self.terminal_size, self.frame_buffer.size()) else {
+            return Ok(false);
+        };
+
+        let viewport = crate::terminal::pane_size_for_terminal(self.tab_bar_config.width, terminal)?;
+
+        Ok(frame != &viewport)
+    }
+
     pub(crate) fn tab_focus_request_for_sidebar_click(&self, event: ClientMouseEvent) -> Option<ClientRequest> {
         if event.phase != ClientMouseEventPhase::Press || event.button != 0 {
             return None;
@@ -429,6 +478,14 @@ impl ClientRenderer {
         Ok(())
     }
 
+    #[cfg(test)]
+    fn presentation_transaction(
+        &mut self,
+        committed: Option<&ClientPresentationSnapshot>,
+    ) -> rootcause::Result<Option<Vec<u8>>> {
+        self.encode_presentation(committed, &self.presentation_snapshot())
+    }
+
     fn with_config_and_synchronized_output(
         config: &MuxrConfig,
         layout: LayoutSnapshot,
@@ -436,6 +493,8 @@ impl ClientRenderer {
         synchronized_output: SynchronizedOutput,
     ) -> Self {
         Self {
+            hover: Hover::Idle,
+            terminal_size: None,
             any_motion_capture: MouseAnyMotionCapture::Disabled,
             tab_bar_dmg: TabBarDmg::Dirty,
             selection_style: config.selection,
@@ -457,11 +516,12 @@ impl ClientRenderer {
     }
 
     fn next_mouse_capture(&self) -> MouseAnyMotionCapture {
-        if self
-            .pane_regions
-            .regions()
-            .iter()
-            .any(|region| region.mouse_mode() == PaneMouseMode::AnyMotion)
+        if self.tab_bar_config.width > 0
+            || self
+                .pane_regions
+                .regions()
+                .iter()
+                .any(|region| region.mouse_mode() == PaneMouseMode::AnyMotion)
         {
             MouseAnyMotionCapture::Enabled
         } else {
@@ -487,12 +547,10 @@ impl ClientRenderer {
 
         self.apply_selection_input_logical(SelectionInput::Update(position))
     }
+}
 
-    fn presentation_changes(
-        &self,
-        committed: Option<&ClientPresentationSnapshot>,
-        logical: &ClientPresentationSnapshot,
-    ) -> rootcause::Result<Option<RenderFrameChanges>> {
+impl ClientPresentationSnapshot {
+    fn changes_since(&self, committed: Option<&Self>) -> rootcause::Result<Option<RenderFrameChanges>> {
         let Some(committed) = committed else {
             return Ok(self.frame_buffer.full_redraw_changes());
         };
@@ -501,10 +559,17 @@ impl ClientRenderer {
             return Ok(self.frame_buffer.full_redraw_changes());
         };
 
-        if committed.selection != logical.selection {
+        // Repaint the old footprint from the latest pane and selection, even if only the overlay changed.
+        if committed.tooltip != self.tooltip
+            && let Some(previous) = &committed.tooltip
+        {
+            rows.extend(previous.rows());
+        }
+
+        if committed.selection != self.selection {
             rows.extend(crate::copy_selection::changed_selection_rows(
                 committed.selection.as_ref(),
-                logical.selection.as_ref(),
+                self.selection.as_ref(),
             ));
         }
 
@@ -514,16 +579,12 @@ impl ClientRenderer {
             .into_iter()
             .collect::<Vec<_>>();
 
-        if rows.is_empty() {
-            return if committed.layout == logical.layout {
-                if self.frame_buffer.cursor_matches(&committed.frame_buffer) {
-                    Ok(None)
-                } else {
-                    self.frame_buffer.row_redraw_changes(&[])
-                }
-            } else {
-                self.frame_buffer.row_redraw_changes(&[])
-            };
+        if rows.is_empty()
+            && committed.layout == self.layout
+            && committed.tooltip == self.tooltip
+            && self.frame_buffer.cursor_matches(&committed.frame_buffer)
+        {
+            return Ok(None);
         }
 
         self.frame_buffer.row_redraw_changes(&rows)
@@ -532,6 +593,8 @@ impl ClientRenderer {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ClientPresentationSnapshot {
+    tab_bar_dmg: TabBarDmg,
+    tooltip: Option<Tooltip>,
     any_motion_capture: MouseAnyMotionCapture,
     edge_scroll_pending: Option<crate::copy_selection::SelectionEdgeScrollPending>,
     frame_buffer: FrameBuffer,
@@ -787,8 +850,7 @@ mod tests {
     }
 
     #[test]
-    fn test_client_renderer_apply_pane_regions_when_any_motion_is_no_longer_needed_reasserts_outer_capture()
-    -> rootcause::Result<()> {
+    fn test_client_renderer_apply_pane_regions_when_app_stops_tracking_keeps_sidebar_motion() -> rootcause::Result<()> {
         let mut renderer = ClientRenderer::with_synchronized_output(
             layout_snapshot()?,
             any_motion_pane_regions_snapshot()?,
@@ -800,14 +862,9 @@ mod tests {
         let committed = renderer.presentation_snapshot();
         renderer.apply_pane_regions_logical(pane_regions_snapshot()?);
 
-        let transaction = renderer
-            .presentation_transaction(Some(&committed))?
-            .ok_or_else(|| report!("Expected mouse capture transaction"))?;
+        let transaction = renderer.presentation_transaction(Some(&committed))?;
 
-        assert_that!(
-            String::from_utf8(transaction)?,
-            eq("\x1b[?1003l\x1b[?1000h\x1b[?1002h\x1b[?1006h")
-        );
+        assert_that!(transaction, eq(None));
 
         Ok(())
     }
@@ -979,6 +1036,93 @@ mod tests {
         renderer.apply_sidebar_layout_logical(layout);
 
         assert_that!(renderer.presentation_transaction(Some(&committed))?, eq(None));
+
+        Ok(())
+    }
+
+    fn hovering_renderer(visible: bool) -> rootcause::Result<ClientRenderer> {
+        let mut renderer = ClientRenderer::with_synchronized_output(
+            two_tab_layout()?,
+            pane_regions_snapshot()?,
+            SynchronizedOutput::Csi,
+        );
+        let event = ClientMouseEvent {
+            button: 35,
+            phase: ClientMouseEventPhase::Press,
+            position: ClientMousePosition { row: 4, col: 3 },
+        };
+        renderer
+            .hover
+            .observe(event, Some(TabId::new(2)?), tokio::time::Instant::now());
+        if visible {
+            let deadline = renderer.hover.deadline().ok_or_else(|| report!("Missing deadline"))?;
+            renderer.hover.expire(deadline);
+        }
+        Ok(renderer)
+    }
+
+    #[rstest::rstest]
+    fn test_hover_when_tabs_reorder_cancels_stale_target(
+        #[values(false, true)] visible: bool,
+    ) -> rootcause::Result<()> {
+        let mut renderer = hovering_renderer(visible)?;
+        let mut tabs = renderer.layout.tabs().to_vec();
+        tabs.reverse();
+        let reordered = LayoutSnapshot::new(*renderer.layout.active_tab(), tabs)?;
+
+        renderer.apply_sidebar_layout_logical(reordered);
+
+        assert_that!(renderer.hover, eq(Hover::Idle));
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    fn test_hover_when_tab_closes_cancels_stale_target(#[values(false, true)] visible: bool) -> rootcause::Result<()> {
+        let mut renderer = hovering_renderer(visible)?;
+
+        renderer.apply_layout(layout_snapshot()?);
+
+        assert_that!(renderer.hover, eq(Hover::Idle));
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    fn test_hover_when_terminal_resizes_cancels_stale_target(
+        #[values(false, true)] visible: bool,
+    ) -> rootcause::Result<()> {
+        let mut renderer = hovering_renderer(visible)?;
+
+        renderer.resize(TerminalSize::new(50, 10)?);
+
+        assert_that!(renderer.hover, eq(Hover::Idle));
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case(PaneMouseMode::None, false)]
+    #[case(PaneMouseMode::Press, false)]
+    #[case(PaneMouseMode::PressRelease, false)]
+    #[case(PaneMouseMode::ButtonMotion, false)]
+    #[case(PaneMouseMode::AnyMotion, true)]
+    fn test_mouse_request_when_passive_only_forwards_requested_motion(
+        #[case] mode: PaneMouseMode,
+        #[case] forwarded: bool,
+    ) -> rootcause::Result<()> {
+        let regions = PaneRegionsSnapshot::new(vec![PaneRegionSnapshot::new(PaneId::new(1)?, 0, 0, 2, 1, mode, 0)?])?;
+
+        let mut renderer =
+            ClientRenderer::with_synchronized_output(layout_snapshot()?, regions, SynchronizedOutput::Csi);
+
+        let event = ClientMouseEvent {
+            button: 0b10_0011 | 4 | 8 | 16,
+            phase: ClientMouseEventPhase::Press,
+            position: ClientMousePosition { row: 0, col: 1 },
+        };
+
+        let request = renderer.mouse_request_for_event(event);
+
+        assert_that!(request, eq(forwarded.then_some(event)));
+        assert_that!(renderer.mouse_capture_state(), eq(MouseCaptureState::None));
 
         Ok(())
     }

@@ -97,6 +97,9 @@ impl InputDecoder {
                 }
             }
             PendingInput::EscapeSequence(mut bytes) => {
+                // Accepted limitation: a bare Esc followed by an SGR mouse report within the idle timeout
+                // can send the report to the pane as input. Alacritty uses CSI 27 u for Esc under our
+                // Kitty keyboard mode. Special-casing consecutive escapes risks changing legacy Alt keys.
                 bytes.push(byte);
 
                 if bytes.len() == 2

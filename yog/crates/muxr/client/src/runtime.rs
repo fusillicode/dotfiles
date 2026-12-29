@@ -24,8 +24,10 @@ use muxr_transport::ClientRequestWriter;
 use rootcause::prelude::ResultExt;
 use rootcause::report;
 use thread::JoinHandle;
+use time::Interval;
 use tokio::sync::mpsc::Receiver;
 use tokio::sync::mpsc::Sender;
+use tokio::sync::watch;
 use tokio::time;
 
 use crate::copy_selection::SelectionEdgeScrollRequest;
@@ -79,7 +81,7 @@ pub fn start(session: &SessionName, server_executable: &Path, external_layout: O
                 crate::session::attach::open_session(session, pane_size.clone(), server_executable, external_layout)
                     .await?;
 
-            run_interactive(&muxr_config, attached_session, pane_size).await
+            run_interactive(&muxr_config, attached_session, terminal_size).await
         })
 }
 
@@ -191,13 +193,14 @@ impl RenderCoordinator {
     }
 
     fn submit(&mut self, renderer: &mut ClientRenderer, output: &impl RenderSink) -> rootcause::Result<()> {
-        if self.in_flight.is_some() {
+        // A write completion can also trigger tooltip restoration before the resized frame arrives.
+        if self.in_flight.is_some() || renderer.is_waiting_for_resize()? {
             return Ok(());
         }
 
         let snapshot = renderer.presentation_snapshot();
 
-        let Some(transaction) = renderer.presentation_transaction(self.committed.as_ref())? else {
+        let Some(transaction) = renderer.encode_presentation(self.committed.as_ref(), &snapshot)? else {
             return Ok(());
         };
 
@@ -231,7 +234,8 @@ async fn run_interactive(
         input_request_sender.clone(),
     );
 
-    let resize_handle = spawn_resize_forwarder(control_sender.clone(), muxr_config.tab_bar.width, initial_size);
+    let (size_sender, mut sizes) = watch::channel(initial_size.clone());
+    let resize_handle = spawn_resize_forwarder(control_sender.clone(), muxr_config.tab_bar.width, size_sender);
 
     let writer = attached_session.writer;
 
@@ -242,20 +246,26 @@ async fn run_interactive(
         StdoutWorker::spawn();
 
     let mut renderer = ClientRenderer::new(muxr_config, attached_session.layout, attached_session.pane_regions);
+    renderer.resize(initial_size);
     renderer.sync_mouse_capture_logical();
     let mut render_coordinator = RenderCoordinator::new();
 
-    let edge_scroll_tick_start = tokio::time::Instant::now()
-        .checked_add(SELECTION_EDGE_SCROLL_INTERVAL)
-        .ok_or_else(|| report!("Selection edge scroll interval overflowed"))?;
-
-    let mut edge_scroll_tick = time::interval_at(edge_scroll_tick_start, SELECTION_EDGE_SCROLL_INTERVAL);
-    edge_scroll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut edge_scroll_tick = edge_scroll_interval()?;
 
     let mut input_cmd_receiver_state = InputCmdReceiverState::Open;
 
     loop {
+        let deadline = renderer.hover.deadline();
+
         tokio::select! {
+            () = time::sleep_until(deadline.unwrap_or_else(time::Instant::now)), if deadline.is_some() => {
+                renderer.hover.expire(time::Instant::now());
+                render_coordinator.submit(&mut renderer, &stdout_sender)?;
+            },
+            Ok(()) = sizes.changed() => {
+                renderer.resize(sizes.borrow_and_update().clone());
+                render_coordinator.submit(&mut renderer, &stdout_sender)?;
+            },
             event = attached_session.reader.recv_event() => {
                 let Some(event) = event? else {
                     break;
@@ -284,10 +294,15 @@ async fn run_interactive(
                         continue;
                     }
                 };
+                let passive = matches!(action, ClientInputAction::Mouse(event) if mouse::is_passive_motion(event));
+                let previous_hover = renderer.hover;
                 if self::handle_client_input_action(action, muxr_config, &input_request_sender, &mut renderer).await? == ClientInputSend::Closed {
                     break;
                 }
-                render_coordinator.submit(&mut renderer, &stdout_sender)?;
+                // Passive movement can only remove an overlay. Avoid diffing the whole frame per cell.
+                if !passive || renderer.hover.has_visible_change_since(previous_hover) {
+                    render_coordinator.submit(&mut renderer, &stdout_sender)?;
+                }
             },
             _ = edge_scroll_tick.tick(), if renderer.selection_edge_drag() == crate::renderer::SelectionEdgeDrag::Active => {
                 if self::send_selection_edge_scroll_request(&input_request_sender, &mut renderer) == ClientInputSend::Closed {
@@ -318,6 +333,17 @@ async fn run_interactive(
     drop(resize_handle);
 
     Ok(())
+}
+
+fn edge_scroll_interval() -> rootcause::Result<Interval> {
+    let edge_scroll_tick_start = tokio::time::Instant::now()
+        .checked_add(SELECTION_EDGE_SCROLL_INTERVAL)
+        .ok_or_else(|| report!("Selection edge scroll interval overflowed"))?;
+
+    let mut edge_scroll_tick = time::interval_at(edge_scroll_tick_start, SELECTION_EDGE_SCROLL_INTERVAL);
+    edge_scroll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+    Ok(edge_scroll_tick)
 }
 
 async fn handle_server_event(
@@ -398,6 +424,11 @@ async fn handle_client_input_action(
     input_sender: &Sender<ClientRequest>,
     renderer: &mut ClientRenderer,
 ) -> rootcause::Result<ClientInputSend> {
+    // ClearSelection precedes ordinary keys, bytes and paste. Local copy shortcuts bypass it.
+    if !matches!(action, ClientInputAction::Mouse(_)) {
+        renderer.hover.dismiss();
+    }
+
     match action {
         ClientInputAction::CopySelection => {
             renderer.copy_selection()?;
@@ -912,10 +943,12 @@ fn send_input_action_barrier(cmd_sender: &Sender<ClientInputCmd>) -> ClientInput
 fn spawn_resize_forwarder(
     sender: Sender<ClientRequest>,
     tab_bar_width: u16,
-    initial_size: TerminalSize,
+    sizes: tokio::sync::watch::Sender<TerminalSize>,
 ) -> JoinHandle<()> {
     thread::spawn(move || {
-        let mut last_size = initial_size;
+        let Ok(mut last_size) = crate::terminal::pane_size_for_terminal(tab_bar_width, &sizes.borrow()) else {
+            return;
+        };
 
         loop {
             if sender.is_closed() {
@@ -932,6 +965,13 @@ fn spawn_resize_forwarder(
             let Ok(next_size) = crate::terminal::pane_size_for_terminal(tab_bar_width, &next_terminal_size) else {
                 break;
             };
+
+            // Several narrow window widths map to the same one-column pane viewport.
+            let resized = *sizes.borrow() != next_terminal_size;
+
+            if resized && sizes.send(next_terminal_size).is_err() {
+                break;
+            }
 
             if next_size == last_size {
                 continue;
@@ -1379,7 +1419,7 @@ mod tests {
 
     #[test]
     fn test_send_decoded_input_when_paste_arrives_uses_input_queue() {
-        let (cmd_sender, _cmd_receiver) = tokio::sync::mpsc::channel(1);
+        let (cmd_sender, mut cmd_receiver) = tokio::sync::mpsc::channel(1);
         let (request_sender, mut request_receiver) = tokio::sync::mpsc::channel(1);
 
         assert_that!(
@@ -1391,6 +1431,13 @@ mod tests {
             eq(ClientInputSend::Accepted)
         );
 
+        assert_that!(
+            matches!(
+                cmd_receiver.try_recv(),
+                Ok(ClientInputCmd::Action(ClientInputAction::ClearSelection))
+            ),
+            eq(true)
+        );
         assert_that!(
             request_receiver.blocking_recv(),
             eq(Some(ClientRequest::Paste(b"one\ntwo\n".to_vec())))
@@ -1677,6 +1724,299 @@ mod tests {
         Ok(())
     }
 
+    #[rstest::rstest]
+    #[case(ClientInputAction::ClearSelection)]
+    #[case(ClientInputAction::CopySelection)]
+    #[case(ClientInputAction::CopySelectionInline)]
+    #[case(ClientInputAction::Mouse(sidebar_event(0)))]
+    #[case(ClientInputAction::Mouse(sidebar_event(64)))]
+    #[case(ClientInputAction::Mouse(sidebar_event(32)))]
+    #[case(ClientInputAction::Mouse(ClientMouseEvent{phase:ClientMouseEventPhase::Release,..sidebar_event(0)}))]
+    fn test_input_when_hovering_suppresses_until_reentry(
+        #[case] action: ClientInputAction,
+        #[values(false, true)] visible: bool,
+    ) -> rootcause::Result<()> {
+        runtime()?.block_on(async {
+            let config = MuxrConfig::new()?;
+            let (sender, mut receiver) = tokio::sync::mpsc::channel(4);
+
+            let mut renderer = ClientRenderer::with_synchronized_output(
+                layout_snapshot()?,
+                pane_regions_snapshot()?,
+                SynchronizedOutput::Csi,
+            );
+
+            let motion = ClientInputAction::Mouse(sidebar_event(35));
+            handle_client_input_action(motion.clone(), &config, &sender, &mut renderer).await?;
+
+            if visible {
+                expire_hover(&mut renderer)?;
+            }
+
+            let click = action == ClientInputAction::Mouse(sidebar_event(0));
+
+            let result = handle_client_input_action(action, &config, &sender, &mut renderer).await?;
+            handle_client_input_action(motion.clone(), &config, &sender, &mut renderer).await?;
+
+            assert_that!(result, eq(ClientInputSend::Accepted));
+            assert_that!(
+                matches!(renderer.hover, crate::tab_bar::tooltip::Hover::Suppressed(_)),
+                eq(true)
+            );
+
+            if click {
+                assert_that!(receiver.try_recv(), ok(eq(ClientRequest::FocusTab(TabId::new(1)?))));
+            }
+
+            assert_that!(receiver.is_empty(), eq(true));
+
+            let outside = ClientInputAction::Mouse(ClientMouseEvent {
+                position: ClientMousePosition { col: 22, row: 0 },
+                ..sidebar_event(35)
+            });
+
+            handle_client_input_action(outside, &config, &sender, &mut renderer).await?;
+            handle_client_input_action(motion, &config, &sender, &mut renderer).await?;
+
+            assert_that!(renderer.hover.deadline().is_some(), eq(true));
+            assert_that!(receiver.is_empty(), eq(true));
+
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn test_encode_presentation_when_renderer_advances_draws_captured_frame() -> rootcause::Result<()> {
+        let mut renderer = ClientRenderer::with_synchronized_output(
+            layout_snapshot()?,
+            pane_regions_snapshot()?,
+            SynchronizedOutput::Csi,
+        );
+        renderer.apply_render_logical(tooltip_frame(1, "captured")?)?;
+        let snapshot = renderer.presentation_snapshot();
+        renderer.apply_sidebar_layout_logical(tooltip_layout("later title")?);
+        renderer.apply_render_logical(tooltip_frame(2, "newer")?)?;
+
+        let bytes = renderer
+            .encode_presentation(None, &snapshot)?
+            .ok_or_else(|| report!("Missing captured presentation"))?;
+        let output = String::from_utf8(bytes)?;
+
+        assert_that!(output, contains_substring("captured"));
+        assert_that!(output, contains_substring("cx Fix login"));
+        assert_that!(output, not(contains_substring("newer")));
+        assert_that!(output, not(contains_substring("later title")));
+        Ok(())
+    }
+
+    #[test]
+    fn test_tooltip_when_dismissed_restores_selected_cells_and_cursor() -> rootcause::Result<()> {
+        let regions = PaneRegionsSnapshot::new(vec![muxr_core::PaneRegionSnapshot::new(
+            PaneId::new(1)?,
+            0,
+            0,
+            40,
+            8,
+            muxr_core::PaneMouseMode::None,
+            0,
+        )?])?;
+
+        let mut renderer =
+            ClientRenderer::with_synchronized_output(layout_snapshot()?, regions, SynchronizedOutput::Csi);
+
+        renderer.resize(TerminalSize::new(61, 8)?);
+        renderer.apply_render_logical(tooltip_frame(1, "selected")?)?;
+        renderer.apply_selection_input_logical(SelectionInput::Start(ClientMousePosition { row: 2, col: 0 }))?;
+        renderer.apply_selection_input_logical(SelectionInput::End(ClientMousePosition { row: 2, col: 7 }))?;
+        let selected = renderer.presentation_snapshot();
+
+        show_tooltip(&mut renderer)?;
+        let covered = renderer.presentation_snapshot();
+
+        renderer.hover.dismiss();
+        let restored = renderer.presentation_snapshot();
+
+        let transaction = renderer
+            .encode_presentation(Some(&covered), &restored)?
+            .ok_or_else(|| report!("Missing restoration"))?;
+
+        assert_that!(restored, eq(selected));
+        assert_that!(String::from_utf8(transaction)?, contains_substring("\x1b[48;5;238m"));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_render_coordinator_when_tooltip_resizes_waits_for_matching_frame() -> rootcause::Result<()> {
+        let mut renderer = tooltip_renderer()?;
+        let mut coordinator = RenderCoordinator::new();
+        let output = RecordingRenderSink::default();
+        show_tooltip(&mut renderer)?;
+        coordinator.submit(&mut renderer, &output)?;
+
+        renderer.resize(TerminalSize::new(51, 8)?);
+        coordinator.complete(&mut renderer, &output)?;
+        renderer.apply_render_logical(tooltip_frame(2, "stale")?)?;
+        coordinator.submit(&mut renderer, &output)?;
+
+        assert_that!(output.len(), eq(1));
+
+        renderer.apply_render_logical(tooltip_frame_with_width(3, "resized", 30)?)?;
+        coordinator.submit(&mut renderer, &output)?;
+        let resized = String::from_utf8(output.transaction(1)?)?;
+
+        assert_that!(resized, contains_substring("resized"));
+        assert_that!(resized, not(contains_substring("╭")));
+        Ok(())
+    }
+
+    #[test]
+    fn test_render_coordinator_when_narrow_resize_keeps_pane_size_dismisses_immediately() -> rootcause::Result<()> {
+        let mut renderer = tooltip_renderer()?;
+        renderer.resize(TerminalSize::new(20, 8)?);
+        renderer.apply_render_logical(tooltip_frame_with_width(2, "x", 1)?)?;
+        show_tooltip(&mut renderer)?;
+        let mut coordinator = RenderCoordinator::new();
+        let output = RecordingRenderSink::default();
+        coordinator.submit(&mut renderer, &output)?;
+        coordinator.complete(&mut renderer, &output)?;
+
+        renderer.resize(TerminalSize::new(19, 8)?);
+        coordinator.submit(&mut renderer, &output)?;
+        let restored = String::from_utf8(output.transaction(1)?)?;
+
+        assert_that!(restored, contains_substring("▎"));
+        assert_that!(restored, not(contains_substring("╭")));
+        Ok(())
+    }
+
+    fn tooltip_renderer() -> rootcause::Result<ClientRenderer> {
+        let mut renderer = ClientRenderer::with_synchronized_output(
+            layout_snapshot()?,
+            pane_regions_snapshot()?,
+            SynchronizedOutput::Csi,
+        );
+        renderer.resize(TerminalSize::new(61, 8)?);
+        renderer.sync_mouse_capture_logical();
+        renderer.apply_render_logical(tooltip_frame(1, "before")?)?;
+        Ok(renderer)
+    }
+
+    fn show_tooltip(renderer: &mut ClientRenderer) -> rootcause::Result<()> {
+        renderer
+            .hover
+            .observe(sidebar_event(35), Some(TabId::new(1)?), time::Instant::now());
+        expire_hover(renderer)
+    }
+
+    #[test]
+    fn test_capture_when_shell_has_sidebar_enables_motion() -> rootcause::Result<()> {
+        let mut renderer = tooltip_renderer()?;
+        let initial = renderer.presentation_snapshot();
+
+        let bytes = renderer
+            .encode_presentation(None, &initial)?
+            .ok_or_else(|| report!("Missing initial frame"))?;
+
+        assert_that!(String::from_utf8(bytes)?, starts_with("\x1b[?1003h"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_tooltip_when_agent_is_idle_draws_plain_command_and_sidebar_colors() -> rootcause::Result<()> {
+        let mut renderer = tooltip_renderer()?;
+        let initial = renderer.presentation_snapshot();
+
+        show_tooltip(&mut renderer)?;
+        let bytes = renderer
+            .encode_presentation(Some(&initial), &renderer.presentation_snapshot())?
+            .ok_or_else(|| report!("Missing tooltip"))?;
+        let output = String::from_utf8(bytes)?;
+
+        assert_that!(output, contains_substring("cx Fix login"));
+        assert_that!(output, not(contains_substring("•")));
+        assert_that!(output, contains_substring("\x1b[48;2;0;19;0m\x1b[38;2;50;50;50m"));
+        assert_that!(output, contains_substring("│ \x1b[38;5;15m/tmp"));
+        assert_that!(output, ends_with("\x1b[0m\x1b8\x1b[?2026l"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_tooltip_when_sidebar_changes_in_flight_presents_latest_pane() -> rootcause::Result<()> {
+        let mut renderer = tooltip_renderer()?;
+        let mut coordinator = RenderCoordinator::new();
+        let output = RecordingRenderSink::default();
+        coordinator.submit(&mut renderer, &output)?;
+        coordinator.complete(&mut renderer, &output)?;
+        show_tooltip(&mut renderer)?;
+        coordinator.submit(&mut renderer, &output)?;
+
+        renderer.apply_sidebar_layout_logical(tooltip_layout("intermediate")?);
+        coordinator.submit(&mut renderer, &output)?;
+        renderer.apply_sidebar_layout_logical(tooltip_layout("Review changes across several worktrees")?);
+        coordinator.complete(&mut renderer, &output)?;
+        let updated = String::from_utf8(output.transaction(2)?)?;
+
+        assert_that!(output.len(), eq(3));
+        assert_that!(updated, contains_substring("/development/worktrees/other"));
+        assert_that!(
+            updated,
+            contains_substring(
+                "│ \x1b[1m\x1b[38;2;255;0;0m•\x1b[22m\x1b[38;5;15m cl Review changes across several worktrees"
+            )
+        );
+        assert_that!(updated, not(contains_substring("intermediate")));
+
+        renderer.apply_sidebar_layout_logical(tooltip_layout("")?);
+        coordinator.complete(&mut renderer, &output)?;
+        coordinator.complete(&mut renderer, &output)?;
+        let cleared = String::from_utf8(output.transaction(3)?)?;
+
+        assert_that!(cleared, not(contains_substring("Review")));
+        assert_that!(cleared, contains_substring("before"));
+        assert_that!(output.len(), eq(4));
+        Ok(())
+    }
+
+    #[test]
+    fn test_tooltip_when_pane_streams_draws_above_latest_frame() -> rootcause::Result<()> {
+        let mut renderer = tooltip_renderer()?;
+        show_tooltip(&mut renderer)?;
+        let covered = renderer.presentation_snapshot();
+
+        renderer.apply_render_logical(tooltip_frame(2, "latest")?)?;
+        let bytes = renderer
+            .encode_presentation(Some(&covered), &renderer.presentation_snapshot())?
+            .ok_or_else(|| report!("Missing stream update"))?;
+        let output = String::from_utf8(bytes)?;
+
+        let (pane, overlay) = output.split_once('╭').ok_or_else(|| report!("Missing overlay"))?;
+
+        assert_that!(pane, contains_substring("latest"));
+        assert_that!(overlay, contains_substring("cx Fix login"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_tooltip_when_dismissed_after_streaming_restores_latest_rows() -> rootcause::Result<()> {
+        let mut renderer = tooltip_renderer()?;
+        show_tooltip(&mut renderer)?;
+        renderer.apply_render_logical(tooltip_frame(2, "latest")?)?;
+        let covered = renderer.presentation_snapshot();
+
+        renderer.hover.dismiss();
+        let bytes = renderer
+            .encode_presentation(Some(&covered), &renderer.presentation_snapshot())?
+            .ok_or_else(|| report!("Missing restored rows"))?;
+        let restored = String::from_utf8(bytes)?;
+
+        assert_that!(restored, contains_substring("latest"));
+        assert_that!(restored, contains_substring("▎"));
+        assert_that!(restored, not(contains_substring("╭")));
+        assert_that!(restored, ends_with("\x1b[1;23H\x1b[?25h\x1b[?2026l"));
+        Ok(())
+    }
+
     fn session_paths(base: &Path, raw: &str) -> rootcause::Result<(SessionName, SessionPaths)> {
         let session = raw.parse()?;
         let root = base.join("sessions").join(raw);
@@ -1691,6 +2031,74 @@ mod tests {
                 root,
             },
         ))
+    }
+
+    const fn sidebar_event(button: u16) -> ClientMouseEvent {
+        ClientMouseEvent {
+            button,
+            phase: ClientMouseEventPhase::Press,
+            position: ClientMousePosition { col: 18, row: 0 },
+        }
+    }
+
+    fn expire_hover(renderer: &mut ClientRenderer) -> rootcause::Result<()> {
+        let deadline = renderer
+            .hover
+            .deadline()
+            .ok_or_else(|| report!("Expected pending tooltip"))?;
+
+        renderer.hover.expire(deadline);
+
+        Ok(())
+    }
+
+    fn tooltip_layout(title: &str) -> rootcause::Result<LayoutSnapshot> {
+        let layout = layout_snapshot()?;
+        let tab = layout.tabs().first().ok_or_else(|| report!("Missing test tab"))?;
+        let mut panes = tab.panes().to_vec();
+
+        panes.push(PaneSnapshot {
+            id: PaneId::new(2)?,
+            cwd: "/development/worktrees/other".to_owned(),
+            cmd_label: Some("cl".to_owned()),
+            title: title.to_owned(),
+            focus_seq: 2,
+            tracked_process_state: muxr_core::TrackedProcessState::Unseen,
+        });
+
+        LayoutSnapshot::new(
+            *tab.id(),
+            vec![TabSnapshot::new(*tab.id(), "default", *tab.active_pane(), panes)?],
+        )
+    }
+
+    fn tooltip_frame(seq: u64, text: &str) -> rootcause::Result<RenderUpdate> {
+        tooltip_frame_with_width(seq, text, 40)
+    }
+
+    fn tooltip_frame_with_width(seq: u64, text: &str, width: u16) -> rootcause::Result<RenderUpdate> {
+        let rows = (0..8)
+            .map(|row| {
+                let mut cells = text.chars().map(|c| render_cell(&c.to_string())).collect::<Vec<_>>();
+                cells.resize(usize::from(width), render_cell(" "));
+
+                muxr_core::RenderRowSpan::new(row, 0, cells)
+            })
+            .collect::<rootcause::Result<Vec<_>>>()?;
+
+        let cursor = muxr_core::RenderCursor {
+            row: 0,
+            col: width.saturating_sub(1).min(1),
+            shape: muxr_core::RenderCursorShape::Default,
+            visibility: muxr_core::RenderCursorVisibility::Visible,
+        };
+
+        Ok(RenderUpdate::Baseline(muxr_core::RenderBaseline::new(
+            seq,
+            TerminalSize::new(width, 8)?,
+            cursor,
+            rows,
+        )?))
     }
 
     fn layout_snapshot() -> rootcause::Result<LayoutSnapshot> {

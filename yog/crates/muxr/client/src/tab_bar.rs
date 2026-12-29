@@ -23,6 +23,8 @@ use muxr_core::TrackedProcessState;
 use rootcause::prelude::ResultExt;
 use unicode_width::UnicodeWidthChar;
 
+pub mod tooltip;
+
 const ROWS_PER_TAB: u16 = 3;
 const ACTIVITY_PREFIX: &str = "• ";
 const SEPARATOR: &str = "\u{2502}";
@@ -217,11 +219,7 @@ fn sidebar_tabs_with_home<'a>(layout: &'a LayoutSnapshot, home: Option<&str>) ->
         .tabs()
         .iter()
         .map(|tab| {
-            let state = if tab.id() == layout.active_tab() {
-                TabBarItemState::Active
-            } else {
-                TabBarItemState::Inactive
-            };
+            let state = tab_state(layout, tab);
 
             let display_pane = display_pane(tab, state);
 
@@ -234,6 +232,13 @@ fn sidebar_tabs_with_home<'a>(layout: &'a LayoutSnapshot, home: Option<&str>) ->
             }
         })
         .collect()
+}
+
+fn tab_state(layout: &LayoutSnapshot, tab: &TabSnapshot) -> TabBarItemState {
+    if tab.id() == layout.active_tab() {
+        return TabBarItemState::Active;
+    }
+    TabBarItemState::Inactive
 }
 
 fn display_pane(tab: &TabSnapshot, state: TabBarItemState) -> Option<&PaneSnapshot> {
@@ -791,6 +796,7 @@ mod tests {
 
         let visible = strip_ansi(&output.rendered_string()?);
         let rows = visible.split(SEPARATOR).map(str::trim_end).collect::<Vec<_>>();
+
         assert_that!(rows, eq(vec!["▎project", expected, "▎", ""]));
         assert_that!(terminal_cell_width(&visible), eq(usize::from(config.width) * 3));
 
