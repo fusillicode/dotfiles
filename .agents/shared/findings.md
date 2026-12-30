@@ -9,7 +9,7 @@ Identify target and revision once. Use stable headers:
 
 Use terse labeled lines. Ground every verdict in evidence.
 
-- Give Issue and Impact separate lines. Add Fix for proposed repairs.
+- Put Impact before Issue on separate lines when both apply. Add Fix for proposed repairs.
 - Only for outstanding, reproducible issues, end with Repro: how to trigger the issue and what fails today.
 - Evidence separately only for additional proof. Trigger only for non-obvious conditions.
 - Preserve when a plausible fix risks existing behavior. Trade-off only for material consequences.

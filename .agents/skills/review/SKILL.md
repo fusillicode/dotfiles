@@ -15,5 +15,6 @@ description: Read-only change-request review with stable R# findings. Use only f
 6. Refresh both refs, SHAs and the merge base before reporting. Revalidate on retargeting (even at the same SHA), source ref or SHA changes, or a new merge base. Ignore target SHA changes alone.
    - Refresh discussions, review the delta and revalidate affected findings once. On a second such change, report the changed revisions and stop without stale findings.
 
-Use [findings](../../shared/findings.md) with URL, source SHA and R# IDs. Omit classification.
-Before Issue, ask one conversational question on its own line confirming what happens now. Example: “We still accept expired tokens here, right?” Use `right?` or `no?` naturally. No fix requests, blockquotes or emojis.
+Use [findings](../../shared/findings.md) with URL and source SHA.
+Header `R# · priority · category · anchor`. Verify inline anchors in the reviewed diff. Use `path:line`, `old side path:line` for deletions, or `MR-level comment` when no line fits. Put evidence links in the body.
+Open each finding body with one short plain-text question on its own line. Ask whether the fault named in Issue occurs under its trigger, if any. Example: If the first write times out, does the retry append a second header?
