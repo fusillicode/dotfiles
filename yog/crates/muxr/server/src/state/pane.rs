@@ -66,7 +66,7 @@ impl PaneTree {
 
     // A target is singular only when the closest containing vertical split has a leaf as its second branch; nested
     // right branches do not identify one pane to reuse.
-    pub(crate) fn right_pane_of(&self, pane_id: PaneId) -> PaneTreeRightPane {
+    pub fn right_pane_of(&self, pane_id: PaneId) -> PaneTreeRightPane {
         let Self::Split {
             axis, first, second, ..
         } = self
@@ -95,7 +95,7 @@ impl PaneTree {
         PaneTreeRightPane::Missing
     }
 
-    pub(crate) fn last_focused_pane(&self) -> &Pane {
+    pub fn last_focused_pane(&self) -> &Pane {
         match self {
             Self::Pane(pane) => pane,
             Self::Split { first, second, .. } => {

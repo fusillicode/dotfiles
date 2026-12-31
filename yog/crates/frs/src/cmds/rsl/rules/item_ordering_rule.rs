@@ -71,7 +71,7 @@ pub enum ItemOrderingConstraintKind {
     MacroBindingPreservation,
 }
 
-pub(super) struct ItemOrderingRule;
+pub struct ItemOrderingRule;
 
 impl Rule for ItemOrderingRule {
     fn id(&self) -> &'static str {

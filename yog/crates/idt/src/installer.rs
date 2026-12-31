@@ -103,9 +103,9 @@ mod tests {
     use crate::downloaders::http::deflate::ChecksumSource;
     use crate::downloaders::http::deflate::HttpDeflateOption;
 
-    pub(super) struct TestInstaller<I, H> {
-        pub(super) install: I,
-        pub(super) health_check: H,
+    pub struct TestInstaller<I, H> {
+        pub install: I,
+        pub health_check: H,
     }
 
     impl<I, H> Installer for TestInstaller<I, H>

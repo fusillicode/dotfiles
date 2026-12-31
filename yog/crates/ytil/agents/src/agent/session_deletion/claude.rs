@@ -9,7 +9,7 @@ use crate::agent::session_deletion::DeletionPlan;
 use crate::agent::session_loader;
 use crate::agent::session_parser::claude;
 
-pub(super) fn build_deletion_plan(
+pub fn build_deletion_plan(
     root: &Path,
     key: &SessionKey,
     selected_path: Option<&Path>,

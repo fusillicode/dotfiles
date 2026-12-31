@@ -28,7 +28,7 @@ use crate::cmds::rsl::rules::common::path_resolution;
 use crate::cmds::rsl::rules::import_aliasing_rule;
 use crate::cmds::rsl::rules::import_aliasing_rule::CallEffects;
 
-pub(super) enum CallQualificationRule {
+pub enum CallQualificationRule {
     Standalone,
     WithAliases,
 }

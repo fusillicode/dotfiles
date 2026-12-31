@@ -24,13 +24,13 @@ mod declarations;
 mod discovery;
 
 /// The reader supplies the canonical identity as well as the source snapshot.
-pub(super) struct SourceFile {
-    pub(super) path: PathBuf,
-    pub(super) text: String,
+pub struct SourceFile {
+    pub path: PathBuf,
+    pub text: String,
 }
 
 #[derive(Default)]
-pub(super) struct ModuleGraph {
+pub struct ModuleGraph {
     modules: Vec<Module>,
     unresolved_files: HashSet<PathBuf>,
     unexpanded_roots: HashSet<usize>,
@@ -38,7 +38,7 @@ pub(super) struct ModuleGraph {
 }
 
 impl ModuleGraph {
-    pub(super) fn discover(roots: &[PathBuf], read: impl FnMut(&Path) -> io::Result<SourceFile>) -> io::Result<Self> {
+    pub fn discover(roots: &[PathBuf], read: impl FnMut(&Path) -> io::Result<SourceFile>) -> io::Result<Self> {
         let discovery = discovery::resolve_roots(roots, read)?;
 
         let mut graph = Self {
@@ -87,12 +87,7 @@ impl ModuleGraph {
     }
 
     /// Resolve only the relative prefix. Item lookup and edit policy belong to the caller.
-    pub(super) fn anchor(
-        &self,
-        file: &Path,
-        inline_modules: &[String],
-        parents: usize,
-    ) -> Result<String, ResolutionError> {
+    pub fn anchor(&self, file: &Path, inline_modules: &[String], parents: usize) -> Result<String, ResolutionError> {
         if self.unresolved_files.contains(file) {
             return Err(ResolutionError::UnsupportedContext);
         }
@@ -133,7 +128,7 @@ impl ModuleGraph {
         replacement.ok_or(ResolutionError::UnknownModule)
     }
 
-    pub(super) fn crate_roots(&self, file: &Path) -> impl Iterator<Item = &Path> {
+    pub fn crate_roots(&self, file: &Path) -> impl Iterator<Item = &Path> {
         self.modules
             .iter()
             .filter(move |module| module.file == file)
@@ -141,7 +136,7 @@ impl ModuleGraph {
             .map(|root| root.file.as_path())
     }
 
-    pub(super) fn matches_structure(&self, file: &Path, parsed: &File) -> bool {
+    pub fn matches_structure(&self, file: &Path, parsed: &File) -> bool {
         self.structures
             .get(file)
             .is_none_or(|previous| *previous == ModuleStructure::collect(&parsed.items))
@@ -164,7 +159,7 @@ impl ModuleGraph {
 }
 
 #[cfg_attr(test, derive(Debug, Eq, PartialEq))]
-pub(super) enum ResolutionError {
+pub enum ResolutionError {
     UnknownModule,
     ConflictingContexts,
     UnsupportedContext,

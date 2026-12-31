@@ -17,12 +17,12 @@ use syn::visit;
 use syn::visit::Visit;
 
 #[derive(Clone, Copy)]
-pub(super) enum FnPathScope {
+pub enum FnPathScope {
     ModuleFns,
     ImplFns,
 }
 
-pub(super) fn collect_fn_name_candidates(block: &Block, attributes: &[Attribute], scope: FnPathScope) -> Vec<String> {
+pub fn collect_fn_name_candidates(block: &Block, attributes: &[Attribute], scope: FnPathScope) -> Vec<String> {
     let mut collector = FnNameCandidateCollector {
         scope,
         candidate_names: Vec::new(),

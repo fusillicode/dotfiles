@@ -8,11 +8,7 @@ use owo_colors::OwoColorize;
 
 use crate::cmds::syncha::common::SyncOutcome;
 
-pub(super) fn write(
-    outcomes: &[SyncOutcome],
-    stdout: &mut impl Write,
-    stderr: &mut impl Write,
-) -> rootcause::Result<()> {
+pub fn write(outcomes: &[SyncOutcome], stdout: &mut impl Write, stderr: &mut impl Write) -> rootcause::Result<()> {
     for event in outcomes {
         match event {
             SyncOutcome::Linked { source, destination } => {

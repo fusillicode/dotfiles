@@ -22,7 +22,7 @@ impl Help {
         }
     }
 
-    pub(crate) fn from_args(args: &[String]) -> Self {
+    pub fn from_args(args: &[String]) -> Self {
         match args.first().map(String::as_str) {
             Some("start") => Self::Start,
             _ => Self::Root,

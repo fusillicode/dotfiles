@@ -32,7 +32,7 @@ impl Help {
         }
     }
 
-    pub(crate) fn from_args(args: &[String]) -> Self {
+    pub fn from_args(args: &[String]) -> Self {
         if args.first().is_none_or(|arg| arg != "ci") {
             return Self::Root;
         }

@@ -32,7 +32,7 @@ pub struct ClientTimers {
     pub cmd_handoff_sample: Pin<Box<Sleep>>,
     cmd_handoff_sample_panes: BBTreeSet<PaneId>,
     cwd_sample_panes: BBTreeMap<PaneId, Instant>,
-    pub(crate) output_activity_sample: Pin<Box<Sleep>>,
+    pub output_activity_sample: Pin<Box<Sleep>>,
     output_activity_sample_panes: BBTreeMap<PaneId, Instant>,
     interactive_render_until: Option<Instant>,
     last_render_at: Option<Instant>,
@@ -162,7 +162,7 @@ impl ClientTimers {
         Ok(())
     }
 
-    pub(crate) fn schedule_output_activity_samples(&mut self, pane_ids: &[PaneId]) -> rootcause::Result<()> {
+    pub fn schedule_output_activity_samples(&mut self, pane_ids: &[PaneId]) -> rootcause::Result<()> {
         let deadline = Instant::now()
             .checked_add(OUTPUT_ACTIVITY_SAMPLE_DELAY)
             .ok_or_else(|| report!("Output activity sample deadline overflowed"))?;
@@ -183,11 +183,11 @@ impl ClientTimers {
         Ok(())
     }
 
-    pub(crate) fn remove_output_activity_sample_pane(&mut self, pane_id: PaneId) -> rootcause::Result<()> {
+    pub fn remove_output_activity_sample_pane(&mut self, pane_id: PaneId) -> rootcause::Result<()> {
         self.remove_output_activity_sample_panes(&[pane_id])
     }
 
-    pub(crate) fn remove_output_activity_sample_panes(&mut self, pane_ids: &[PaneId]) -> rootcause::Result<()> {
+    pub fn remove_output_activity_sample_panes(&mut self, pane_ids: &[PaneId]) -> rootcause::Result<()> {
         let mut removed = false;
 
         for pane_id in pane_ids {
@@ -201,7 +201,7 @@ impl ClientTimers {
         Ok(())
     }
 
-    pub(crate) fn take_due_samples(&mut self) -> rootcause::Result<PaneSamples> {
+    pub fn take_due_samples(&mut self) -> rootcause::Result<PaneSamples> {
         let now = Instant::now();
 
         let samples = PaneSamples {

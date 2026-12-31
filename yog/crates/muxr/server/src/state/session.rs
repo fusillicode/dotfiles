@@ -56,7 +56,7 @@ impl PaneSnapshotFields {
     }
 
     #[cfg(test)]
-    pub(crate) fn pane_ids(&self) -> impl Iterator<Item = PaneId> + '_ {
+    pub fn pane_ids(&self) -> impl Iterator<Item = PaneId> + '_ {
         self.panes.iter().map(|(id, _)| *id)
     }
 }

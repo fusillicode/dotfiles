@@ -15,14 +15,14 @@ use syn::punctuated::Punctuated;
 use syn::visit;
 use syn::visit::Visit;
 
-pub(super) struct ModuleDirectory {
+pub struct ModuleDirectory {
     children: PathBuf,
     attributes: PathBuf,
     source: PathBuf,
 }
 
 impl ModuleDirectory {
-    pub(super) fn root(directory: &Path) -> Self {
+    pub fn root(directory: &Path) -> Self {
         Self {
             children: directory.to_owned(),
             attributes: directory.to_owned(),
@@ -30,7 +30,7 @@ impl ModuleDirectory {
         }
     }
 
-    pub(super) fn external_file(path: &Path, layout: FileLayout) -> Self {
+    pub fn external_file(path: &Path, layout: FileLayout) -> Self {
         let parent = path.parent().unwrap_or_else(|| Path::new(""));
 
         let children = match layout {
@@ -46,7 +46,7 @@ impl ModuleDirectory {
         }
     }
 
-    pub(super) fn inline(&self, module: &ItemMod) -> Vec<Self> {
+    pub fn inline(&self, module: &ItemMod) -> Vec<Self> {
         let paths = AttributePaths::collect(module);
 
         let mut directories: Vec<_> = paths
@@ -62,13 +62,13 @@ impl ModuleDirectory {
         directories
     }
 
-    pub(super) fn include(&self, mac: &Macro) -> Option<PathBuf> {
+    pub fn include(&self, mac: &Macro) -> Option<PathBuf> {
         let path = mac.parse_body::<LitStr>().ok()?;
 
         Some(self.source.join(path.value()))
     }
 
-    pub(super) fn external(&self, module: &ItemMod) -> Vec<ModuleFiles> {
+    pub fn external(&self, module: &ItemMod) -> Vec<ModuleFiles> {
         let paths = AttributePaths::collect(module);
 
         let mut files: Vec<_> = paths
@@ -104,24 +104,24 @@ impl ModuleDirectory {
     }
 }
 
-pub(super) struct ModuleFiles {
-    pub(super) candidates: Vec<PathBuf>,
-    pub(super) layout: FileLayout,
+pub struct ModuleFiles {
+    pub candidates: Vec<PathBuf>,
+    pub layout: FileLayout,
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum FileLayout {
+pub enum FileLayout {
     DirectoryOwner,
     NamedFile,
 }
 
-pub(super) enum Declaration<'ast> {
+pub enum Declaration<'ast> {
     Module { item: &'ast ItemMod, local: bool },
     Include(&'ast Macro),
 }
 
 impl<'ast> Declaration<'ast> {
-    pub(super) fn collect(items: &'ast [Item]) -> Vec<Self> {
+    pub fn collect(items: &'ast [Item]) -> Vec<Self> {
         let mut visitor = Declarations {
             modules: Vec::new(),
             local: false,
@@ -136,7 +136,7 @@ impl<'ast> Declaration<'ast> {
 }
 
 #[derive(Eq, Ord, PartialEq, PartialOrd)]
-pub(super) enum ModuleStructure {
+pub enum ModuleStructure {
     Module {
         name: String,
         local: bool,
@@ -147,7 +147,7 @@ pub(super) enum ModuleStructure {
 }
 
 impl ModuleStructure {
-    pub(super) fn collect(items: &[Item]) -> Vec<Self> {
+    pub fn collect(items: &[Item]) -> Vec<Self> {
         let mut structure: Vec<_> = Declaration::collect(items)
             .into_iter()
             .map(|declaration| match declaration {
@@ -168,14 +168,14 @@ impl ModuleStructure {
 }
 
 #[derive(Eq, Ord, PartialEq, PartialOrd)]
-pub(super) struct AttributePaths {
+pub struct AttributePaths {
     alternatives: Vec<PathBuf>,
     unconditional: bool,
-    pub(super) supported: bool,
+    pub supported: bool,
 }
 
 impl AttributePaths {
-    pub(super) fn collect(module: &ItemMod) -> Self {
+    pub fn collect(module: &ItemMod) -> Self {
         let mut paths = Self {
             alternatives: Vec::new(),
             unconditional: false,

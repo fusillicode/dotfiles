@@ -23,13 +23,13 @@ use ytil_agents::agent::Agent;
 use crate::cmds::syncha::common;
 use crate::cmds::syncha::common::SyncOutcome;
 
-pub(super) struct SrcSkills {
+pub struct SrcSkills {
     src_dir: PathBuf,
     skill_dirs: Vec<PathBuf>,
 }
 
 impl SrcSkills {
-    pub(super) fn read_from(src_dir: &Path) -> rootcause::Result<Self> {
+    pub fn read_from(src_dir: &Path) -> rootcause::Result<Self> {
         let skill_dirs = collect_skill_dirs(src_dir)?;
 
         Ok(Self {
@@ -38,7 +38,7 @@ impl SrcSkills {
         })
     }
 
-    pub(super) fn link_for_agent(&self, agent: Agent, home: &Path) -> Vec<rootcause::Result<SyncOutcome>> {
+    pub fn link_for_agent(&self, agent: Agent, home: &Path) -> Vec<rootcause::Result<SyncOutcome>> {
         if self.skill_dirs.is_empty() {
             return Vec::new();
         }

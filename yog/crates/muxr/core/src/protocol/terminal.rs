@@ -48,7 +48,7 @@ impl TerminalSize {
     validate(greater = 0),
     derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)
 )]
-pub(super) struct TerminalDimension(u16);
+pub struct TerminalDimension(u16);
 
 impl rkyv::Archive for TerminalDimension {
     type Archived = Archived<NonZeroU16>;

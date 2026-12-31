@@ -41,7 +41,7 @@ impl Help {
         }
     }
 
-    pub(crate) fn from_args(args: &[String]) -> Self {
+    pub fn from_args(args: &[String]) -> Self {
         match args.first().map(String::as_str) {
             Some("install") => Self::Install,
             Some("init") => Self::Init,

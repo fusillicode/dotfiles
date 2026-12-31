@@ -6,12 +6,12 @@ use std::process::Command;
 
 use rootcause::report;
 
-pub(super) struct Scopes {
+pub struct Scopes {
     overrides: Option<Vec<PathBuf>>,
 }
 
 impl Scopes {
-    pub(super) fn new<'a>(mut paths: impl Iterator<Item = &'a Path>) -> Self {
+    pub fn new<'a>(mut paths: impl Iterator<Item = &'a Path>) -> Self {
         let first = paths.next().and_then(Path::parent);
 
         if paths.all(|path| path.parent() == first) {
@@ -29,7 +29,7 @@ impl Scopes {
         Self { overrides }
     }
 
-    pub(super) fn root<'a>(&self, path: &'a Path) -> Option<&'a Path> {
+    pub fn root<'a>(&self, path: &'a Path) -> Option<&'a Path> {
         const MARKERS: [&str; 4] = ["rustfmt.toml", ".rustfmt.toml", "rust-toolchain.toml", "rust-toolchain"];
 
         // Without override information only files in the same directory can safely share a process.
@@ -46,7 +46,7 @@ impl Scopes {
 
 // Git selection can exceed the OS argument limit before rustfmt even starts.
 // Budget each argument at the longest path plus its separator, leaving room for flags and the environment.
-pub(super) fn batch_capacity<'a>(paths: impl Iterator<Item = &'a Path>) -> usize {
+pub fn batch_capacity<'a>(paths: impl Iterator<Item = &'a Path>) -> usize {
     const PATH_BUDGET: usize = if cfg!(windows) { 24 * 1024 } else { 128 * 1024 };
 
     let longest = paths.map(|path| path.as_os_str().len()).max().unwrap_or_default();
@@ -54,7 +54,7 @@ pub(super) fn batch_capacity<'a>(paths: impl Iterator<Item = &'a Path>) -> usize
     PATH_BUDGET.checked_div(longest.saturating_add(1)).unwrap_or(1).max(1)
 }
 
-pub(super) fn format<'a>(mut paths: impl Iterator<Item = &'a Path>, edition: Option<&str>) -> rootcause::Result<()> {
+pub fn format<'a>(mut paths: impl Iterator<Item = &'a Path>, edition: Option<&str>) -> rootcause::Result<()> {
     let Some(path) = paths.next() else {
         return Ok(());
     };

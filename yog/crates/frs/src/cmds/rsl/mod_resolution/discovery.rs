@@ -23,12 +23,12 @@ use crate::cmds::rsl::mod_resolution::declarations::ModuleDirectory;
 use crate::cmds::rsl::mod_resolution::declarations::ModuleFiles;
 use crate::cmds::rsl::mod_resolution::declarations::ModuleStructure;
 
-pub(super) struct DiscoveryOutput {
-    pub(super) roots: Vec<ModuleResolution>,
-    pub(super) structures: HashMap<PathBuf, Vec<ModuleStructure>>,
+pub struct DiscoveryOutput {
+    pub roots: Vec<ModuleResolution>,
+    pub structures: HashMap<PathBuf, Vec<ModuleStructure>>,
 }
 
-pub(super) fn resolve_roots(
+pub fn resolve_roots(
     roots: &[PathBuf],
     read: impl FnMut(&Path) -> io::Result<SourceFile>,
 ) -> io::Result<DiscoveryOutput> {
@@ -59,7 +59,7 @@ pub(super) fn resolve_roots(
 }
 
 #[cfg_attr(test, derive(Debug, Eq, PartialEq))]
-pub(super) enum ModuleResolution {
+pub enum ModuleResolution {
     Module {
         description: ModuleDescription,
         children: Vec<Self>,
@@ -71,10 +71,10 @@ pub(super) enum ModuleResolution {
 
 #[derive(Clone)]
 #[cfg_attr(test, derive(Debug, Eq, PartialEq))]
-pub(super) struct ModuleDescription {
-    pub(super) placement: ModulePlacement,
-    pub(super) file: PathBuf,
-    pub(super) inline_modules: Vec<String>,
+pub struct ModuleDescription {
+    pub placement: ModulePlacement,
+    pub file: PathBuf,
+    pub inline_modules: Vec<String>,
 }
 
 impl ModuleDescription {
@@ -95,14 +95,14 @@ impl ModuleDescription {
 
 #[derive(Clone)]
 #[cfg_attr(test, derive(Debug, Eq, PartialEq))]
-pub(super) enum ModulePlacement {
+pub enum ModulePlacement {
     CrateRoot,
     Declared { name: String, addressable: bool },
     Included,
 }
 
 impl ModulePlacement {
-    pub(super) const fn is_addressable(&self) -> bool {
+    pub const fn is_addressable(&self) -> bool {
         match self {
             Self::CrateRoot => true,
             Self::Declared { addressable, .. } => *addressable,

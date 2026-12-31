@@ -77,7 +77,7 @@ impl InputDecoder {
         }
     }
 
-    pub(crate) const fn with_keybindings(keybindings: KeybindingsConfig) -> Self {
+    pub const fn with_keybindings(keybindings: KeybindingsConfig) -> Self {
         Self {
             pending: PendingInput::None,
             keybindings,

@@ -14,7 +14,7 @@ use crate::agent::session_loader;
 use crate::agent::session_parser::codex;
 use crate::agent::session_parser::codex::CodexSessionMetadata;
 
-pub(super) fn build_deletion_plan(
+pub fn build_deletion_plan(
     root: &Path,
     key: &SessionKey,
     selected_path: Option<&Path>,

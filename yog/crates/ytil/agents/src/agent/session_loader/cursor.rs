@@ -44,7 +44,7 @@ pub fn load_sessions_by_key(keys: &[SessionKey]) -> rootcause::Result<Vec<Sessio
     Ok(load_sessions_from_paths(&session_paths, Some(&requested_ids)))
 }
 
-pub(crate) fn is_session_file(entry: &DirEntry) -> bool {
+pub fn is_session_file(entry: &DirEntry) -> bool {
     entry.path().file_name().is_some_and(|name| name == "meta.json")
 }
 

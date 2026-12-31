@@ -32,7 +32,7 @@ use crate::cmds::rsl::rules::common::module_idx::ScopeInfo;
 use crate::cmds::rsl::source;
 use crate::cmds::rsl::source::SourceEditor;
 
-pub(in crate::cmds::rsl::rules) enum ImportError {
+pub enum ImportError {
     UnknownImports,
     UnknownBindings,
     NameConflict { name: String },
@@ -78,7 +78,7 @@ impl From<ImportError> for FixBlockReason {
     }
 }
 
-pub(in crate::cmds::rsl::rules) struct ImportEdits {
+pub struct ImportEdits {
     bindings: HashMap<String, String>,
     reserved: LocalNames,
     unknown: bool,
@@ -88,7 +88,7 @@ pub(in crate::cmds::rsl::rules) struct ImportEdits {
 
 impl ImportEdits {
     // Seed reservations from the scope before requests can introduce any new names.
-    pub(in crate::cmds::rsl::rules) fn new(scope: &ModuleScope<'_>, info: &ScopeInfo) -> Self {
+    pub fn new(scope: &ModuleScope<'_>, info: &ScopeInfo) -> Self {
         let mut reserved = local_names(scope.items);
         reserved.names.extend(info.definitions.iter().cloned());
 
@@ -105,7 +105,7 @@ impl ImportEdits {
         }
     }
 
-    pub(in crate::cmds::rsl::rules) fn for_calls(
+    pub fn for_calls(
         scope: &ModuleScope<'_>,
         info: &ScopeInfo,
         analysis: &CallAnalysis<'_>,
@@ -134,7 +134,7 @@ impl ImportEdits {
         }
     }
 
-    pub(in crate::cmds::rsl::rules) fn request(&mut self, path: &str) -> Result<(), ImportError> {
+    pub fn request(&mut self, path: &str) -> Result<(), ImportError> {
         let name = path.rsplit("::").next().unwrap_or(path);
 
         if self.unknown {
@@ -166,11 +166,7 @@ impl ImportEdits {
         Ok(())
     }
 
-    pub(in crate::cmds::rsl::rules) fn request_call_module(
-        &mut self,
-        path: &str,
-        scope: &ModuleScope<'_>,
-    ) -> Result<(), ImportError> {
+    pub fn request_call_module(&mut self, path: &str, scope: &ModuleScope<'_>) -> Result<(), ImportError> {
         let name = path.rsplit("::").next().unwrap_or(path);
 
         if self.bindings.get(name).is_some_and(|existing| existing == path) {
@@ -188,11 +184,11 @@ impl ImportEdits {
         self.request(path)
     }
 
-    pub(in crate::cmds::rsl::rules) fn additions(&self) -> impl Iterator<Item = &str> {
+    pub fn additions(&self) -> impl Iterator<Item = &str> {
         self.additions.iter().map(String::as_str)
     }
 
-    pub(in crate::cmds::rsl::rules) fn apply(
+    pub fn apply(
         self,
         ctx: &FileContext<'_>,
         scope: &ModuleScope<'_>,
@@ -232,7 +228,7 @@ impl ImportEdits {
     }
 }
 
-pub(in crate::cmds::rsl::rules) fn local_names(items: &[Item]) -> LocalNames {
+pub fn local_names(items: &[Item]) -> LocalNames {
     let mut visitor = LocalNames {
         names: HashSet::new(),
         unknown: false,
@@ -245,17 +241,17 @@ pub(in crate::cmds::rsl::rules) fn local_names(items: &[Item]) -> LocalNames {
     visitor
 }
 
-pub(in crate::cmds::rsl::rules) struct LocalNames {
+pub struct LocalNames {
     names: HashSet<String>,
     unknown: bool,
 }
 
 impl LocalNames {
-    pub(in crate::cmds::rsl::rules) const fn has_unknown_bindings(&self) -> bool {
+    pub const fn has_unknown_bindings(&self) -> bool {
         self.unknown
     }
 
-    pub(in crate::cmds::rsl::rules) fn contains(&self, name: &str) -> bool {
+    pub fn contains(&self, name: &str) -> bool {
         self.unknown || self.names.contains(name)
     }
 }

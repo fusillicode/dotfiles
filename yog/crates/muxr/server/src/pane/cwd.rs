@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use libproc::proc_pid;
 
-pub(super) fn changed_shell_cwd(pid: u32, current: &str) -> Option<String> {
+pub fn changed_shell_cwd(pid: u32, current: &str) -> Option<String> {
     let pid = pid.try_into().ok()?;
 
     #[cfg(target_os = "linux")]

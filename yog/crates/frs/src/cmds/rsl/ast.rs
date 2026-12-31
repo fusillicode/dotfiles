@@ -217,7 +217,7 @@ pub fn classify_item(item: &Item) -> Option<ItemKind> {
     Some(kind)
 }
 
-pub(super) fn is_test_module_declaration(module: &ItemMod) -> bool {
+pub fn is_test_module_declaration(module: &ItemMod) -> bool {
     module.ident == "tests"
         && module.attrs.iter().any(|attribute| {
             let syn::Meta::List(meta) = &attribute.meta else {

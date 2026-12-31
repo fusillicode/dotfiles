@@ -45,37 +45,37 @@ pub fn comment_length(text: &str) -> Option<usize> {
     }
 }
 
-pub(super) struct SourceEditor<'source> {
+pub struct SourceEditor<'source> {
     source: &'source str,
     edits: Vec<Edit>,
 }
 
 impl<'source> SourceEditor<'source> {
     // Keep edits private so every recorded range is validated against this source.
-    pub(super) const fn new(source: &'source str) -> Self {
+    pub const fn new(source: &'source str) -> Self {
         Self {
             source,
             edits: Vec::new(),
         }
     }
 
-    pub(super) fn offset(&self, position: LineColumn) -> usize {
+    pub fn offset(&self, position: LineColumn) -> usize {
         byte_offset(self.source, position)
     }
 
-    pub(super) fn span_range(&self, span: Span) -> Range<usize> {
+    pub fn span_range(&self, span: Span) -> Range<usize> {
         self.offset(span.start())..self.offset(span.end())
     }
 
-    pub(super) fn replace_span(&mut self, span: Span, replacement: impl Into<String>) -> rootcause::Result<()> {
+    pub fn replace_span(&mut self, span: Span, replacement: impl Into<String>) -> rootcause::Result<()> {
         self.replace(self.span_range(span), replacement.into())
     }
 
-    pub(super) fn source_range(&self, range: Range<usize>) -> &'source str {
+    pub fn source_range(&self, range: Range<usize>) -> &'source str {
         self.source.get(range).unwrap_or_default()
     }
 
-    pub(super) fn remove(&mut self, range: Range<usize>) -> rootcause::Result<()> {
+    pub fn remove(&mut self, range: Range<usize>) -> rootcause::Result<()> {
         if self.source.get(range.clone()).is_none() {
             return Err(report!("Invalid source edit range"));
         }
@@ -104,7 +104,7 @@ impl<'source> SourceEditor<'source> {
         self.replace(range, String::new())
     }
 
-    pub(super) fn replace(&mut self, range: Range<usize>, replacement: String) -> rootcause::Result<()> {
+    pub fn replace(&mut self, range: Range<usize>, replacement: String) -> rootcause::Result<()> {
         if self.source.get(range.clone()).is_none() {
             return Err(report!("Invalid source edit range"));
         }
@@ -139,7 +139,7 @@ impl<'source> SourceEditor<'source> {
         Ok(())
     }
 
-    pub(super) fn render_range(&self, range: Range<usize>) -> rootcause::Result<String> {
+    pub fn render_range(&self, range: Range<usize>) -> rootcause::Result<String> {
         let mut result = String::new();
         let mut cursor = range.start;
 
@@ -168,16 +168,12 @@ impl<'source> SourceEditor<'source> {
         Ok(result)
     }
 
-    pub(super) fn finish(self) -> rootcause::Result<String> {
+    pub fn finish(self) -> rootcause::Result<String> {
         self.render_range(0..self.source.len())
     }
 }
 
-pub(in crate::cmds::rsl) fn item_ranges_with_attached_comments(
-    source: &str,
-    spans: &[Span],
-    scope_start: LineColumn,
-) -> Vec<SourceRange> {
+pub fn item_ranges_with_attached_comments(source: &str, spans: &[Span], scope_start: LineColumn) -> Vec<SourceRange> {
     let ast_byte_ranges: Vec<_> = spans
         .iter()
         .map(|span| byte_offset(source, span.start())..byte_offset(source, span.end()))
@@ -231,7 +227,7 @@ pub(in crate::cmds::rsl) fn item_ranges_with_attached_comments(
         .collect()
 }
 
-pub(super) fn byte_offset(source: &str, position: LineColumn) -> usize {
+pub fn byte_offset(source: &str, position: LineColumn) -> usize {
     let line_start = source
         .split_inclusive('\n')
         .take(position.line.saturating_sub(1))
@@ -253,7 +249,7 @@ pub(super) fn byte_offset(source: &str, position: LineColumn) -> usize {
     line_start.saturating_add(column)
 }
 
-pub(super) fn attached_end_offset(source: &str, ast_end_offset: usize, next_item_start: usize) -> usize {
+pub fn attached_end_offset(source: &str, ast_end_offset: usize, next_item_start: usize) -> usize {
     let gap = source.get(ast_end_offset..next_item_start).unwrap_or_default();
     let mut cursor = 0_usize;
 

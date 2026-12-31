@@ -82,7 +82,7 @@ const KEEP_QUALIFIED_NAMES: &[&str] = &[
     "Vec",
 ];
 
-pub(super) struct ItemQualificationRule;
+pub struct ItemQualificationRule;
 
 impl Rule for ItemQualificationRule {
     fn id(&self) -> &'static str {

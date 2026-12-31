@@ -111,7 +111,7 @@ pub fn is_local_module_path(idx: &ModuleIdx<'_>, path: &[String]) -> bool {
     path.is_empty() || idx.modules.contains(path)
 }
 
-pub(super) fn item_name(item: &Item) -> Option<String> {
+pub fn item_name(item: &Item) -> Option<String> {
     match item {
         Item::Const(item) => Some(item.ident.to_string()),
         Item::Enum(item) => Some(item.ident.to_string()),
@@ -128,7 +128,7 @@ pub(super) fn item_name(item: &Item) -> Option<String> {
     }
 }
 
-pub(in crate::cmds::rsl::rules) fn has_external_modules(items: &[Item]) -> bool {
+pub fn has_external_modules(items: &[Item]) -> bool {
     let mut pending = vec![items];
 
     while let Some(items) = pending.pop() {

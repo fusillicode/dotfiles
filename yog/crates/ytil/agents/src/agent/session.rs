@@ -221,7 +221,7 @@ impl SearchTextBuilder {
         search_text
     }
 
-    pub(crate) fn push_normalized(&mut self, snippet: &str) {
+    pub fn push_normalized(&mut self, snippet: &str) {
         if self.reached_limit || snippet.is_empty() || self.last_snippet.as_deref() == Some(snippet) {
             return;
         }

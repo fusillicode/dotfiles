@@ -16,11 +16,7 @@ use crate::cmds::rsl::rules::common;
 use crate::cmds::rsl::rules::common::import_resolution;
 use crate::cmds::rsl::source::SourceEditor;
 
-pub(in crate::cmds::rsl::rules) fn removable_imports(
-    ctx: &FileContext<'_>,
-    items: &[Item],
-    editor: &SourceEditor<'_>,
-) -> HashSet<Range<usize>> {
+pub fn removable_imports(ctx: &FileContext<'_>, items: &[Item], editor: &SourceEditor<'_>) -> HashSet<Range<usize>> {
     items
         .iter()
         .filter_map(|item| {
@@ -41,7 +37,7 @@ pub(in crate::cmds::rsl::rules) fn removable_imports(
         .collect()
 }
 
-pub(in crate::cmds::rsl::rules) fn plan_import_removals(
+pub fn plan_import_removals(
     items: &[Item],
     removed: &HashSet<Range<usize>>,
     plan: &mut RulePlan<'_>,

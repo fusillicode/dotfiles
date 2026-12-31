@@ -35,7 +35,7 @@ use crate::cmds::rsl::rules::common::module_idx;
 use crate::cmds::rsl::rules::common::module_idx::ModuleIdx;
 use crate::cmds::rsl::rules::common::module_idx::ModuleScope;
 
-pub(super) struct ImportAliasingRule;
+pub struct ImportAliasingRule;
 
 impl Rule for ImportAliasingRule {
     fn id(&self) -> &'static str {
@@ -62,24 +62,24 @@ impl Rule for ImportAliasingRule {
 }
 
 #[derive(Default)]
-pub(super) struct CallEffects {
-    pub(super) removed: HashSet<LineColumn>,
-    pub(super) replaced: HashSet<LineColumn>,
-    pub(super) reserved: HashSet<String>,
-    pub(super) roots: HashSet<String>,
+pub struct CallEffects {
+    pub removed: HashSet<LineColumn>,
+    pub replaced: HashSet<LineColumn>,
+    pub reserved: HashSet<String>,
+    pub roots: HashSet<String>,
 }
 
-pub(super) struct Change {
-    pub(super) binding: LineColumn,
+pub struct Change {
+    pub binding: LineColumn,
     span: Span,
-    pub(super) alias: String,
-    pub(super) original: String,
+    pub alias: String,
+    pub original: String,
     alias_suffix: Range<usize>,
     references: Vec<(Span, String)>,
 }
 
 impl Change {
-    pub(super) fn add_to_plan(&self, plan: &mut RulePlan<'_>) -> rootcause::Result<()> {
+    pub fn add_to_plan(&self, plan: &mut RulePlan<'_>) -> rootcause::Result<()> {
         plan.edits.replace(self.alias_suffix.clone(), String::new())?;
 
         for (span, replacement) in &self.references {
@@ -135,7 +135,7 @@ impl From<BlockReason> for FixBlockReason {
     }
 }
 
-pub(super) fn proposals(
+pub fn proposals(
     idx: &ModuleIdx<'_>,
     scope: &ModuleScope<'_>,
     calls: &CallEffects,

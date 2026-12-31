@@ -14,18 +14,18 @@ use rootcause::report;
 
 use crate::cmds::rsl::rules::SelectedRules;
 
-pub(super) struct InputFile<'a> {
-    pub(super) path: PathBuf,
-    pub(super) rules: &'a SelectedRules,
+pub struct InputFile<'a> {
+    pub path: PathBuf,
+    pub rules: &'a SelectedRules,
 }
 
-pub(super) enum InputFiles {
+pub enum InputFiles {
     Explicit(Vec<PathBuf>),
     Git(GitScope),
 }
 
 impl InputFiles {
-    pub(super) fn resolve(self, rules: &SelectedRules) -> rootcause::Result<Vec<InputFile<'_>>> {
+    pub fn resolve(self, rules: &SelectedRules) -> rootcause::Result<Vec<InputFile<'_>>> {
         match self {
             Self::Explicit(paths) => Ok(paths.into_iter().map(|path| InputFile { path, rules }).collect()),
             Self::Git(scope) => git_files(scope, rules),
@@ -34,7 +34,7 @@ impl InputFiles {
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-pub(super) enum GitScope {
+pub enum GitScope {
     All,
     New,
 }

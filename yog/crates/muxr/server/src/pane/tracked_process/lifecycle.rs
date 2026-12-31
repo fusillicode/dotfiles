@@ -42,14 +42,14 @@ use crate::terminal::AgentSignal;
 const MAX_BLOCKED_CHILDREN: usize = 64;
 
 #[derive(Debug, Default)]
-pub(super) struct Lifecycle {
+pub struct Lifecycle {
     phase: Phase,
     attention: Attention,
     blocked: HashMap<String, Attention>,
 }
 
 impl Lifecycle {
-    pub(super) fn state(&self) -> TrackedProcessState {
+    pub fn state(&self) -> TrackedProcessState {
         if self.blocked.values().any(|attention| *attention == Attention::Unseen) {
             return TrackedProcessState::Unseen;
         }
@@ -65,7 +65,7 @@ impl Lifecycle {
         }
     }
 
-    pub(super) fn acknowledge(&mut self) {
+    pub fn acknowledge(&mut self) {
         self.attention = Attention::Seen;
 
         for attention in self.blocked.values_mut() {
@@ -73,7 +73,7 @@ impl Lifecycle {
         }
     }
 
-    pub(super) fn apply(&mut self, agent: TrackedProcessId, signal: AgentSignal, focused: bool) {
+    pub fn apply(&mut self, agent: TrackedProcessId, signal: AgentSignal, focused: bool) {
         match signal {
             AgentSignal::Reset => *self = Self::default(),
             AgentSignal::Status(report) => self.report(agent, report, focused),

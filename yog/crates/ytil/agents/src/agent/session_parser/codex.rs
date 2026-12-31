@@ -60,7 +60,11 @@ impl CodexSession {
 /// Parse the metadata and first user prompt from a Codex session reader.
 ///
 /// Stops once the list preview is complete or the session is a subagent.
-pub(crate) fn parse_preview(reader: impl BufRead, session_name: &str) -> rootcause::Result<CodexSession> {
+///
+/// # Errors
+/// Returns an error if a line needed for the preview cannot be read or parsed,
+/// or if the session has no `session_meta` record.
+pub fn parse_preview(reader: impl BufRead, session_name: &str) -> rootcause::Result<CodexSession> {
     let mut parser = CodexSessionParser::default();
 
     for (line_idx, line) in reader.lines().enumerate() {
@@ -82,7 +86,7 @@ pub(crate) fn parse_preview(reader: impl BufRead, session_name: &str) -> rootcau
 ///
 /// # Errors
 /// Returns an error when the reader cannot seek, read, or report its length.
-pub(crate) fn find_last_user_prompt(mut reader: impl Read + Seek) -> rootcause::Result<Option<String>> {
+pub fn find_last_user_prompt(mut reader: impl Read + Seek) -> rootcause::Result<Option<String>> {
     let mut remaining = reader
         .seek(SeekFrom::End(0))
         .context("failed to seek to end of Codex session")?;
@@ -130,7 +134,7 @@ pub(crate) fn find_last_user_prompt(mut reader: impl Read + Seek) -> rootcause::
 /// # Errors
 /// Returns an error when metadata cannot be read before a valid `session_meta`
 /// record is found. Later malformed JSONL records are intentionally ignored.
-pub(crate) fn parse_metadata_for_deletion(
+pub fn parse_metadata_for_deletion(
     reader: impl BufRead,
     session_name: &str,
 ) -> rootcause::Result<CodexSessionMetadata> {
@@ -156,10 +160,10 @@ pub(crate) fn parse_metadata_for_deletion(
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CodexSessionMetadata {
-    pub(crate) id: String,
-    pub(crate) parent_thread_id: Option<String>,
-    pub(crate) is_subagent: bool,
+pub struct CodexSessionMetadata {
+    pub id: String,
+    pub parent_thread_id: Option<String>,
+    pub is_subagent: bool,
 }
 
 struct SearchTextSnippet {

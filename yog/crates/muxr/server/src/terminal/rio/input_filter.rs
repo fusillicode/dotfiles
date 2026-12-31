@@ -11,7 +11,7 @@ const OSC_COMMAND_LIMIT: usize = 4;
 const OSC_PASSTHROUGH_LIMIT: usize = 8 * 1024;
 const XTGETTCAP_PAYLOAD_LIMIT: usize = 4096;
 
-pub(in crate::terminal) enum FilteredInput<'a> {
+pub enum FilteredInput<'a> {
     Original(&'a [u8]),
     Filtered(&'a [u8]),
 }
@@ -25,7 +25,7 @@ impl AsRef<[u8]> for FilteredInput<'_> {
 }
 
 #[derive(Default)]
-pub(in crate::terminal) struct RioInputFilter {
+pub struct RioInputFilter {
     c1_normalizer: C1Normalizer,
     markers: Vec<(usize, AgentSignal)>,
     stale_frame: bool,
@@ -36,7 +36,7 @@ pub(in crate::terminal) struct RioInputFilter {
 }
 
 impl RioInputFilter {
-    pub(in crate::terminal) const fn pending_osc(&self) -> bool {
+    pub const fn pending_osc(&self) -> bool {
         matches!(
             self.state,
             InputFilterState::Escape
@@ -46,12 +46,12 @@ impl RioInputFilter {
         )
     }
 
-    pub(in crate::terminal) fn invalidate_partial_frame(&mut self) {
+    pub fn invalidate_partial_frame(&mut self) {
         self.stale_frame = self.state != InputFilterState::Ground;
         self.stale_escape = self.pending.last() == Some(&ESCAPE);
     }
 
-    pub(in crate::terminal) fn process_with_markers<'a>(
+    pub fn process_with_markers<'a>(
         &'a mut self,
         bytes: &'a [u8],
         markers: &mut Vec<(usize, AgentSignal)>,

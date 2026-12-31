@@ -16,15 +16,15 @@ use rio_vt::performer::handler::Processor;
 
 use crate::terminal::AgentSignal;
 use crate::terminal::control::AlternateScreenControl;
-pub(super) use crate::terminal::rio::input_filter::RioInputFilter;
+pub use crate::terminal::rio::input_filter::RioInputFilter;
 
 mod input_filter;
 
 #[derive(Default)]
-pub(super) struct Events {
-    pub(super) cursor_change: CursorChange,
-    pub(super) replies: Vec<Vec<u8>>,
-    pub(super) signals: Vec<AgentSignal>,
+pub struct Events {
+    pub cursor_change: CursorChange,
+    pub replies: Vec<Vec<u8>>,
+    pub signals: Vec<AgentSignal>,
 }
 
 impl Events {
@@ -39,14 +39,14 @@ impl Events {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(super) enum CursorChange {
+pub enum CursorChange {
     #[default]
     Unchanged,
     Changed,
 }
 
 #[derive(Clone, Default)]
-pub(super) struct Listener {
+pub struct Listener {
     events: Arc<Mutex<Events>>,
 }
 
@@ -127,7 +127,7 @@ impl EventListener for Listener {
     }
 }
 
-pub(super) struct RioTerminal {
+pub struct RioTerminal {
     legacy_alternate_grid: Option<Grid<Square>>,
     listener: Listener,
     // rio-vt eagerly reserves a 2 MiB synchronized-update buffer for every Processor. Muxr strips
@@ -137,7 +137,7 @@ pub(super) struct RioTerminal {
 }
 
 impl RioTerminal {
-    pub(super) fn new(columns: usize, rows: usize, scrollback_rows: usize) -> Self {
+    pub fn new(columns: usize, rows: usize, scrollback_rows: usize) -> Self {
         let listener = Listener::default();
 
         let mut terminal = Crosswords::new(
@@ -167,7 +167,7 @@ impl RioTerminal {
         }
     }
 
-    pub(super) fn advance(&mut self, bytes: &[u8]) -> Events {
+    pub fn advance(&mut self, bytes: &[u8]) -> Events {
         let alternate_screen_before = self.terminal.mode().contains(Mode::ALT_SCREEN);
         self.parser.advance(&mut self.terminal, bytes);
 
@@ -178,7 +178,7 @@ impl RioTerminal {
         self.listener.take_events()
     }
 
-    pub(super) fn advance_with_controls(
+    pub fn advance_with_controls(
         &mut self,
         bytes: &[u8],
         controls: &[(usize, AlternateScreenControl)],
@@ -224,7 +224,7 @@ impl RioTerminal {
         events
     }
 
-    pub(super) fn with_primary_screen<T>(&mut self, operation: impl FnOnce(&Crosswords<Listener>) -> T) -> T {
+    pub fn with_primary_screen<T>(&mut self, operation: impl FnOnce(&Crosswords<Listener>) -> T) -> T {
         if !self.terminal.mode().contains(Mode::ALT_SCREEN) {
             return operation(&self.terminal);
         }
@@ -238,7 +238,7 @@ impl RioTerminal {
         result
     }
 
-    pub(super) fn resize(&mut self, columns: usize, rows: usize) {
+    pub fn resize(&mut self, columns: usize, rows: usize) {
         self.terminal.resize(CrosswordsSize::new(columns, rows));
 
         if let Some(grid) = self.legacy_alternate_grid.as_mut() {
@@ -246,11 +246,11 @@ impl RioTerminal {
         }
     }
 
-    pub(super) const fn terminal(&self) -> &Crosswords<Listener> {
+    pub const fn terminal(&self) -> &Crosswords<Listener> {
         &self.terminal
     }
 
-    pub(super) const fn terminal_mut(&mut self) -> &mut Crosswords<Listener> {
+    pub const fn terminal_mut(&mut self) -> &mut Crosswords<Listener> {
         &mut self.terminal
     }
 

@@ -40,7 +40,12 @@ pub fn load_sessions_by_key(keys: &[SessionKey]) -> rootcause::Result<Vec<Sessio
     Ok(sessions)
 }
 
-pub(crate) fn find_session_paths(
+/// Find matching session files under `root`, skipping directories selected by `skip_dir_fn`.
+/// Returns an empty list if `root` does not exist.
+///
+/// # Errors
+/// Returns an error if a directory or entry cannot be read or an entry's file type cannot be determined.
+pub fn find_session_paths(
     root: &Path,
     matching_file_fn: impl Fn(&DirEntry) -> bool,
     skip_dir_fn: impl Fn(&DirEntry) -> bool,

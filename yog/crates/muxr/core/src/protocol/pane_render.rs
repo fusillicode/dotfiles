@@ -84,7 +84,7 @@ impl RenderBaseline {
     }
 
     #[must_use]
-    pub(super) const fn hyperlink_presence(&self) -> RenderHyperlinkPresence {
+    pub const fn hyperlink_presence(&self) -> RenderHyperlinkPresence {
         self.hyperlink_presence
     }
 
@@ -233,7 +233,7 @@ impl RenderDiff {
     }
 
     #[must_use]
-    pub(super) const fn hyperlink_presence(&self) -> RenderHyperlinkPresence {
+    pub const fn hyperlink_presence(&self) -> RenderHyperlinkPresence {
         self.hyperlink_presence
     }
 
@@ -515,7 +515,7 @@ impl RenderHyperlink {
     }
 
     #[cfg(test)]
-    pub(crate) fn shares_uri_with(&self, other: &Self) -> bool {
+    pub fn shares_uri_with(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.uri, &other.uri)
     }
 }
@@ -778,7 +778,7 @@ pub enum RenderColor {
 }
 
 #[derive(rkyv::Archive, Clone, Copy, Debug, Eq, PartialEq, rkyv::Serialize)]
-pub(super) enum RenderHyperlinkPresence {
+pub enum RenderHyperlinkPresence {
     Absent,
     Present,
 }

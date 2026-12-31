@@ -3,7 +3,7 @@ use smallvec::SmallVec;
 const OSC_CURSOR_SHAPE_PREFIX: &[u8] = b"CursorShape=";
 
 // RioInputFilter delivers complete CSI sequences. Keep mixed writes, including text after a cursor move, as output.
-pub(super) fn is_cursor_redraw(bytes: &[u8]) -> bool {
+pub fn is_cursor_redraw(bytes: &[u8]) -> bool {
     let Some(commands) = bytes.strip_prefix(b"\x1b") else {
         return false;
     };
@@ -18,7 +18,7 @@ pub(super) fn is_cursor_redraw(bytes: &[u8]) -> bool {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(super) enum CursorControl {
+pub enum CursorControl {
     #[default]
     Unchanged,
     DefaultShape,
@@ -27,25 +27,25 @@ pub(super) enum CursorControl {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum AlternateScreenControl {
+pub enum AlternateScreenControl {
     EnterLegacy,
     ExitLegacy,
     InvalidatePreserved,
 }
 
 #[derive(Default)]
-pub(super) struct ControlEffects {
-    pub(super) alternate_screen: SmallVec<(usize, AlternateScreenControl), 2>,
-    pub(super) cursor: CursorControl,
+pub struct ControlEffects {
+    pub alternate_screen: SmallVec<(usize, AlternateScreenControl), 2>,
+    pub cursor: CursorControl,
 }
 
 #[derive(Default)]
-pub(super) struct ControlParser {
+pub struct ControlParser {
     state: CursorControlState,
 }
 
 impl ControlParser {
-    pub(super) fn process(&mut self, bytes: &[u8]) -> ControlEffects {
+    pub fn process(&mut self, bytes: &[u8]) -> ControlEffects {
         let mut effects = ControlEffects::default();
 
         for (index, byte) in bytes.iter().enumerate() {

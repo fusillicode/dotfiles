@@ -8,16 +8,16 @@
 
 use std::collections::HashSet;
 
-pub(super) use fn_call_analysis::analyze_calls;
-pub(super) use fn_path_resolution::expected_fn_path;
-pub(super) use import_cleanup::plan_import_removals;
-pub(super) use import_cleanup::removable_imports;
-pub(super) use import_edits::ImportEdits;
-pub(super) use import_edits::ImportError;
-pub(super) use import_edits::local_names;
-pub(super) use import_resolution::has_name_clash_parts;
-pub(super) use module_idx::module_idx;
-pub(super) use path_resolution::is_import_style_path;
+pub use fn_call_analysis::analyze_calls;
+pub use fn_path_resolution::expected_fn_path;
+pub use import_cleanup::plan_import_removals;
+pub use import_cleanup::removable_imports;
+pub use import_edits::ImportEdits;
+pub use import_edits::ImportError;
+pub use import_edits::local_names;
+pub use import_resolution::has_name_clash_parts;
+pub use module_idx::module_idx;
+pub use path_resolution::is_import_style_path;
 use proc_macro2::Span;
 use proc_macro2::TokenStream;
 use proc_macro2::TokenTree;
@@ -28,26 +28,26 @@ use syn::visit::Visit;
 use crate::cmds::rsl::analysis::FixBlockReason;
 use crate::cmds::rsl::source::SourceEditor;
 
-pub(super) mod fn_call_analysis;
-pub(super) mod fn_path_resolution;
+pub mod fn_call_analysis;
+pub mod fn_path_resolution;
 mod import_cleanup;
 mod import_edits;
-pub(super) mod import_resolution;
-pub(super) mod module_idx;
-pub(super) mod path_resolution;
+pub mod import_resolution;
+pub mod module_idx;
+pub mod path_resolution;
 
-pub(super) fn has_conditional_attributes(attributes: &[Attribute]) -> bool {
+pub fn has_conditional_attributes(attributes: &[Attribute]) -> bool {
     attributes.iter().any(is_conditional_attribute)
 }
 
-pub(super) fn contains_conditional_code(item: &Item) -> bool {
+pub fn contains_conditional_code(item: &Item) -> bool {
     let mut conditions = ConditionalAttributes { found: false };
     conditions.visit_item(item);
 
     conditions.found
 }
 
-pub(super) fn token_names(tokens: TokenStream) -> HashSet<String> {
+pub fn token_names(tokens: TokenStream) -> HashSet<String> {
     let mut pending = vec![tokens.into_iter()];
     let mut names = HashSet::new();
 
@@ -67,7 +67,7 @@ pub(super) fn token_names(tokens: TokenStream) -> HashSet<String> {
     names
 }
 
-pub(super) fn ensure_no_comments(edits: &SourceEditor<'_>, span: Span) -> Result<(), FixBlockReason> {
+pub fn ensure_no_comments(edits: &SourceEditor<'_>, span: Span) -> Result<(), FixBlockReason> {
     let text = edits.source_range(edits.span_range(span));
 
     if text.contains("/*") || text.contains("//") {
@@ -77,7 +77,7 @@ pub(super) fn ensure_no_comments(edits: &SourceEditor<'_>, span: Span) -> Result
     }
 }
 
-pub(super) fn comments_reason() -> FixBlockReason {
+pub fn comments_reason() -> FixBlockReason {
     FixBlockReason {
         code: "comments",
         message: "The change could remove comments inside the affected code.".to_owned(),
@@ -85,7 +85,7 @@ pub(super) fn comments_reason() -> FixBlockReason {
     }
 }
 
-pub(super) fn conditional_code_reason() -> FixBlockReason {
+pub fn conditional_code_reason() -> FixBlockReason {
     FixBlockReason {
         code: "conditional-code",
         message: "Conditional code may need different imports in different builds.".to_owned(),

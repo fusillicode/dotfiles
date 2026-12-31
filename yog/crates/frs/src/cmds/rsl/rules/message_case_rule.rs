@@ -17,7 +17,7 @@ use crate::cmds::rsl::rules::Rule;
 use crate::cmds::rsl::source::SourceEditor;
 
 #[derive(Clone, Copy)]
-pub(super) enum MessageCaseRule {
+pub enum MessageCaseRule {
     Error,
     Log,
 }

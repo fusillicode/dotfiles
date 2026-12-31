@@ -30,7 +30,7 @@ impl Help {
         }
     }
 
-    pub(crate) fn from_args(args: &[OsString]) -> Self {
+    pub fn from_args(args: &[OsString]) -> Self {
         if has_command(args, "issue") {
             return Self::Issue;
         }

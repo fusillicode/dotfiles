@@ -23,7 +23,7 @@ pub fn run_cmd(mut cmd: Command) -> rootcause::Result<String> {
     Ok(output.to_owned())
 }
 
-pub(super) enum HealthCheckOutcome {
+pub enum HealthCheckOutcome {
     NotRun,
     Unavailable,
     Passed { duration: Duration, output: String },
@@ -31,14 +31,14 @@ pub(super) enum HealthCheckOutcome {
 }
 
 impl HealthCheckOutcome {
-    pub(super) const fn duration(&self) -> Option<Duration> {
+    pub const fn duration(&self) -> Option<Duration> {
         match self {
             Self::Passed { duration, .. } | Self::Failed { duration, .. } => Some(*duration),
             Self::NotRun | Self::Unavailable => None,
         }
     }
 
-    pub(super) const fn status(&self) -> &'static str {
+    pub const fn status(&self) -> &'static str {
         match self {
             Self::NotRun => "not-run",
             Self::Unavailable => "unavailable",
@@ -49,7 +49,7 @@ impl HealthCheckOutcome {
 }
 
 /// Runs an available health check and records its result and duration.
-pub(super) fn run(installer: &(impl Installer + ?Sized)) -> HealthCheckOutcome {
+pub fn run(installer: &(impl Installer + ?Sized)) -> HealthCheckOutcome {
     let start = Instant::now();
 
     let Some(result) = installer.health_check() else {

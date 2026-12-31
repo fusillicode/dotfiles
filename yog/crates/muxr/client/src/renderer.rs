@@ -55,7 +55,7 @@ pub enum FileOpenRelease {
 }
 
 pub struct ClientRenderer {
-    pub(crate) hover: Hover,
+    pub hover: Hover,
     terminal_size: Option<TerminalSize>,
     any_motion_capture: MouseAnyMotionCapture,
     tab_bar_dmg: TabBarDmg,
@@ -410,12 +410,12 @@ impl ClientRenderer {
         self.selection_edge_scroll.mark_sent(pending);
     }
 
-    pub(crate) const fn resize(&mut self, size: TerminalSize) {
+    pub const fn resize(&mut self, size: TerminalSize) {
         self.terminal_size = Some(size);
         self.hover = Hover::Idle;
     }
 
-    pub(crate) fn is_waiting_for_resize(&self) -> rootcause::Result<bool> {
+    pub fn is_waiting_for_resize(&self) -> rootcause::Result<bool> {
         let (Some(terminal), Some(frame)) = (&self.terminal_size, self.frame_buffer.size()) else {
             return Ok(false);
         };
@@ -425,7 +425,7 @@ impl ClientRenderer {
         Ok(frame != &viewport)
     }
 
-    pub(crate) fn tab_focus_request_for_sidebar_click(&self, event: ClientMouseEvent) -> Option<ClientRequest> {
+    pub fn tab_focus_request_for_sidebar_click(&self, event: ClientMouseEvent) -> Option<ClientRequest> {
         if event.phase != ClientMouseEventPhase::Press || event.button != 0 {
             return None;
         }
@@ -434,18 +434,14 @@ impl ClientRenderer {
             .map(ClientRequest::FocusTab)
     }
 
-    pub(crate) fn clear_selection(&mut self) {
+    pub fn clear_selection(&mut self) {
         self.clicks.reset();
         self.selection.clear();
         self.selection_edge_scroll.clear();
         self.edge_scroll_render_generation = None;
     }
 
-    pub(crate) fn apply_selection_input_at_logical(
-        &mut self,
-        input: SelectionInput,
-        now: Instant,
-    ) -> rootcause::Result<()> {
+    pub fn apply_selection_input_at_logical(&mut self, input: SelectionInput, now: Instant) -> rootcause::Result<()> {
         if matches!(input, SelectionInput::Start(_) | SelectionInput::End(_)) {
             self.selection_edge_scroll.clear();
             self.edge_scroll_render_generation = None;

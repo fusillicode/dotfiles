@@ -84,7 +84,7 @@ impl SelectionClickTracker {
         }
     }
 
-    pub(crate) const fn reset(&mut self) {
+    pub const fn reset(&mut self) {
         self.count = 0;
         self.previous = None;
     }
@@ -446,7 +446,7 @@ impl SelectionState {
         Ok(())
     }
 
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.cached_rows.clear();
         self.drag = None;
         self.selected = None;

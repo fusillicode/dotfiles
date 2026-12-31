@@ -33,20 +33,20 @@ use crate::cmds::rsl::rules::Rule;
 use crate::cmds::rsl::rules::SelectedRules;
 use crate::cmds::rsl::rustfmt;
 
-pub(super) struct FileContext<'ast> {
-    pub(super) path: &'ast Path,
-    pub(super) source: &'ast str,
-    pub(super) file: &'ast File,
+pub struct FileContext<'ast> {
+    pub path: &'ast Path,
+    pub source: &'ast str,
+    pub file: &'ast File,
     project: &'ast mut ProjectContext,
 }
 
 impl FileContext<'_> {
-    pub(super) fn modules(&mut self) -> rootcause::Result<&ModuleGraph> {
+    pub fn modules(&mut self) -> rootcause::Result<&ModuleGraph> {
         self.project.modules()
     }
 }
 
-pub(super) fn process_files(inputs: Vec<InputFile<'_>>, mode: Mode) -> rootcause::Result<Vec<FileReport>> {
+pub fn process_files(inputs: Vec<InputFile<'_>>, mode: Mode) -> rootcause::Result<Vec<FileReport>> {
     let canonical_paths: Vec<_> = inputs
         .iter()
         .map(|input| fs::canonicalize(&input.path))

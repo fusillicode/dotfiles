@@ -15,7 +15,7 @@ pub struct PaneProcess {
 }
 
 impl PaneProcess {
-    pub(super) fn cmd(&self) -> Option<PaneCmd<'_>> {
+    pub fn cmd(&self) -> Option<PaneCmd<'_>> {
         let path = self.path.as_deref();
         let name = self.name.as_deref();
 
@@ -45,13 +45,13 @@ impl PaneProcess {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PaneCmd<'a> {
-    pub(crate) executable: &'a str,
-    pub(super) path: Option<&'a str>,
+    pub executable: &'a str,
+    pub path: Option<&'a str>,
     raw_display: &'a str,
 }
 
 impl PaneCmd<'_> {
-    pub(super) fn display_name(&self) -> Option<&str> {
+    pub fn display_name(&self) -> Option<&str> {
         let name = self.raw_display.rsplit('/').next()?;
 
         if name.chars().any(|c| {
@@ -75,7 +75,7 @@ pub struct PaneCmdSnapshot {
 }
 
 impl PaneCmdSnapshot {
-    pub(crate) fn sample(fg_process_group: Option<u32>, shell_pid: Option<u32>) -> Self {
+    pub fn sample(fg_process_group: Option<u32>, shell_pid: Option<u32>) -> Self {
         Self {
             fg_process_group,
             fg_process_group_leader: fg_process_group.map(PaneProcess::from_pid),
@@ -100,7 +100,7 @@ pub enum PaneCmdObservation {
 }
 
 impl PaneCmdObservation {
-    pub(crate) fn nvim_state(&self) -> NvimState {
+    pub fn nvim_state(&self) -> NvimState {
         match self {
             Self::Shell => NvimState::NotRunning,
             Self::Unknown { .. } => NvimState::Unknown,
@@ -202,11 +202,11 @@ impl FgCmd {
         }
     }
 
-    pub(crate) fn leader_cmd(&self) -> Option<PaneCmd<'_>> {
+    pub fn leader_cmd(&self) -> Option<PaneCmd<'_>> {
         self.leader.as_ref().and_then(PaneProcess::cmd)
     }
 
-    pub(crate) const fn group_id(&self) -> u32 {
+    pub const fn group_id(&self) -> u32 {
         self.process_group.pid
     }
 

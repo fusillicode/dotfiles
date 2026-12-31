@@ -89,7 +89,7 @@ impl TerminalSnapshot {
         &self.size
     }
 
-    pub(crate) fn apply_update(&mut self, update: Self) -> rootcause::Result<Vec<u16>> {
+    pub fn apply_update(&mut self, update: Self) -> rootcause::Result<Vec<u16>> {
         if self.size != update.size {
             return Err(rootcause::report!("Terminal snapshot update changed size"));
         }
@@ -358,15 +358,15 @@ impl TerminalState {
         dump
     }
 
-    pub(crate) fn take_agent_signals(&mut self) -> Vec<AgentSignal> {
+    pub fn take_agent_signals(&mut self) -> Vec<AgentSignal> {
         std::mem::take(&mut self.agent_signals)
     }
 
-    pub(crate) const fn pending_osc(&self) -> bool {
+    pub const fn pending_osc(&self) -> bool {
         self.input_filter.pending_osc()
     }
 
-    pub(crate) fn attachment_changed(&mut self) {
+    pub fn attachment_changed(&mut self) {
         self.input_filter.invalidate_partial_frame();
     }
 

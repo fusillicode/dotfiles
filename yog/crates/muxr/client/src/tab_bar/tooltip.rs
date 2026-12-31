@@ -41,11 +41,11 @@ pub enum Hover {
 }
 
 impl Hover {
-    pub(crate) fn has_visible_change_since(self, previous: Self) -> bool {
+    pub fn has_visible_change_since(self, previous: Self) -> bool {
         self.visible_target() != previous.visible_target()
     }
 
-    pub(crate) fn retain(&mut self, layout: &LayoutSnapshot) {
+    pub fn retain(&mut self, layout: &LayoutSnapshot) {
         if let Some(target) = self.target()
             && tab_bar::tab_id_at_row(layout, target.position.row) != Some(target.tab)
         {
@@ -53,7 +53,7 @@ impl Hover {
         }
     }
 
-    pub(crate) fn observe(&mut self, event: ClientMouseEvent, tab: Option<TabId>, now: Instant) {
+    pub fn observe(&mut self, event: ClientMouseEvent, tab: Option<TabId>, now: Instant) {
         let Some(tab) = tab else {
             *self = Self::Idle;
 
@@ -74,20 +74,20 @@ impl Hover {
         }
     }
 
-    pub(crate) const fn dismiss(&mut self) {
+    pub const fn dismiss(&mut self) {
         if let Some(target) = self.target() {
             *self = Self::Suppressed(target);
         }
     }
 
-    pub(crate) const fn deadline(self) -> Option<Instant> {
+    pub const fn deadline(self) -> Option<Instant> {
         match self {
             Self::Pending(_, deadline) => Some(deadline),
             Self::Idle | Self::Visible(_) | Self::Suppressed(_) => None,
         }
     }
 
-    pub(crate) fn expire(&mut self, now: Instant) {
+    pub fn expire(&mut self, now: Instant) {
         if let Self::Pending(target, deadline) = *self
             && now >= deadline
         {
@@ -95,7 +95,7 @@ impl Hover {
         }
     }
 
-    pub(crate) fn tooltip(self, layout: &LayoutSnapshot, size: &TerminalSize, config: TabBarConfig) -> Option<Tooltip> {
+    pub fn tooltip(self, layout: &LayoutSnapshot, size: &TerminalSize, config: TabBarConfig) -> Option<Tooltip> {
         let target = self.visible_target()?;
         let tab = layout.tabs().iter().find(|tab| *tab.id() == target.tab)?;
         let pane = tab_bar::display_pane(tab, tab_bar::tab_state(layout, tab));
@@ -138,11 +138,11 @@ pub struct Tooltip {
 }
 
 impl Tooltip {
-    pub(crate) const fn rows(&self) -> RangeInclusive<u16> {
+    pub const fn rows(&self) -> RangeInclusive<u16> {
         self.top..=self.bottom
     }
 
-    pub(crate) fn queue(&self, out: &mut impl Write, config: TabBarConfig) -> rootcause::Result<()> {
+    pub fn queue(&self, out: &mut impl Write, config: TabBarConfig) -> rootcause::Result<()> {
         let border = SetForegroundColor(crate::frame_buffer::crossterm_color(config.separator_fg));
         let rule = "─".repeat(self.width.saturating_add(2));
 

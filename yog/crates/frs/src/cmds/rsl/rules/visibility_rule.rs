@@ -71,12 +71,6 @@ struct Change {
     action: Action,
 }
 
-enum Action {
-    MakePrivate,
-    MakePublic,
-    Review,
-}
-
 impl RuleChange for Change {
     fn span(&self) -> Span {
         self.span
@@ -90,6 +84,12 @@ impl RuleChange for Change {
         }
         .to_owned()
     }
+}
+
+enum Action {
+    MakePrivate,
+    MakePublic,
+    Review,
 }
 
 #[derive(Default)]

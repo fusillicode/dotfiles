@@ -42,13 +42,13 @@ use crate::terminal::TerminalSnapshotScope;
 const RENDER_CELL_TEXT_INLINE_BYTES: usize = 24;
 
 #[derive(Default)]
-pub(super) struct VisibleRows {
+pub struct VisibleRows {
     rows: Vec<Row<Square>>,
     styles: Vec<Vec<Style>>,
 }
 
 impl VisibleRows {
-    pub(super) fn snapshot<U: EventListener>(
+    pub fn snapshot<U: EventListener>(
         &mut self,
         terminal: &mut Crosswords<U>,
         scope: TerminalSnapshotScope,
@@ -107,14 +107,14 @@ impl VisibleRows {
     }
 }
 
-pub(super) fn visible_line<U: EventListener>(terminal: &Crosswords<U>, row: usize) -> Line {
+pub fn visible_line<U: EventListener>(terminal: &Crosswords<U>, row: usize) -> Line {
     let row = i32::try_from(row).unwrap_or(i32::MAX);
     let offset = i32::try_from(terminal.display_offset()).unwrap_or(i32::MAX);
 
     Line(row.saturating_sub(offset))
 }
 
-pub(super) fn scrollback_grid_dump<U: EventListener>(
+pub fn scrollback_grid_dump<U: EventListener>(
     terminal: &Crosswords<U>,
     lines: Range<i32>,
     style: ScrollbackDumpStyle,
@@ -135,7 +135,7 @@ pub(super) fn scrollback_grid_dump<U: EventListener>(
     dump
 }
 
-pub(super) fn row_wrap(row: &[Square]) -> RowWrap {
+pub fn row_wrap(row: &[Square]) -> RowWrap {
     if row
         .last()
         .is_some_and(|square| square.contains_cell_flag(CellFlags::WRAPLINE))

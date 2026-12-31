@@ -23,12 +23,12 @@ use ytil_agents::agent::Agent;
 use crate::cmds::syncha::common;
 use crate::cmds::syncha::common::SyncOutcome;
 
-pub(super) struct AgentsMd {
+pub struct AgentsMd {
     path: PathBuf,
 }
 
 impl AgentsMd {
-    pub(super) fn read_from(src_dir: &Path) -> rootcause::Result<Option<Self>> {
+    pub fn read_from(src_dir: &Path) -> rootcause::Result<Option<Self>> {
         let path = src_dir.join("AGENTS.md");
 
         match fs::metadata(&path) {
@@ -39,7 +39,7 @@ impl AgentsMd {
         }
     }
 
-    pub(super) fn sync_for_agent(&self, agent: Agent, home: &Path) -> rootcause::Result<SyncOutcome> {
+    pub fn sync_for_agent(&self, agent: Agent, home: &Path) -> rootcause::Result<SyncOutcome> {
         match target_for_agent(agent, home) {
             AgentsMdTarget::Symlink(destination) => common::create_symlink(&self.path, &destination),
             AgentsMdTarget::CursorRule(destination) => write_cursor_rule(&self.path, &destination),

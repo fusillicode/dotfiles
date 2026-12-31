@@ -224,7 +224,7 @@ impl CallSite<'_> {
     }
 }
 
-pub(super) fn module_type_names(items: &[Item]) -> HashSet<String> {
+pub fn module_type_names(items: &[Item]) -> HashSet<String> {
     Bindings::declarations(items).types.into_keys().collect()
 }
 

@@ -163,12 +163,7 @@ impl PaneTrackedProcesses {
         }
     }
 
-    pub(crate) fn observer(
-        &self,
-        config: Arc<MuxrConfig>,
-        pane: PaneId,
-        handle: &PtyHandle,
-    ) -> crate::pty::AgentObserver {
+    pub fn observer(&self, config: Arc<MuxrConfig>, pane: PaneId, handle: &PtyHandle) -> crate::pty::AgentObserver {
         let processes = self.clone();
         let sample = handle.foreground_reader();
         let owner = self.clone();
@@ -205,7 +200,7 @@ impl PaneTrackedProcesses {
     }
 
     #[cfg(test)]
-    pub(crate) fn observe_test_status(
+    pub fn observe_test_status(
         &self,
         config: &MuxrConfig,
         pane: PaneId,
@@ -222,7 +217,7 @@ impl PaneTrackedProcesses {
     }
 
     #[cfg(test)]
-    pub(crate) fn observe_pane_cmd(
+    pub fn observe_pane_cmd(
         &self,
         config: &MuxrConfig,
         pane: PaneId,

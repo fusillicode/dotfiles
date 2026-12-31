@@ -30,7 +30,7 @@ mod message_case_rule;
 mod path_anchoring_rule;
 mod visibility_rule;
 
-pub(super) static BLANK_LINES_RULE: &dyn Rule = &BlankLinesRule;
+pub static BLANK_LINES_RULE: &dyn Rule = &BlankLinesRule;
 
 /// Registry order resolves paths and aliases before imports and calls, then orders the resulting items.
 static RULES: &[&dyn Rule] = &[
@@ -45,7 +45,7 @@ static RULES: &[&dyn Rule] = &[
     BLANK_LINES_RULE,
 ];
 
-pub(super) trait Rule: Send + Sync {
+pub trait Rule: Send + Sync {
     fn id(&self) -> &'static str;
 
     fn documentation(&self) -> &'static str;
@@ -59,14 +59,14 @@ pub(super) trait Rule: Send + Sync {
     fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>>;
 }
 
-pub(super) enum SelectedRules {
+pub enum SelectedRules {
     All,
     Only(Vec<&'static dyn Rule>),
     Modified,
 }
 
 impl SelectedRules {
-    pub(super) fn before_rustfmt(&self) -> impl Iterator<Item = &'static dyn Rule> + '_ {
+    pub fn before_rustfmt(&self) -> impl Iterator<Item = &'static dyn Rule> + '_ {
         let selected = |id| self.iter().any(|rule| rule.id() == id);
         let calls = CallQualificationRule::Standalone.id();
         let aliases = ImportAliasingRule.id();
@@ -85,7 +85,7 @@ impl SelectedRules {
         })
     }
 
-    pub(super) fn iter(&self) -> impl Iterator<Item = &'static dyn Rule> + '_ {
+    pub fn iter(&self) -> impl Iterator<Item = &'static dyn Rule> + '_ {
         let rules: &[_] = match self {
             Self::All => RULES,
             Self::Only(rules) => rules,
@@ -118,7 +118,7 @@ impl TryFrom<Vec<String>> for SelectedRules {
     }
 }
 
-pub(super) fn lookup(id: &str) -> rootcause::Result<&'static dyn Rule> {
+pub fn lookup(id: &str) -> rootcause::Result<&'static dyn Rule> {
     RULES.iter().copied().find(|rule| rule.id() == id).ok_or_else(|| {
         let available: Vec<_> = RULES.iter().map(|rule| rule.id()).collect();
 

@@ -63,7 +63,7 @@ pub struct ClientSessionState<'a> {
 }
 
 impl ClientSessionState<'_> {
-    pub(crate) fn open_file_pane_route(&self, source_pane_id: PaneId) -> rootcause::Result<OpenFilePaneRoute> {
+    pub fn open_file_pane_route(&self, source_pane_id: PaneId) -> rootcause::Result<OpenFilePaneRoute> {
         let right_pane = self.layout.active_tab()?.pane_tree.right_pane_of(source_pane_id);
 
         let nvim_state = match right_pane {
@@ -74,7 +74,7 @@ impl ClientSessionState<'_> {
         Ok(open_file_pane_route_for_right_pane(right_pane, nvim_state))
     }
 
-    pub(crate) fn focus_pane_for_open_file(&mut self, pane_id: PaneId) -> rootcause::Result<()> {
+    pub fn focus_pane_for_open_file(&mut self, pane_id: PaneId) -> rootcause::Result<()> {
         let previous_pane = self.layout.active_pane_id()?;
         self.layout.active_tab_mut()?.focus_pane(pane_id)?;
 

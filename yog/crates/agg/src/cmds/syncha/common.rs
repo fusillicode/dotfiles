@@ -19,7 +19,7 @@ use rootcause::report;
 use ytil_agents::agent::Agent;
 
 #[derive(Debug)]
-pub(super) enum SyncOutcome {
+pub enum SyncOutcome {
     Linked {
         source: PathBuf,
         destination: PathBuf,
@@ -39,14 +39,14 @@ pub(super) enum SyncOutcome {
     },
 }
 
-pub(super) fn agent_config_dir(home: &Path, agent: Agent) -> PathBuf {
+pub fn agent_config_dir(home: &Path, agent: Agent) -> PathBuf {
     home.join(agent.root_path().iter().collect::<PathBuf>())
 }
 
 /// Create or reuse a real dir; return an outcome when linking must stop here.
 ///
 /// A link to `linked_src_dir` records an unchanged outcome rather than being followed.
-pub(super) fn prepare_dir(
+pub fn prepare_dir(
     destination: &Path,
     label: &'static str,
     linked_src_dir: Option<&Path>,
@@ -77,7 +77,7 @@ pub(super) fn prepare_dir(
 }
 
 /// Treat missing entries as optional while retaining metadata for dangling symlinks.
-pub(super) fn symlink_metadata(path: &Path) -> rootcause::Result<Option<Metadata>> {
+pub fn symlink_metadata(path: &Path) -> rootcause::Result<Option<Metadata>> {
     match fs::symlink_metadata(path) {
         Ok(metadata) => Ok(Some(metadata)),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
@@ -85,11 +85,7 @@ pub(super) fn symlink_metadata(path: &Path) -> rootcause::Result<Option<Metadata
     }
 }
 
-pub(super) fn write_generated_file(
-    contents: &str,
-    destination: &Path,
-    label: &'static str,
-) -> rootcause::Result<SyncOutcome> {
+pub fn write_generated_file(contents: &str, destination: &Path, label: &'static str) -> rootcause::Result<SyncOutcome> {
     match symlink_metadata(destination)? {
         Some(metadata) if metadata.is_file() => {
             let existing = fs::read(destination)
@@ -123,7 +119,7 @@ pub(super) fn write_generated_file(
     })
 }
 
-pub(super) fn create_symlink(source: &Path, destination: &Path) -> rootcause::Result<SyncOutcome> {
+pub fn create_symlink(source: &Path, destination: &Path) -> rootcause::Result<SyncOutcome> {
     match symlink_metadata(destination)? {
         Some(metadata) if metadata.is_symlink() && symlink_matches_source(source, destination) => {
             return Ok(SyncOutcome::Unchanged {
@@ -158,7 +154,7 @@ pub(super) fn create_symlink(source: &Path, destination: &Path) -> rootcause::Re
     })
 }
 
-pub(super) fn symlink_matches_source(source: &Path, destination: &Path) -> bool {
+pub fn symlink_matches_source(source: &Path, destination: &Path) -> bool {
     let Ok(resolved_source) = source.canonicalize() else {
         return false;
     };

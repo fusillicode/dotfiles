@@ -8,22 +8,22 @@ use crate::cmds::rsl::source::SourceEditor;
 use crate::cmds::rsl::source::SourcePosition;
 
 /// The rule owns the data and description of its proposed change.
-pub(super) trait RuleChange {
+pub trait RuleChange {
     fn span(&self) -> Span;
 
     fn description(&self) -> String;
 }
 
 /// A rule-owned explanation, converted to display data at the reporting boundary.
-pub(super) struct FixBlockReason {
-    pub(super) code: &'static str,
-    pub(super) message: String,
-    pub(super) help: &'static str,
+pub struct FixBlockReason {
+    pub code: &'static str,
+    pub message: String,
+    pub help: &'static str,
 }
 
-pub(super) struct RulePlan<'source> {
-    pub(super) edits: SourceEditor<'source>,
-    pub(super) findings: Vec<Finding>,
+pub struct RulePlan<'source> {
+    pub edits: SourceEditor<'source>,
+    pub findings: Vec<Finding>,
 }
 
 impl<'source> RulePlan<'source> {
@@ -31,37 +31,33 @@ impl<'source> RulePlan<'source> {
         self.record(change, FixStatus::Violation);
     }
 
-    pub(super) const fn new(source: &'source str) -> Self {
+    pub const fn new(source: &'source str) -> Self {
         Self {
             edits: SourceEditor::new(source),
             findings: Vec::new(),
         }
     }
 
-    pub(super) fn replace(
-        &mut self,
-        change: &impl RuleChange,
-        replacement: impl Into<String>,
-    ) -> rootcause::Result<()> {
+    pub fn replace(&mut self, change: &impl RuleChange, replacement: impl Into<String>) -> rootcause::Result<()> {
         self.edits.replace_span(change.span(), replacement)?;
         self.record_fixable(change);
 
         Ok(())
     }
 
-    pub(super) fn record_fixable(&mut self, change: &impl RuleChange) {
+    pub fn record_fixable(&mut self, change: &impl RuleChange) {
         self.record(change, FixStatus::Fixable);
     }
 
-    pub(super) fn record_blocked(&mut self, change: &impl RuleChange, reason: impl Into<FixBlockReason>) {
+    pub fn record_blocked(&mut self, change: &impl RuleChange, reason: impl Into<FixBlockReason>) {
         self.record(change, FixStatus::Blocked(reason.into()));
     }
 
-    pub(super) fn apply_edits(self) -> rootcause::Result<String> {
+    pub fn apply_edits(self) -> rootcause::Result<String> {
         self.edits.finish()
     }
 
-    pub(super) fn into_findings(self) -> Vec<Finding> {
+    pub fn into_findings(self) -> Vec<Finding> {
         self.findings
     }
 
@@ -79,13 +75,13 @@ impl<'source> RulePlan<'source> {
     }
 }
 
-pub(super) struct Finding {
-    pub(super) position: SourcePosition,
-    pub(super) description: String,
-    pub(super) status: FixStatus,
+pub struct Finding {
+    pub position: SourcePosition,
+    pub description: String,
+    pub status: FixStatus,
 }
 
-pub(super) enum FixStatus {
+pub enum FixStatus {
     Violation,
     Fixable,
     Blocked(FixBlockReason),

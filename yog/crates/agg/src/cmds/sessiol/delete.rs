@@ -10,7 +10,7 @@ use ytil_agents::agent::session_deletion::DeletionTarget;
 
 use crate::cmds::sessiol::RenderableSession;
 
-pub(super) fn delete_selected_sessions(
+pub fn delete_selected_sessions(
     selected: &[RenderableSession],
     home_dir: &Path,
     stdout: &mut impl Write,

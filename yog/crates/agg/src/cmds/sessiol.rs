@@ -64,15 +64,15 @@ pub fn run(home_dir: &Path, stdout: &mut impl Write) -> rootcause::Result<()> {
 }
 
 #[cfg_attr(test, derive(Debug, Eq, PartialEq))]
-pub(super) struct RenderableSession {
-    pub(super) session: Session,
+pub struct RenderableSession {
+    pub session: Session,
     branch: Option<String>,
     home_dir: PathBuf,
 }
 
 impl RenderableSession {
     #[cfg(test)]
-    pub(super) const fn for_test(session: Session, home_dir: PathBuf) -> Self {
+    pub const fn for_test(session: Session, home_dir: PathBuf) -> Self {
         Self {
             session,
             branch: None,
@@ -80,7 +80,7 @@ impl RenderableSession {
         }
     }
 
-    pub(super) fn from_sessions(sessions: Vec<Session>, home_dir: &Path) -> Vec<Self> {
+    pub fn from_sessions(sessions: Vec<Session>, home_dir: &Path) -> Vec<Self> {
         let mut timestamps_by_workspace = HashMap::<PathBuf, Vec<(usize, Timestamp)>>::new();
 
         for (index, session) in sessions.iter().enumerate() {
@@ -116,7 +116,7 @@ impl RenderableSession {
             .collect()
     }
 
-    pub(super) fn plain_summary(&self) -> String {
+    pub fn plain_summary(&self) -> String {
         let path_label = self.session.workspace.short_path(&self.home_dir);
         let session_name = self.session.name.trim_end_at_with(42, None);
         let updated_label = self.session.updated_at.strftime("%d/%m/%Y-%H:%M").to_string();
@@ -205,7 +205,7 @@ impl Display for RenderableSession {
     }
 }
 
-pub(super) fn sort_sessions(sessions: &mut [Session]) {
+pub fn sort_sessions(sessions: &mut [Session]) {
     sessions.sort_by(|a, b| {
         b.updated_at
             .cmp(&a.updated_at)

@@ -30,7 +30,7 @@ impl DeletionPlan {
         self.related_session_count
     }
 
-    pub(crate) const fn new(
+    pub const fn new(
         key: SessionKey,
         paths: Vec<PathBuf>,
         related_session_count: usize,

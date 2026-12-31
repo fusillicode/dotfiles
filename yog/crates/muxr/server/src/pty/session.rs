@@ -399,7 +399,7 @@ impl PtyHandle {
         self.state.label_dirty.swap(false, Ordering::AcqRel)
     }
 
-    pub(crate) fn attach_observer(
+    pub fn attach_observer(
         &self,
         sender: Sender<PtyEvent>,
         gate: Arc<AtomicBool>,
@@ -408,7 +408,7 @@ impl PtyHandle {
         self.state.install_sink(sender, gate, Some(observer))
     }
 
-    pub(crate) fn foreground_reader(&self) -> impl Fn() -> (Option<u32>, Option<u32>) + use<> {
+    pub fn foreground_reader(&self) -> impl Fn() -> (Option<u32>, Option<u32>) + use<> {
         // Capture just the process source. A handle here would keep its own sink alive.
         let master = Arc::clone(&self.master);
         let shell = self.child_process_id;
@@ -425,13 +425,13 @@ impl PtyHandle {
     }
 
     #[cfg(test)]
-    pub(crate) fn inject_output(&self, bytes: &[u8]) -> rootcause::Result<()> {
+    pub fn inject_output(&self, bytes: &[u8]) -> rootcause::Result<()> {
         let _replies = self.state.append_output(bytes)?;
 
         Ok(())
     }
 
-    pub(crate) fn take_status_dirty(&self) -> bool {
+    pub fn take_status_dirty(&self) -> bool {
         self.state.status_dirty.swap(false, Ordering::AcqRel)
     }
 }

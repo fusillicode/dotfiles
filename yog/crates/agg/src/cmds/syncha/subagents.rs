@@ -53,7 +53,7 @@ use ytil_agents::agent::Agent;
 use crate::cmds::syncha::common;
 use crate::cmds::syncha::common::SyncOutcome;
 
-pub(super) fn sync_subagents(src_dir: &Path, home: &Path, agents: &[Agent]) -> Vec<SyncOutcome> {
+pub fn sync_subagents(src_dir: &Path, home: &Path, agents: &[Agent]) -> Vec<SyncOutcome> {
     let (subagent_files, mut outcomes) = collect_subagent_files(src_dir);
     let mut subagent_names = BBTreeSet::new();
 

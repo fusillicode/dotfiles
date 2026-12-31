@@ -18,7 +18,7 @@ use crate::cmds::rsl::mod_resolution::ResolutionError;
 use crate::cmds::rsl::rules::Rule;
 use crate::cmds::rsl::rules::common;
 
-pub(super) struct PathAnchoringRule;
+pub struct PathAnchoringRule;
 
 impl Rule for PathAnchoringRule {
     fn id(&self) -> &'static str {

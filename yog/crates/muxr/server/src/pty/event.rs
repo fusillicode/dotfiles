@@ -10,7 +10,7 @@ pub enum ForegroundChange {
 }
 
 impl ForegroundChange {
-    pub(crate) const fn merge(self, other: Self) -> Self {
+    pub const fn merge(self, other: Self) -> Self {
         match (self, other) {
             (Self::Unchanged, change) | (change, Self::Unchanged) => change,
             (Self::LabelOnly, Self::LabelOnly) => Self::LabelOnly,

@@ -34,7 +34,7 @@ use crate::cmds::rsl::rules::item_ordering_rule::ast;
 use crate::cmds::rsl::rules::item_ordering_rule::fn_references;
 use crate::cmds::rsl::rules::item_ordering_rule::fn_references::FnPathScope;
 
-pub(super) fn compute_required_item_order(items: &[OrderingItem<'_>]) -> Result<ItemOrder, String> {
+pub fn compute_required_item_order(items: &[OrderingItem<'_>]) -> Result<ItemOrder, String> {
     let mut blocks = AtomicItemBlocks {
         members: (0..items.len()).map(|index| vec![index]).collect(),
         constraints: Vec::new(),

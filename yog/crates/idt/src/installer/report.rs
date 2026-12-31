@@ -12,7 +12,7 @@ use crate::installer::health_check::HealthCheckOutcome;
 
 /// The complete result used for both diagnostics and the tool name's color.
 /// Failed installations cannot contain a health-check result.
-pub(super) enum InstallationReport {
+pub enum InstallationReport {
     Installed {
         artifact_duration: Duration,
         checksum: ChecksumOutcome,
@@ -27,7 +27,7 @@ pub(super) enum InstallationReport {
 }
 
 impl InstallationReport {
-    pub(super) fn write(self, bin_name: &str, stdout: &mut dyn Write, stderr: &mut dyn Write) -> rootcause::Result<()> {
+    pub fn write(self, bin_name: &str, stdout: &mut dyn Write, stderr: &mut dyn Write) -> rootcause::Result<()> {
         let color = self.color();
         let name = bin_name.color(color).bold().to_string();
         let timing = self.timing();

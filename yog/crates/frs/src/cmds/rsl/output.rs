@@ -8,7 +8,7 @@ use crate::cmds::rsl::analysis::FixStatus;
 
 #[derive(Default)]
 pub struct RslOutput {
-    pub(super) reports: Vec<FileReport>,
+    pub reports: Vec<FileReport>,
 }
 
 impl RslOutput {
@@ -31,14 +31,14 @@ impl RslOutput {
     }
 }
 
-pub(super) struct FileReport {
-    pub(super) path: PathBuf,
-    pub(super) findings: Vec<RuleFinding>,
+pub struct FileReport {
+    pub path: PathBuf,
+    pub findings: Vec<RuleFinding>,
 }
 
-pub(super) struct RuleFinding {
-    pub(super) rule_id: &'static str,
-    pub(super) finding: Finding,
+pub struct RuleFinding {
+    pub rule_id: &'static str,
+    pub finding: Finding,
 }
 
 impl RuleFinding {

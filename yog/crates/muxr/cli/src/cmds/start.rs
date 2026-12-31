@@ -23,7 +23,7 @@ pub fn run(session: &SessionName, external_layout: Option<PathBuf>) -> rootcause
     Ok(())
 }
 
-pub(super) fn server_executable_next_to(current_exe: &Path) -> rootcause::Result<PathBuf> {
+pub fn server_executable_next_to(current_exe: &Path) -> rootcause::Result<PathBuf> {
     let Some(parent) = current_exe.parent().filter(|parent| !parent.as_os_str().is_empty()) else {
         return Err(report!("The muxr executable has no parent directory")
             .attach(format!("executable={}", current_exe.display())));

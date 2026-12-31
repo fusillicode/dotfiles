@@ -20,7 +20,7 @@ use crate::cmds::rsl::engine::FileContext;
 use crate::cmds::rsl::rules::Rule;
 use crate::cmds::rsl::source;
 
-pub(super) struct BlankLinesRule;
+pub struct BlankLinesRule;
 
 impl Rule for BlankLinesRule {
     fn id(&self) -> &'static str {

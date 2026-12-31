@@ -26,7 +26,7 @@ impl Help {
         }
     }
 
-    pub(crate) fn from_args(args: &[OsString]) -> Self {
+    pub fn from_args(args: &[OsString]) -> Self {
         match args.first().map(|arg| arg.to_string_lossy()).as_deref() {
             Some("repo") if args.get(1).is_some_and(|arg| arg == "fix") => Self::RepoFix,
             Some("repo") => Self::Repo,

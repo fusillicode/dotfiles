@@ -10,16 +10,16 @@ use rootcause::report;
 use serde::Deserialize;
 
 #[derive(Default)]
-pub(super) struct CrateRoots {
-    pub(super) roots: Vec<PathBuf>,
-    pub(super) manifests: Vec<PathBuf>,
-    pub(super) editions: HashMap<PathBuf, String>,
-    pub(super) has_target_overrides: bool,
+pub struct CrateRoots {
+    pub roots: Vec<PathBuf>,
+    pub manifests: Vec<PathBuf>,
+    pub editions: HashMap<PathBuf, String>,
+    pub has_target_overrides: bool,
 }
 
 impl CrateRoots {
     // Without ancestry, rustfmt must still get the same edition for every selected file.
-    pub(super) fn needs_ancestry_for_editions(&self, paths: &[PathBuf]) -> bool {
+    pub fn needs_ancestry_for_editions(&self, paths: &[PathBuf]) -> bool {
         let first = self.editions.values().next();
 
         self.has_target_overrides
@@ -30,7 +30,7 @@ impl CrateRoots {
     }
 }
 
-pub(super) fn discover(paths: &[PathBuf]) -> rootcause::Result<CrateRoots> {
+pub fn discover(paths: &[PathBuf]) -> rootcause::Result<CrateRoots> {
     let mut manifests = HashSet::new();
     let mut roots = Vec::new();
     let mut editions = HashMap::new();
