@@ -17,12 +17,12 @@ use syn::visit::Visit;
 use crate::cmds::rsl::analysis::RuleChange;
 use crate::cmds::rsl::analysis::RulePlan;
 use crate::cmds::rsl::engine::FileContext;
-use crate::cmds::rsl::rules::Rule;
+use crate::cmds::rsl::rules::SourceRule;
 use crate::cmds::rsl::source;
 
 pub struct BlankLinesRule;
 
-impl Rule for BlankLinesRule {
+impl SourceRule for BlankLinesRule {
     fn id(&self) -> &'static str {
         "blank-lines"
     }

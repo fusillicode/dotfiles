@@ -13,7 +13,7 @@ use syn::visit::Visit;
 use crate::cmds::rsl::analysis::RuleChange;
 use crate::cmds::rsl::analysis::RulePlan;
 use crate::cmds::rsl::engine::FileContext;
-use crate::cmds::rsl::rules::Rule;
+use crate::cmds::rsl::rules::SourceRule;
 use crate::cmds::rsl::source::SourceEditor;
 
 #[derive(Clone, Copy)]
@@ -53,7 +53,7 @@ impl MessageCaseRule {
     }
 }
 
-impl Rule for MessageCaseRule {
+impl SourceRule for MessageCaseRule {
     fn id(&self) -> &'static str {
         match self {
             Self::Error => "error-message-case",

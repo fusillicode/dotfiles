@@ -28,7 +28,6 @@ enum Pipeline {
 #[case::blank_lines("blank-lines", "blank_lines")]
 #[case::item_ordering("item-ordering", "item_ordering")]
 #[case::call_qualification("call-qualification", "call_qualification")]
-#[case::item_qualification("item-qualification", "item_qualification")]
 #[case::import_aliasing("import-aliasing", "import_aliasing")]
 #[case::path_anchoring("path-anchoring", "path_anchoring")]
 #[case::visibility("visibility", "visibility")]
@@ -174,16 +173,12 @@ fn test_rsl_when_assertion_comments_follow_a_trailing_comment_stabilizes_in_one_
 
 #[rstest::rstest]
 #[case::default(&[])]
-#[case::selected(&["--rules", "item-qualification"])]
+#[case::selected(&["--rules", "log-message-case"])]
 fn test_rsl_when_rewriting_applies_edits_then_formats_and_spaces_once(#[case] options: &[&str]) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("input.rs");
 
-    fs::write(
-        &path,
-        "fn run(p:std::path::PathBuf)->bool{let exists=p.exists();exists}\n",
-    )
-    .unwrap();
+    fs::write(&path, "fn run()->bool{log::info!(\"ready\");let exists=true;exists}\n").unwrap();
 
     let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
     command.arg("rsl").args(options).arg(&path);
@@ -192,8 +187,7 @@ fn test_rsl_when_rewriting_applies_edits_then_formats_and_spaces_once(#[case] op
 
     assert!(output.status.success(), "{output:?}");
 
-    let expected =
-        "use std::path::PathBuf;\nfn run(p: PathBuf) -> bool {\n    let exists = p.exists();\n\n    exists\n}\n";
+    let expected = "fn run() -> bool {\n    log::info!(\"Ready\");\n    let exists = true;\n\n    exists\n}\n";
 
     assert_eq!(fs::read_to_string(&path).unwrap(), expected);
 
@@ -209,7 +203,6 @@ fn test_rsl_when_rewriting_applies_edits_then_formats_and_spaces_once(#[case] op
 #[case::blank_lines("blank-lines")]
 #[case::item_ordering("item-ordering")]
 #[case::call_qualification("call-qualification")]
-#[case::item_qualification("item-qualification")]
 #[case::import_aliasing("import-aliasing")]
 #[case::path_anchoring("path-anchoring")]
 #[case::visibility("visibility")]
@@ -276,7 +269,7 @@ fn test_rsl_when_selecting_one_rule_formats_only_the_input_before_spacing() {
     fs::write(&path, "mod child;\nasync fn gen()->u8{let x=1;x}\n").unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
-        .args(["rsl", "--rules", "item-qualification"])
+        .args(["rsl", "--rules", "log-message-case"])
         .arg(&path)
         .output()
         .unwrap();
@@ -383,7 +376,7 @@ fn test_rsl_when_rustfmt_fails_keeps_edits_for_the_whole_batch() {
     let second = nested.join("second.rs");
     let third = nested.join("third.rs");
     let last = directory.path().join("last.rs");
-    let original = "fn  run(_: std::path::PathBuf){}\n";
+    let original = "fn  run(){log::info!(\"ready\");}\n";
     fs::create_dir(&nested).unwrap();
 
     for path in [&first, &second, &third, &last] {
@@ -393,7 +386,7 @@ fn test_rsl_when_rustfmt_fails_keeps_edits_for_the_whole_batch() {
     fs::write(nested.join("rustfmt.toml"), "max_width = 'invalid'\n").unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
-        .args(["rsl", "--rules", "item-qualification"])
+        .args(["rsl", "--rules", "log-message-case"])
         .args([&first, &second, &third, &last])
         .output()
         .unwrap();
@@ -402,14 +395,11 @@ fn test_rsl_when_rustfmt_fails_keeps_edits_for_the_whole_batch() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("Failed to format code with rustfmt"));
     assert_eq!(
         fs::read_to_string(first).unwrap(),
-        "use std::path::PathBuf;\nfn run(_: PathBuf) {}\n"
+        "fn run() {\n    log::info!(\"Ready\");\n}\n"
     );
 
     for path in [second, third] {
-        assert_eq!(
-            fs::read_to_string(path).unwrap(),
-            "use std::path::PathBuf;\nfn  run(_: PathBuf){}\n"
-        );
+        assert_eq!(fs::read_to_string(path).unwrap(), "fn  run(){log::info!(\"Ready\");}\n");
     }
 
     assert_eq!(fs::read_to_string(last).unwrap(), original);
@@ -445,18 +435,8 @@ fn test_rsl_when_outside_cargo_uses_configured_edition_and_line_endings(#[case] 
 }
 
 #[rstest::rstest]
-#[case::parent_alias(
-    "use super as parent;",
-    "parent::Thing",
-    "use crate as parent;\n    use parent::Thing;",
-    "Thing"
-)]
-#[case::root_alias(
-    "use crate as root;",
-    "root::Thing",
-    "use crate as root;\n    use root::Thing;",
-    "Thing"
-)]
+#[case::parent_alias("use super as parent;", "parent::Thing", "use crate as parent;", "parent::Thing")]
+#[case::root_alias("use crate as root;", "root::Thing", "use crate as root;", "root::Thing")]
 #[case::relative_import("use self::super::Thing;", "Thing", "use crate::Thing;", "Thing")]
 #[case::rustfmt_ungroups_parent("use self::{super::Thing};", "Thing", "use crate::Thing;", "Thing")]
 #[case::relative_path(
@@ -493,7 +473,7 @@ fn test_rsl_when_paths_reach_the_crate_root_preserves_required_aliases_and_ancho
     .unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
-        .arg("rsl")
+        .args(["rsl", "--rules", "path-anchoring"])
         .arg(&path)
         .output()
         .unwrap();
@@ -844,7 +824,7 @@ fn test_rsl_when_macros_or_shared_files_are_present_uses_visible_module_identity
 fn test_rsl_when_reporting_an_available_fix_preserves_a_read_only_file() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("input.rs");
-    let original = "fn run(_: std::path::PathBuf) {}\n";
+    let original = "fn run() { log::info!(\"ready\"); }\n";
     fs::write(&path, original).unwrap();
     let mut permissions = fs::metadata(&path).unwrap().permissions();
     permissions.set_readonly(true);
@@ -852,7 +832,7 @@ fn test_rsl_when_reporting_an_available_fix_preserves_a_read_only_file() {
     let modified = fs::metadata(&path).unwrap().modified().unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
-        .args(["rsl", "--mode", "report", "--verbose", "--rules", "item-qualification"])
+        .args(["rsl", "--mode", "report", "--verbose", "--rules", "log-message-case"])
         .arg(&path)
         .output()
         .unwrap();
@@ -861,16 +841,10 @@ fn test_rsl_when_reporting_an_available_fix_preserves_a_read_only_file() {
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), modified);
 
-    assert_eq!(
-        String::from_utf8(output.stdout).unwrap(),
-        format!(
-            "{}:1:11: available [item-qualification]: replace `std::path::PathBuf` with `PathBuf`\n  \
-                 Help: Run with --mode write to apply this change.\n",
-            path.display(),
-        ),
-    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
 
-    assert_eq!(output.stderr, Vec::<u8>::new());
+    assert!(stdout.contains("available [log-message-case]"), "{stdout}");
+    assert!(output.stderr.is_empty(), "{output:?}");
 }
 
 #[rstest::rstest]
@@ -883,11 +857,11 @@ fn test_rsl_when_not_verbose_suppresses_findings_without_changing_the_mode(
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("input.rs");
-    let original = "fn run(_: std::path::PathBuf) { let _ = super::read(); }\n";
+    let original = "fn run() { log::info!(\"ready\"); let _ = super::read(); }\n";
     fs::write(&path, original).unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
-        .arg("rsl")
+        .args(["rsl", "--rules", "path-anchoring,log-message-case"])
         .args(options)
         .arg(&path)
         .output()
@@ -898,7 +872,7 @@ fn test_rsl_when_not_verbose_suppresses_findings_without_changing_the_mode(
     assert_eq!(output.stderr, Vec::<u8>::new());
 
     let expected = if writes {
-        "use std::path::PathBuf;\nfn run(_: PathBuf) {\n    let _ = super::read();\n}\n"
+        "fn run() {\n    log::info!(\"Ready\");\n    let _ = super::read();\n}\n"
     } else {
         original
     };
@@ -939,7 +913,7 @@ fn test_rsl_when_writing_reports_only_findings_at_final_locations(#[case] option
     .unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
-        .arg("rsl")
+        .args(["rsl", "--rules", "item-ordering,path-anchoring"])
         .args(options)
         .arg(&path)
         .output()
@@ -951,13 +925,13 @@ fn test_rsl_when_writing_reports_only_findings_at_final_locations(#[case] option
 
     assert_eq!(
         rewritten,
-        "use std::path::PathBuf;\npub fn entry(_: PathBuf) {}\nfn hidden() {\n    let _ = super::read();\n}\n"
+        "pub fn entry(_: std::path::PathBuf) {}\nfn hidden() {\n    let _ = super::read();\n}\n"
     );
 
     assert_eq!(
         String::from_utf8(output.stdout.clone()).unwrap(),
         format!(
-            "{}:4:13: skipped [path-anchoring/parent-module-unknown]: replace parent-module reference `super`\n  \
+            "{}:3:13: skipped [path-anchoring/parent-module-unknown]: replace parent-module reference `super`\n  \
                  Reason: The required crate or parent-module context is outside this file.\n  \
                  Help: Use the correct crate:: path after checking the surrounding modules.\n",
             path.display(),
@@ -965,7 +939,14 @@ fn test_rsl_when_writing_reports_only_findings_at_final_locations(#[case] option
     );
 
     let report = Command::new(env!("CARGO_BIN_EXE_frs"))
-        .args(["rsl", "--mode", "report", "--verbose"])
+        .args([
+            "rsl",
+            "--mode",
+            "report",
+            "--verbose",
+            "--rules",
+            "item-ordering,path-anchoring",
+        ])
         .arg(&path)
         .output()
         .unwrap();
@@ -1002,73 +983,12 @@ fn test_rsl_when_the_mode_is_invalid_rejects_it_without_writing(#[case] options:
 }
 
 #[rstest::rstest]
-#[case::name_conflict(
-    "item-qualification",
-    r"
-            struct PathBuf;
-
-            fn run(_: std::path::PathBuf) {}
-        ",
-    "<file>:4:23: skipped [item-qualification/name-conflict]: replace `std::path::PathBuf` with `PathBuf`\n  \
-         Reason: The name `PathBuf` may refer to another item or local binding.\n  \
-         Help: Keep the existing spelling, or rename the conflicting item.\n"
-)]
 #[case::path_comments(
     "path-anchoring",
     "use super /* keep */ ::super::Thing;\n",
     "<file>:1:5: skipped [path-anchoring/comments]: replace parent-module reference `super /* keep */ ::super`\n  \
          Reason: The change could remove comments inside the affected code.\n  \
          Help: Move or preserve the comments before making this change manually.\n"
-)]
-#[case::comments(
-    "item-qualification",
-    r"
-            fn run(_: std /* keep */ ::path::PathBuf) {}
-        ",
-    "<file>:2:23: skipped [item-qualification/comments]: replace `std::path::PathBuf` with `PathBuf`\n  \
-         Reason: The change could remove comments inside the affected code.\n  \
-         Help: Move or preserve the comments before making this change manually.\n"
-)]
-#[case::unknown_imports(
-    "item-qualification",
-    r"
-            use other::*;
-
-            fn run(_: std::path::PathBuf) {}
-        ",
-    "<file>:4:23: skipped [item-qualification/unknown-imports]: replace `std::path::PathBuf` with `PathBuf`\n  \
-         Reason: An import leaves names unresolved, or this path depends on a conditional import.\n  \
-         Help: Use explicit imports so the names available in this module can be checked.\n"
-)]
-#[case::conditional_item(
-    "item-qualification",
-    r"
-            #[cfg(test)]
-            fn run(_: std::path::PathBuf) {}
-        ",
-    "<file>:3:23: skipped [item-qualification/conditional-code]: replace `std::path::PathBuf` with `PathBuf`\n  \
-         Reason: Conditional code may need different imports in different builds.\n  \
-         Help: Check the paths and imports in each supported configuration before changing them together.\n"
-)]
-#[case::trait_import(
-    "item-qualification",
-    r"
-            fn run<T: external::Inspect>() {}
-        ",
-    "<file>:2:23: skipped [item-qualification/trait-import]: replace `external::Inspect` with `Inspect`\n  \
-         Reason: Importing this trait could change how existing method calls are resolved.\n  \
-         Help: Keep the qualified trait path to preserve method lookup in this scope.\n"
-)]
-#[case::unknown_item_kind(
-    "item-qualification",
-    r"
-            fn run() {
-                external::Factory::make();
-            }
-        ",
-    "<file>:3:17: skipped [item-qualification/unknown-item-kind]: replace `external::Factory` with `Factory`\n  \
-         Reason: This associated path could refer to a trait or a type.\n  \
-         Help: Keep the qualified path unless the item is known to be a type or is already imported.\n"
 )]
 #[case::exported_alias(
     "import-aliasing",

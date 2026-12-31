@@ -25,7 +25,12 @@ fn test_visibility_when_attributes_protect_items_reports_only_protected_items(
     }
 
     let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
-    command.current_dir(root).arg("rsl").args(args);
+
+    command
+        .current_dir(root)
+        .env_remove("FRS_RSL_DYLINT_LIB")
+        .arg("rsl")
+        .args(args);
 
     let result = command.output().unwrap();
     let rewritten = fs::read_to_string(&path).unwrap();
@@ -37,7 +42,10 @@ fn test_visibility_when_attributes_protect_items_reports_only_protected_items(
     let second = command.output().unwrap();
 
     assert_eq!(result.status.code(), Some(1), "{result:?}");
-    assert_eq!(result.stderr, b"");
+
+    let stderr = String::from_utf8_lossy(&result.stderr);
+
+    assert!(stderr.contains("lib.rs: incomplete [item-qualification]"), "{stderr}");
 
     insta::with_settings!({ prepend_module_to_snapshot => false, input_file => input }, {
         insta::assert_snapshot!("visibility_diagnostics", format!("{rewritten}\n{stdout}"));
@@ -57,7 +65,7 @@ fn test_visibility_when_reporting_without_verbose_shows_only_violations_and_pres
 
     let result = Command::new(env!("CARGO_BIN_EXE_frs"))
         .current_dir(dir.path())
-        .args(["rsl", "--mode", "report", "lib.rs"])
+        .args(["rsl", "--mode", "report", "--rules", "visibility", "lib.rs"])
         .output()
         .unwrap();
 
@@ -76,7 +84,7 @@ fn test_visibility_when_only_automatic_fixes_remain_is_silent() {
 
     let result = Command::new(env!("CARGO_BIN_EXE_frs"))
         .current_dir(dir.path())
-        .arg("rsl")
+        .args(["rsl", "--rules", "visibility"])
         .output()
         .unwrap();
 

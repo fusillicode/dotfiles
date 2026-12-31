@@ -1,494 +1,357 @@
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::HashSet;
-use std::iter;
 
-use proc_macro2::Span;
-use syn::Attribute;
-use syn::ExprPath;
-use syn::ExprStruct;
-use syn::Item;
-use syn::ItemImpl;
-use syn::ItemMod;
-use syn::ItemUse;
-use syn::Macro;
-use syn::PatStruct;
-use syn::PatTupleStruct;
-use syn::Path;
-use syn::QSelf;
-use syn::TraitBound;
-use syn::TypePath;
-use syn::visit;
-use syn::visit::Visit;
+use rustc_errors::Applicability;
+use rustc_errors::DiagDecorator;
+use rustc_hir::HirId;
+use rustc_hir::ItemKind;
+use rustc_hir::Mod;
+use rustc_hir::Node;
+use rustc_hir::Path;
+use rustc_hir::def::CtorOf;
+use rustc_hir::def::DefKind;
+use rustc_hir::def::Res;
+use rustc_lint::LateContext;
+use rustc_lint::LateLintPass;
+use rustc_lint::LintContext;
+use rustc_lint::LintStore;
+use rustc_span::BytePos;
+use rustc_span::Span;
+use rustc_span::Symbol;
+use rustc_span::def_id::DefId;
+use rustc_span::def_id::LocalModId;
+use syn::spanned::Spanned;
 
-use crate::cmds::rsl::analysis::FixBlockReason;
-use crate::cmds::rsl::analysis::RuleChange;
-use crate::cmds::rsl::analysis::RulePlan;
-use crate::cmds::rsl::engine::FileContext;
-use crate::cmds::rsl::rules::Rule;
-use crate::cmds::rsl::rules::common;
-use crate::cmds::rsl::rules::common::ImportEdits;
-use crate::cmds::rsl::rules::common::ImportError;
-use crate::cmds::rsl::rules::common::import_resolution;
-use crate::cmds::rsl::rules::common::module_idx::ModuleIdx;
-use crate::cmds::rsl::rules::common::module_idx::ModuleScope;
-use crate::cmds::rsl::rules::common::module_idx::ScopeInfo;
-use crate::cmds::rsl::rules::common::path_resolution;
-use crate::cmds::rsl::source::SourceEditor;
+#[path = "item_qualification_rule/scope.rs"]
+mod scope;
 
-const KEEP_QUALIFIED_NAMES: &[&str] = &[
-    "AsMut",
-    "AsRef",
-    "AsyncFn",
-    "AsyncFnMut",
-    "AsyncFnOnce",
-    "Box",
-    "Clone",
-    "Copy",
-    "Default",
-    "DoubleEndedIterator",
-    "Drop",
-    "Eq",
-    "Err",
-    "Error",
-    "ExactSizeIterator",
-    "Extend",
-    "Fn",
-    "FnMut",
-    "FnOnce",
-    "From",
-    "FromIterator",
-    "Future",
-    "Into",
-    "IntoFuture",
-    "IntoIterator",
-    "Iterator",
-    "None",
-    "Ok",
-    "Option",
-    "Ord",
-    "PartialEq",
-    "PartialOrd",
-    "Result",
-    "Send",
-    "Sized",
-    "Some",
-    "String",
-    "Sync",
-    "ToOwned",
-    "ToString",
-    "TryFrom",
-    "TryInto",
-    "Unpin",
-    "Vec",
-];
-
-pub struct ItemQualificationRule;
-
-impl Rule for ItemQualificationRule {
-    fn id(&self) -> &'static str {
-        "item-qualification"
-    }
-
-    fn documentation(&self) -> &'static str {
-        include_str!("item_qualification_rule.md")
-    }
-
-    fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {
-        let mut plan = RulePlan::new(ctx.source);
-
-        let idx = common::module_idx(ctx.file);
-
-        for scope in &idx.scopes {
-            analyze_scope(ctx, &idx, scope, &mut plan)?;
-        }
-
-        Ok(plan)
-    }
+rustc_lint::declare_lint! {
+    pub RSL_ITEM_QUALIFICATION,
+    Warn,
+    "shorten qualified item paths when the imported name is unambiguous",
 }
 
-struct Change<'path> {
-    span: Span,
-    path: &'path str,
-    name: &'path str,
-}
-
-impl RuleChange for Change<'_> {
-    fn span(&self) -> Span {
-        self.span
-    }
-
-    fn description(&self) -> String {
-        format!("replace `{}` with `{}`", self.path, self.name)
-    }
-}
-
-enum BlockReason {
-    MissingModuleContext,
-    TraitImport,
-    UnknownItemKind,
-}
-
-impl From<BlockReason> for FixBlockReason {
-    fn from(reason: BlockReason) -> Self {
-        match reason {
-            BlockReason::MissingModuleContext => Self {
-                code: "parent-module-unknown",
-                message: "The required crate or parent-module context is outside this file.".to_owned(),
-                help: "Use the correct crate:: path after checking the surrounding modules.",
-            },
-            BlockReason::TraitImport => Self {
-                code: "trait-import",
-                message: "Importing this trait could change how existing method calls are resolved.".to_owned(),
-                help: "Keep the qualified trait path to preserve method lookup in this scope.",
-            },
-            BlockReason::UnknownItemKind => Self {
-                code: "unknown-item-kind",
-                message: "This associated path could refer to a trait or a type.".to_owned(),
-                help: "Keep the qualified path unless the item is known to be a type or is already imported.",
-            },
-        }
-    }
-}
-
-fn analyze_scope(
-    ctx: &FileContext<'_>,
-    idx: &ModuleIdx<'_>,
-    scope: &ModuleScope<'_>,
-    plan: &mut RulePlan<'_>,
-) -> rootcause::Result<()> {
-    let Some(info) = idx.info.get(&scope.path) else {
-        return Ok(());
-    };
-
-    let mut visitor = ItemPaths::default();
-
-    for item in scope.items {
-        visitor.visit_item(item);
-    }
-
-    let traits: HashSet<_> = visitor
-        .traits
-        .iter()
-        .map(|parts| resolve_path(idx, scope, parts))
-        .collect();
-
-    let types: HashSet<_> = visitor
-        .types
-        .iter()
-        .map(|parts| resolve_path(idx, scope, parts))
-        .collect();
-
-    let mut imports = ImportEdits::new(scope, info);
-    let mut planned_imports = HashMap::new();
-    let local = common::local_names(scope.items);
-
-    // Unconditional uses may provide imports that conditional uses can safely reuse,
-    // including when the conditional occurrence appears earlier in the source.
-    visitor.paths.sort_by_key(|path| path.conditional);
-
-    for item in visitor.paths {
-        let path = item.parts.join("::");
-
-        let Some(name) = item.parts.last() else {
-            continue;
-        };
-
-        if KEEP_QUALIFIED_NAMES.contains(&name.as_str()) {
-            continue;
-        }
-
-        let target = resolve_path(idx, scope, &item.parts);
-        let is_trait = traits.contains(&target);
-
-        let binding = info
-            .imports
-            .iter()
-            .find(|binding| binding.name == *name && resolve_path(idx, scope, &binding.source_path) == target);
-
-        let binding = if binding.is_none() && is_trait {
-            info.imports
-                .iter()
-                .find(|binding| resolve_path(idx, scope, &binding.source_path) == target)
-        } else {
-            binding
-        };
-
-        let short_name = binding
-            .map(|binding| &binding.name)
-            .or_else(|| planned_imports.get(&target))
-            .unwrap_or(name);
-
-        let change = Change {
-            span: item.span,
-            path: &path,
-            name: short_name,
-        };
-
-        if let Err(reason) = item.check_source(idx, scope, info, &plan.edits) {
-            plan.record_blocked(&change, reason);
-            continue;
-        }
-
-        let same_module = item.is_local_definition(scope, info);
-
-        if (same_module || short_name != name) && local.contains(short_name) {
-            let reason = if local.has_unknown_bindings() {
-                ImportError::UnknownBindings
-            } else {
-                ImportError::NameConflict {
-                    name: short_name.clone(),
-                }
-            };
-
-            plan.record_blocked(&change, reason);
-            continue;
-        }
-
-        let needs_import = !same_module && binding.is_none() && !planned_imports.contains_key(&target);
-
-        let reason = if needs_import && item.conditional {
-            Some(common::conditional_code_reason())
-        } else if needs_import && is_trait {
-            Some(BlockReason::TraitImport.into())
-        } else if needs_import && item.associated && !types.contains(&target) {
-            Some(BlockReason::UnknownItemKind.into())
-        } else {
-            None
-        };
-
-        if let Some(reason) = reason {
-            plan.record_blocked(&change, reason);
-            continue;
-        }
-
-        if needs_import && let Err(reason) = imports.request(&path) {
-            plan.record_blocked(&change, reason);
-            continue;
-        }
-
-        plan.replace(&change, change.name)?;
-
-        if needs_import {
-            planned_imports.insert(target, name.clone());
-        }
-    }
-
-    imports.apply(ctx, scope, &mut plan.edits)
-}
-
-// Explicit module aliases identify the same item without needing a type checker.
-// Re-exports or ambiguous imports do not establish equivalence here.
-fn resolve_path(idx: &ModuleIdx<'_>, scope: &ModuleScope<'_>, parts: &[String]) -> Vec<String> {
-    if let Some((root, tail)) = parts.split_first()
-        && !matches!(root.as_str(), "crate" | "self" | "super")
-        && let Some(binding) = import_resolution::imported_binding(idx, &scope.path, root)
-    {
-        return binding.path.iter().chain(tail).cloned().collect();
-    }
-
-    path_resolution::normalize_path(&scope.path, parts)
-}
-
-struct ItemPath {
-    span: Span,
-    parts: Vec<String>,
-    conditional: bool,
-    associated: bool,
-}
-
-impl ItemPath {
-    fn is_local_definition(&self, scope: &ModuleScope<'_>, info: &ScopeInfo) -> bool {
-        let Some(name) = self.parts.last() else {
-            return false;
-        };
-
-        path_resolution::normalize_path(&scope.path, &self.parts)
-            == scope
-                .path
-                .iter()
-                .cloned()
-                .chain(iter::once(name.clone()))
-                .collect::<Vec<_>>()
-            && info.definitions.contains(name)
-    }
-
-    fn check_source(
-        &self,
-        idx: &ModuleIdx<'_>,
-        scope: &ModuleScope<'_>,
-        info: &ScopeInfo,
-        edits: &SourceEditor<'_>,
-    ) -> Result<(), FixBlockReason> {
-        common::ensure_no_comments(edits, self.span)?;
-
-        if info.unknown_imports
-            || self
-                .parts
-                .first()
-                .is_some_and(|root| import_resolution::has_conditional_import(scope.items, root))
-        {
-            return Err(ImportError::UnknownImports.into());
-        }
-
-        if common::has_name_clash_parts(idx, &scope.path, &self.parts) {
-            return Err(ImportError::NameConflict {
-                name: self.parts.last().cloned().unwrap_or_default(),
-            }
-            .into());
-        }
-
-        if matches!(self.parts.first().map(String::as_str), Some("crate" | "super")) {
-            return Err(BlockReason::MissingModuleContext.into());
-        }
-
-        Ok(())
-    }
+pub fn register(store: &mut LintStore) {
+    store.register_lints(&[RSL_ITEM_QUALIFICATION]);
+    store.register_late_lint_pass(Box::new(|_| Box::new(RslItemQualification::default())));
 }
 
 #[derive(Default)]
-struct ItemPaths {
-    paths: Vec<ItemPath>,
-    traits: HashSet<Vec<String>>,
-    types: HashSet<Vec<String>>,
-    conditional: bool,
+struct RslItemQualification {
+    candidates: HashMap<LocalModId, Vec<Candidate>>,
+    expanded_references: HashMap<LocalModId, HashSet<String>>,
 }
 
-impl ItemPaths {
-    fn path_prefix(&self, path: &Path) -> Option<ItemPath> {
-        if path.leading_colon.is_some() {
-            return None;
-        }
+rustc_lint::impl_lint_pass!(RslItemQualification => [RSL_ITEM_QUALIFICATION]);
 
-        let segments: Vec<_> = path.segments.iter().collect();
+struct Candidate {
+    span: Span,
+    definition: DefId,
+    import: String,
+    name: String,
+    commented: bool,
+    conditional_source: bool,
+    reuse_only: bool,
+}
 
-        let type_position = segments
-            .iter()
-            .position(|segment| segment.ident.to_string().chars().next().is_some_and(char::is_uppercase))?;
-
-        let end = type_position.saturating_add(1);
-        let prefix = segments.get(..end)?;
-
-        if prefix.len() < 2 {
-            return None;
-        }
-
-        let parts: Vec<_> = prefix.iter().map(|segment| segment.ident.to_string()).collect();
-
-        if !common::is_import_style_path(&parts) {
-            return None;
-        }
-
-        let span = prefix.first()?.ident.span().join(prefix.last()?.ident.span())?;
-
-        Some(ItemPath {
-            span,
-            parts,
-            conditional: self.conditional,
-            associated: end < segments.len(),
-        })
+impl<'tcx> LateLintPass<'tcx> for RslItemQualification {
+    fn check_crate(&mut self, cx: &LateContext<'tcx>) {
+        coverage(cx, cx.tcx.hir_root_module().spans.inner_span);
     }
 
-    fn record_trait(&mut self, path: &Path) {
-        if let Some(path) = self.path_prefix(path) {
-            self.traits.insert(path.parts);
-        }
+    fn check_mod(&mut self, cx: &LateContext<'tcx>, module: &'tcx Mod<'tcx>, _: LocalModId) {
+        coverage(cx, module.spans.inner_span);
     }
 
-    fn record_type(&mut self, path: &Path) {
-        if !self.conditional
-            && let Some(path) = self.path_prefix(path)
-            && !path.associated
+    fn check_path(&mut self, cx: &LateContext<'tcx>, path: &Path<'tcx>, id: HirId) {
+        let module = cx.tcx.parent_module(id);
+
+        if path.span.from_expansion()
+            && let Some(first) = path.segments.first()
         {
-            self.types.insert(path.parts);
+            self.expanded_references
+                .entry(module)
+                .or_default()
+                .insert(first.ident.name.to_string());
+        }
+
+        if matches!(cx.tcx.hir_node(id), Node::Item(item) if matches!(item.kind, ItemKind::Use(..))) {
+            return;
+        }
+
+        if let Some(candidate) = candidate(cx, module, path) {
+            self.candidates.entry(module).or_default().push(candidate);
         }
     }
 
-    fn record_qualified_trait(&mut self, qself: Option<&QSelf>, path: &Path) {
-        if qself.is_some_and(|qself| qself.position > 0) {
-            self.record_trait(path);
+    fn check_crate_post(&mut self, cx: &LateContext<'tcx>) {
+        for (module, candidates) in self.candidates.drain() {
+            let references = self.expanded_references.remove(&module).unwrap_or_default();
+            plan_module(cx, module, candidates, references);
         }
     }
 }
 
-impl<'ast> Visit<'ast> for ItemPaths {
-    fn visit_item(&mut self, item: &'ast Item) {
-        let outer = self.conditional;
-        self.conditional |= common::contains_conditional_code(item);
-        visit::visit_item(self, item);
-        self.conditional = outer;
+fn candidate(cx: &LateContext<'_>, module: LocalModId, path: &Path<'_>) -> Option<Candidate> {
+    if path.is_global() || !local_span(cx, path.span) {
+        return None;
     }
 
-    fn visit_path(&mut self, path: &'ast Path) {
-        if let Some(path) = self.path_prefix(path) {
-            self.paths.push(path);
+    let Res::Def(kind, item) = path.res else { return None };
+
+    let trait_member = matches!(kind, DefKind::AssocConst | DefKind::AssocFn | DefKind::AssocTy)
+        && cx.tcx.def_kind(cx.tcx.parent(item)) == DefKind::Trait;
+
+    let segments = if trait_member || matches!(kind, DefKind::Variant | DefKind::Ctor(CtorOf::Variant, _)) {
+        path.segments.split_last()?.1
+    } else if matches!(
+        kind,
+        DefKind::Struct
+            | DefKind::Union
+            | DefKind::Enum
+            | DefKind::TyAlias
+            | DefKind::Trait
+            | DefKind::TraitAlias
+            | DefKind::Ctor(CtorOf::Struct, _)
+            | DefKind::Const
+            | DefKind::Static { .. }
+    ) {
+        path.segments
+    } else {
+        return None;
+    };
+
+    let (last, prefix) = segments.split_last()?;
+    let first = prefix.first()?;
+    let root = first.ident.name.as_str();
+    let name = last.ident.name.to_string();
+
+    if matches!(root, "crate" | "super" | "Self")
+        || !name.starts_with(char::is_uppercase)
+        || scope::protected(&name)
+        || prefix.iter().any(|segment| segment.args.is_some())
+    {
+        return None;
+    }
+
+    let span = first.ident.span.to(last.ident.span);
+    let original = cx.sess().source_map().span_to_snippet(span).ok()?;
+
+    let import = segments
+        .iter()
+        .map(|segment| segment.ident.to_string())
+        .collect::<Vec<_>>()
+        .join("::");
+
+    // Expanded, desugared and qualified-self paths need not match the written tokens.
+    let written = syn::parse_str::<syn::Path>(&original).ok()?;
+
+    if written.leading_colon.is_some()
+        || written
+            .segments
+            .iter()
+            .map(|segment| segment.ident.to_string())
+            .ne(import.split("::"))
+    {
+        return None;
+    }
+
+    Some(Candidate {
+        span,
+        definition: last.res.opt_def_id()?,
+        import,
+        name,
+        commented: original.contains("/*") || original.contains("//"),
+        conditional_source: scope::conditional_path(cx, module, segments),
+        reuse_only: trait_member
+            || matches!(kind, DefKind::Trait | DefKind::TraitAlias)
+            || (matches!(kind, DefKind::Const | DefKind::Static { .. })
+                && imports_trait(cx, prefix.last()?.res, last.ident.name)),
+    })
+}
+
+// A use declaration imports both the value and type namespaces. Look up the
+// written module because it can re-export the value under a different name.
+fn imports_trait(cx: &LateContext<'_>, parent: Res, name: Symbol) -> bool {
+    let Res::Def(DefKind::Mod, module) = parent else {
+        return true;
+    };
+
+    let children = module.as_local().map_or_else(
+        || cx.tcx.module_children(module),
+        |local| cx.tcx.module_children_local(local),
+    );
+
+    children
+        .iter()
+        .any(|child| child.ident.name == name && matches!(child.res, Res::Def(DefKind::Trait | DefKind::TraitAlias, _)))
+}
+
+fn plan_module(cx: &LateContext<'_>, id: LocalModId, mut candidates: Vec<Candidate>, references: HashSet<String>) {
+    let (module, _) = cx.tcx.hir_get_module(id);
+    let map = cx.sess().source_map();
+
+    let Ok(source) = map.span_to_snippet(module.spans.inner_span) else {
+        return;
+    };
+
+    // Rustc includes the closing brace in an inline module's inner span.
+    let file = syn::parse_file(&source).or_else(|error| source.strip_suffix('}').map_or(Err(error), syn::parse_file));
+
+    let Ok(file) = file else { return };
+    let scope = scope::Scope::new(cx, id, &file, references);
+    let offset = |candidate: &Candidate| candidate.span.lo().0.saturating_sub(module.spans.inner_span.lo().0) as usize;
+
+    candidates.retain_mut(|candidate| {
+        if scope.in_macro(offset(candidate)) {
+            return false;
         }
 
-        visit::visit_path(self, path);
-    }
-
-    fn visit_item_impl(&mut self, item: &'ast ItemImpl) {
-        if let Some((path, _)) = &item.trait_ {
-            self.record_trait(path);
+        if let Some(relative) = scope.relative_import(&candidate.import) {
+            candidate.import = relative.to_owned();
         }
 
-        visit::visit_item_impl(self, item);
-    }
-
-    fn visit_trait_bound(&mut self, bound: &'ast TraitBound) {
-        self.record_trait(&bound.path);
-        visit::visit_trait_bound(self, bound);
-    }
-
-    fn visit_type_path(&mut self, path: &'ast TypePath) {
-        self.record_qualified_trait(path.qself.as_ref(), &path.path);
-
-        if path.qself.is_none() {
-            self.record_type(&path.path);
+        match scope.imported_names(candidate.definition) {
+            [] if candidate.reuse_only || !scope.needs_import(&candidate.name) => return false,
+            [_, ..] if candidate.conditional_source => return false,
+            [only] => candidate.name.clone_from(only),
+            names @ [_, _, ..] if !names.contains(&candidate.name) => return false,
+            _ => {}
         }
 
-        visit::visit_type_path(self, path);
+        scope.can_shorten(&candidate.name, &candidate.import, offset(candidate))
+    });
+
+    let mut imports = BTreeMap::new();
+    let mut edits = Vec::new();
+
+    let conditional = |candidate: &Candidate| scope.is_conditional(offset(candidate));
+
+    candidates.sort_by_key(|candidate| (conditional(candidate), candidate.span.lo(), candidate.span.hi()));
+    candidates.dedup_by_key(|candidate| candidate.span);
+
+    let mut requested = HashMap::new();
+
+    for candidate in &candidates {
+        if scope.needs_import(&candidate.name) && !conditional(candidate) {
+            requested
+                .entry(candidate.name.as_str())
+                .and_modify(|previous| {
+                    if *previous != Some(candidate.import.as_str()) {
+                        *previous = None;
+                    }
+                })
+                .or_insert(Some(candidate.import.as_str()));
+        }
     }
 
-    fn visit_expr_path(&mut self, expression: &'ast ExprPath) {
-        self.record_qualified_trait(expression.qself.as_ref(), &expression.path);
-        visit::visit_expr_path(self, expression);
-    }
+    for candidate in &candidates {
+        let name = candidate.name.as_str();
+        let import = imports.get(name);
 
-    fn visit_expr_struct(&mut self, expression: &'ast ExprStruct) {
-        self.record_qualified_trait(expression.qself.as_ref(), &expression.path);
-
-        if expression.qself.is_none() {
-            self.record_type(&expression.path);
+        if requested.get(name).is_some_and(Option::is_none)
+            || import.is_some_and(|&path| path != candidate.import)
+            || (conditional(candidate) && scope.needs_import(name) && import.is_none())
+        {
+            continue;
         }
 
-        visit::visit_expr_struct(self, expression);
-    }
+        if candidate.commented {
+            cx.emit_span_lint(
+                RSL_ITEM_QUALIFICATION,
+                candidate.span,
+                DiagDecorator(|diag| {
+                    diag.primary_message("Shorten the qualified item path");
+                    diag.help("Import the item and move the comment so it is preserved");
+                }),
+            );
 
-    fn visit_pat_struct(&mut self, pattern: &'ast PatStruct) {
-        self.record_qualified_trait(pattern.qself.as_ref(), &pattern.path);
-
-        if pattern.qself.is_none() {
-            self.record_type(&pattern.path);
+            continue;
         }
 
-        visit::visit_pat_struct(self, pattern);
-    }
-
-    fn visit_pat_tuple_struct(&mut self, pattern: &'ast PatTupleStruct) {
-        self.record_qualified_trait(pattern.qself.as_ref(), &pattern.path);
-
-        if pattern.qself.is_none() {
-            self.record_type(&pattern.path);
+        if scope.needs_import(name) {
+            imports.insert(name, candidate.import.as_str());
         }
 
-        visit::visit_pat_tuple_struct(self, pattern);
+        edits.push((candidate.span, candidate.name.clone()));
     }
 
-    fn visit_item_mod(&mut self, _module: &'ast ItemMod) {}
+    let Some(&(primary, _)) = edits.first() else { return };
 
-    fn visit_item_use(&mut self, _item: &'ast ItemUse) {}
+    if !imports.is_empty() {
+        let Some(insertion) = import_insertion(cx, module, &file, &source) else {
+            return;
+        };
 
-    fn visit_attribute(&mut self, _attribute: &'ast Attribute) {}
+        let declarations = imports.into_values().flat_map(|path| ["use ", path, ";\n"]).collect();
+        edits.push((insertion, declarations));
+    }
 
-    fn visit_macro(&mut self, _mac: &'ast Macro) {}
+    cx.emit_span_lint(
+        RSL_ITEM_QUALIFICATION,
+        primary,
+        DiagDecorator(move |diag| {
+            diag.primary_message("Shorten the qualified item paths");
+
+            diag.multipart_suggestion(
+                "Import the items and use their short names",
+                edits,
+                Applicability::MachineApplicable,
+            );
+        }),
+    );
+}
+
+fn import_insertion(cx: &LateContext<'_>, module: &Mod<'_>, file: &syn::File, source: &str) -> Option<Span> {
+    let body = module.spans.inner_span;
+
+    // Keep leading extern crates ahead of imports, as required by item-ordering.
+    let insertion = if let Some(item) = file
+        .items
+        .iter()
+        .take_while(|item| matches!(item, syn::Item::ExternCrate(_)))
+        .last()
+    {
+        let end = item.span().byte_range().end;
+        let line = source.get(end..)?.split_inclusive('\n').next()?;
+
+        let offset = if line.trim().is_empty() || line.trim_start().starts_with("//") {
+            end.checked_add(line.len())?
+        } else {
+            end
+        };
+
+        let pos = BytePos(body.lo().0.checked_add(u32::try_from(offset).ok()?)?);
+
+        body.with_lo(pos).shrink_to_lo()
+    } else {
+        module.spans.inject_use_span.shrink_to_lo()
+    };
+
+    // Rustc considers an empty insertion span at byte zero dummy, so validate the body.
+    (local_span(cx, body) && body.contains(insertion) && !insertion.from_expansion()).then_some(insertion)
+}
+
+fn coverage(cx: &LateContext<'_>, span: Span) {
+    if local_span(cx, span) {
+        cx.emit_span_lint(
+            RSL_ITEM_QUALIFICATION,
+            span,
+            DiagDecorator(|diag| {
+                diag.primary_message("rsl source coverage");
+            }),
+        );
+    }
+}
+
+fn local_span(cx: &LateContext<'_>, span: Span) -> bool {
+    if span.is_dummy() || span.from_expansion() {
+        return false;
+    }
+
+    let map = cx.sess().source_map();
+    let file = map.span_to_filename(span);
+
+    file.is_real() && map.filename_for_diagnostics(&file).to_string() == file.prefer_local_unconditionally().to_string()
 }

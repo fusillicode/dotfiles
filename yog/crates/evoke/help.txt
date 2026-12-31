@@ -3,6 +3,7 @@ Usage:
   evoke ci [all | lint | test | release-native | audit]
 
 Format, lint, build, and deploy workspace binaries and Nvim libs.
+Local installs include the frs rsl tools and lint library in <bins_path>/frs-rsl/.
 Run CI-equivalent checks without installing local binaries or patching shell config.
 `evoke ci` runs the main CI and security audit workflow checks.
 

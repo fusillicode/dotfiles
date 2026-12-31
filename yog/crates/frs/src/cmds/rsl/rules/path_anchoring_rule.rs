@@ -15,12 +15,12 @@ use crate::cmds::rsl::analysis::RulePlan;
 use crate::cmds::rsl::ast;
 use crate::cmds::rsl::engine::FileContext;
 use crate::cmds::rsl::mod_resolution::ResolutionError;
-use crate::cmds::rsl::rules::Rule;
+use crate::cmds::rsl::rules::SourceRule;
 use crate::cmds::rsl::rules::common;
 
 pub struct PathAnchoringRule;
 
-impl Rule for PathAnchoringRule {
+impl SourceRule for PathAnchoringRule {
     fn id(&self) -> &'static str {
         "path-anchoring"
     }

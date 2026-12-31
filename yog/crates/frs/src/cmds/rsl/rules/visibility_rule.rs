@@ -22,12 +22,12 @@ use syn::visit::Visit;
 use crate::cmds::rsl::analysis::RuleChange;
 use crate::cmds::rsl::analysis::RulePlan;
 use crate::cmds::rsl::engine::FileContext;
-use crate::cmds::rsl::rules::Rule;
+use crate::cmds::rsl::rules::SourceRule;
 use crate::cmds::rsl::source;
 
 pub struct VisibilityRule;
 
-impl Rule for VisibilityRule {
+impl SourceRule for VisibilityRule {
     fn id(&self) -> &'static str {
         "visibility"
     }

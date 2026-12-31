@@ -1,0 +1,124 @@
+#![feature(f16, f128, register_tool)]
+#![register_tool(fixture)]
+#![allow(
+    dead_code,
+    deprecated,
+    dropping_copy_types,
+    incomplete_features,
+    unexpected_cfgs,
+    unreachable_patterns,
+    unused_imports
+)]
+
+extern crate alloc;
+extern crate self as anyhow;
+extern crate self as external;
+extern crate self as local;
+extern crate self as other;
+extern crate self as rootcause;
+
+pub use std::boxed::Box;
+pub use std::clone::Clone;
+pub use std::future::Future;
+pub use std::option::Option;
+pub use std::string::String;
+pub use std::vec::Vec;
+
+macro_rules! m {
+    () => {
+        use std::time::Instant as PathBuf;
+    };
+    ($item:ty) => {
+        let _ = core::mem::size_of::<$item>();
+    };
+}
+
+macro_rules! arbitrary_macro {
+    () => {};
+}
+
+pub mod api {
+    pub use std::cmp::Ordering;
+    pub use std::f64::consts::PI;
+    pub use std::io::Read;
+    pub use std::path::PathBuf;
+}
+
+pub mod a {
+    pub struct Thing;
+}
+
+pub mod b {
+    pub struct Thing;
+    pub struct Other;
+}
+
+pub mod legacy {
+    #[allow(non_snake_case)]
+    pub mod Factory {
+        pub fn make() {}
+    }
+}
+
+pub type Result<T> = std::result::Result<T, ()>;
+pub const VALUE: u8 = 1;
+pub struct Container;
+pub struct Data {}
+pub struct Duration;
+pub struct Error;
+pub struct Factory;
+pub struct PathBuf;
+pub struct Wrapper(pub u8);
+
+impl Data {
+    pub fn new() -> Self {
+        Self {}
+    }
+}
+
+impl Error {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl Factory {
+    pub fn make() {}
+}
+
+impl Wrapper {
+    pub fn new() -> Self {
+        Self(0)
+    }
+}
+
+impl From<Container> for Data {
+    fn from(_: Container) -> Self {
+        Self::new()
+    }
+}
+
+impl From<Container> for Wrapper {
+    fn from(_: Container) -> Self {
+        Self::new()
+    }
+}
+
+pub trait Inspect {
+    const TAG: u8;
+    type Output;
+
+    fn inspect(self) -> Self::Output;
+}
+
+impl Inspect for () {
+    const TAG: u8 = 0;
+    type Output = ();
+
+    fn inspect(self) {}
+}
+
+pub trait Observe {}
+pub trait Produce {}
+
+mod item_qualification;

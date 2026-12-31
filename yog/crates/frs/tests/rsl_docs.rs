@@ -46,12 +46,19 @@ fn test_rsl_when_outside_git_explains_every_listed_rule() {
 
         let before = examples.next().unwrap();
         let after = examples.next().unwrap();
+
+        assert_ne!(before, after, "{id}");
+
+        // The compiler-backed rewrite example runs with the other Dylint CLI fixtures.
+        if id == "item-qualification" {
+            continue;
+        }
+
         fs::write(&source, before).unwrap();
 
         let output = rsl(root, &["--rules", id, "--", "lib.rs"]).unwrap();
 
         assert!(output.status.success(), "{id}: {output:?}");
-        assert_ne!(before, after, "{id}");
         assert_eq!(fs::read_to_string(&source).unwrap(), after, "{id}");
     }
 }

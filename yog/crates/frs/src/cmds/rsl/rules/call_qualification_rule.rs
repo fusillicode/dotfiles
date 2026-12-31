@@ -12,7 +12,7 @@ use crate::cmds::rsl::analysis::FixBlockReason;
 use crate::cmds::rsl::analysis::RuleChange;
 use crate::cmds::rsl::analysis::RulePlan;
 use crate::cmds::rsl::engine::FileContext;
-use crate::cmds::rsl::rules::Rule;
+use crate::cmds::rsl::rules::SourceRule;
 use crate::cmds::rsl::rules::common;
 use crate::cmds::rsl::rules::common::ImportEdits;
 use crate::cmds::rsl::rules::common::ImportError;
@@ -33,7 +33,7 @@ pub enum CallQualificationRule {
     WithAliases,
 }
 
-impl Rule for CallQualificationRule {
+impl SourceRule for CallQualificationRule {
     fn id(&self) -> &'static str {
         "call-qualification"
     }

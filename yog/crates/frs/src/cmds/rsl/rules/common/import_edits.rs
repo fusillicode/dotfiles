@@ -87,24 +87,6 @@ pub struct ImportEdits {
 }
 
 impl ImportEdits {
-    // Seed reservations from the scope before requests can introduce any new names.
-    pub fn new(scope: &ModuleScope<'_>, info: &ScopeInfo) -> Self {
-        let mut reserved = local_names(scope.items);
-        reserved.names.extend(info.definitions.iter().cloned());
-
-        Self {
-            bindings: info
-                .imports
-                .iter()
-                .map(|binding| (binding.name.clone(), binding.source_path.join("::")))
-                .collect(),
-            reserved,
-            unknown: info.unknown_imports,
-            additions: BBTreeSet::new(),
-            capture_names: HashSet::new(),
-        }
-    }
-
     pub fn for_calls(
         scope: &ModuleScope<'_>,
         info: &ScopeInfo,

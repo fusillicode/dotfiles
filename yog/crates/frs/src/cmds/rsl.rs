@@ -17,6 +17,7 @@ use crate::cmds::rsl::rules::SelectedRules;
 
 mod analysis;
 mod ast;
+mod compiler;
 mod crate_roots;
 mod engine;
 mod input_files;
@@ -79,7 +80,11 @@ pub fn run(mut cli_args: Arguments, stdout: &mut impl Write, stderr: &mut impl W
         return Ok(RslOutput::default());
     }
 
-    let mut reports = crate::cmds::rsl::engine::process_files(files, opts.mode)?;
+    let (mut reports, incomplete) = crate::cmds::rsl::engine::process_files(files, opts.mode)?;
+
+    for ((path, rule), reason) in incomplete {
+        writeln!(stderr, "{}: incomplete [{rule}]: {reason}", path.display())?;
+    }
 
     if !opts.verbose {
         for report in &mut reports {

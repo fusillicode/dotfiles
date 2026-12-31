@@ -98,36 +98,6 @@ pub fn has_conditional_import(items: &[Item], name: &str) -> bool {
     })
 }
 
-pub fn has_name_clash_parts(idx: &ModuleIdx<'_>, current_module: &[String], parts: &[String]) -> bool {
-    let Some(scope) = idx.info.get(current_module) else {
-        return true;
-    };
-
-    if scope.unknown_imports {
-        return true;
-    }
-
-    let Some(name) = parts.last() else {
-        return true;
-    };
-
-    let Some(target_module_parts) = parts.get(..parts.len().saturating_sub(1)) else {
-        return true;
-    };
-
-    let target_module = path_resolution::normalize_path(current_module, target_module_parts);
-    let target_path = path_resolution::normalize_path(current_module, parts);
-
-    if target_module != current_module && scope.definitions.contains(name) {
-        return true;
-    }
-
-    scope
-        .imports
-        .iter()
-        .any(|binding| binding.name == *name && binding.path != target_path)
-}
-
 pub fn imported_binding<'idx>(
     idx: &'idx ModuleIdx<'_>,
     current_module: &[String],

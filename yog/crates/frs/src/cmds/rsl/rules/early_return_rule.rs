@@ -29,7 +29,7 @@ use crate::cmds::rsl::analysis::FixBlockReason;
 use crate::cmds::rsl::analysis::RuleChange;
 use crate::cmds::rsl::analysis::RulePlan;
 use crate::cmds::rsl::engine::FileContext;
-use crate::cmds::rsl::rules::Rule;
+use crate::cmds::rsl::rules::SourceRule;
 use crate::cmds::rsl::rules::early_return_rule::bindings::Bindings;
 use crate::cmds::rsl::rules::early_return_rule::render::Renderer;
 use crate::cmds::rsl::source::SourceEditor;
@@ -41,7 +41,7 @@ type Rewrite = Result<String, &'static str>;
 
 pub struct EarlyReturnRule;
 
-impl Rule for EarlyReturnRule {
+impl SourceRule for EarlyReturnRule {
     fn id(&self) -> &'static str {
         "early-return"
     }

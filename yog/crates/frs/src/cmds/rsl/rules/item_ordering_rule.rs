@@ -18,7 +18,7 @@ use crate::cmds::rsl::ast::ItemGroup;
 use crate::cmds::rsl::ast::ItemKind;
 use crate::cmds::rsl::ast::VisibilityClass;
 use crate::cmds::rsl::engine::FileContext;
-use crate::cmds::rsl::rules::Rule;
+use crate::cmds::rsl::rules::SourceRule;
 use crate::cmds::rsl::source::SourceEditor;
 use crate::cmds::rsl::source::SourceRange;
 use crate::cmds::rsl::source::item_ranges_with_attached_comments;
@@ -73,7 +73,7 @@ pub enum ItemOrderingConstraintKind {
 
 pub struct ItemOrderingRule;
 
-impl Rule for ItemOrderingRule {
+impl SourceRule for ItemOrderingRule {
     fn id(&self) -> &'static str {
         "item-ordering"
     }

@@ -134,10 +134,11 @@ impl ModuleGraph {
         replacement.ok_or(ResolutionError::UnknownModule)
     }
 
+    /// One root per file placement. Inline modules share their enclosing placement.
     pub fn crate_roots(&self, file: &Path) -> impl Iterator<Item = &Path> {
         self.modules
             .iter()
-            .filter(move |module| module.file == file)
+            .filter(move |module| module.file == file && module.inline_modules.is_empty())
             .filter_map(|module| self.modules.get(module.crate_root))
             .map(|root| root.file.as_path())
     }

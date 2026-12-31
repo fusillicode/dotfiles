@@ -16,6 +16,7 @@
 //! We save the entire batch before running rustfmt, so a rustfmt failure can leave
 //! every file in that batch partially processed.
 
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fs;
@@ -23,18 +24,23 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use rootcause::report;
+use rootcause::report_collection::ReportCollection;
 use syn::File;
 
 use crate::cmds::rsl::Mode;
+use crate::cmds::rsl::compiler;
+use crate::cmds::rsl::compiler::Driver;
 use crate::cmds::rsl::crate_roots;
+use crate::cmds::rsl::crate_roots::CargoTarget;
 use crate::cmds::rsl::input_files::InputFile;
 use crate::cmds::rsl::mod_resolution::ModuleGraph;
 use crate::cmds::rsl::mod_resolution::SourceFile;
 use crate::cmds::rsl::output::FileReport;
 use crate::cmds::rsl::output::RuleFinding;
 use crate::cmds::rsl::rules::BLANK_LINES_RULE;
-use crate::cmds::rsl::rules::Rule;
+use crate::cmds::rsl::rules::DylintRule;
 use crate::cmds::rsl::rules::SelectedRules;
+use crate::cmds::rsl::rules::SourceRule;
 use crate::cmds::rsl::rustfmt;
 
 pub struct FileContext<'ast> {
@@ -62,23 +68,54 @@ impl FileContext<'_> {
     }
 }
 
-pub fn process_files(inputs: Vec<InputFile<'_>>, mode: Mode) -> rootcause::Result<Vec<FileReport>> {
+const MAX_PASSES: usize = 3;
+
+type Incomplete = BTreeMap<(PathBuf, &'static str), String>;
+
+fn record_incomplete(incomplete: &mut Incomplete, path: &Path, rules: impl Iterator<Item = DylintRule>, reason: &str) {
+    incomplete.extend(rules.map(|rule| ((path.to_owned(), rule.id), reason.to_owned())));
+}
+
+#[cfg(unix)]
+fn has_multiple_links(path: &Path) -> std::io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+
+    Ok(fs::metadata(path)?.nlink() > 1)
+}
+
+pub fn process_files(inputs: Vec<InputFile<'_>>, mode: Mode) -> rootcause::Result<(Vec<FileReport>, Incomplete)> {
     let canonical_paths: Vec<_> = inputs
         .iter()
         .map(|input| fs::canonicalize(&input.path))
         .collect::<Result<_, _>>()
         .map_err(|error| report!("Could not read Rust source").attach(error))?;
 
-    let needs_modules = inputs
-        .iter()
-        .any(|input| input.rules.iter().any(Rule::needs_module_context));
+    let driver = inputs.iter().any(|input| input.rules.has_dylint()).then(Driver::load);
 
-    let mut project = ProjectContext::load(&canonical_paths, needs_modules, mode)?;
+    let needs_modules = driver.as_ref().is_some_and(Result::is_ok)
+        || inputs
+            .iter()
+            .any(|input| input.rules.source().any(SourceRule::needs_module_context));
+
+    let mut project = ProjectContext::load(&canonical_paths, needs_modules, mode, driver.is_some())?;
     let mut visited = HashSet::new();
     let mut processed = Vec::new();
+    let mut incomplete = Incomplete::new();
 
     for (input, canonical) in inputs.into_iter().zip(canonical_paths) {
         if !visited.insert(canonical.clone()) {
+            continue;
+        }
+
+        #[cfg(unix)]
+        if matches!(mode, Mode::Write) && input.rules.has_dylint() && has_multiple_links(&canonical)? {
+            record_incomplete(
+                &mut incomplete,
+                &input.path,
+                input.rules.dylint(),
+                "Selected file has multiple hard links",
+            );
+
             continue;
         }
 
@@ -101,21 +138,48 @@ pub fn process_files(inputs: Vec<InputFile<'_>>, mode: Mode) -> rootcause::Resul
         rewrite(&mut processed, &mut project)?;
     }
 
+    let mut compiler = match driver {
+        Some(Ok(driver)) => compiler_pass(&mut processed, &mut project, &driver, mode)?,
+        Some(Err(error)) => {
+            let reason = error.to_string();
+
+            for file in &processed {
+                record_incomplete(&mut incomplete, &file.path, file.rules.dylint(), &reason);
+            }
+
+            CompilerPass::default()
+        }
+        None => CompilerPass::default(),
+    };
+
+    incomplete.extend(compiler.incomplete);
+
     let mut reports = Vec::new();
 
     for file in processed {
+        let mut findings = collect_findings(&file.canonical, &file.source, file.rules, &mut project)?;
+
+        if let Some(checked) = compiler.checked.remove(&file.canonical) {
+            findings.extend(
+                checked
+                    .diagnostics
+                    .into_iter()
+                    .map(|diagnostic| diagnostic.finding(matches!(mode, Mode::Write))),
+            );
+        }
+
+        findings.sort_by_key(|finding| (finding.finding.position.line, finding.finding.position.column));
+
         reports.push(FileReport {
             path: file.path,
-            findings: collect_findings(&file.canonical, &file.source, file.rules, &mut project)?,
+            findings,
         });
     }
 
-    Ok(reports)
+    Ok((reports, incomplete))
 }
 
 fn rewrite(files: &mut [ProcessedFile], project: &mut ProjectContext) -> rootcause::Result<()> {
-    const MAX_PASSES: usize = 3;
-
     for pass in 0..=MAX_PASSES {
         let mut pending = Vec::new();
 
@@ -151,6 +215,192 @@ fn rewrite(files: &mut [ProcessedFile], project: &mut ProjectContext) -> rootcau
     }
 
     Ok(())
+}
+
+#[derive(Default)]
+struct CompilerPass {
+    checked: compiler::Checks,
+    incomplete: Incomplete,
+}
+
+fn compiler_pass(
+    files: &mut [ProcessedFile<'_>],
+    project: &mut ProjectContext,
+    driver: &Driver,
+    mode: Mode,
+) -> rootcause::Result<CompilerPass> {
+    let mut pass = check_targets(files, project, driver);
+
+    if matches!(mode, Mode::Report) {
+        return Ok(pass);
+    }
+
+    for _ in 0..MAX_PASSES {
+        project.ensure_unchanged()?;
+        let mut changes = apply_compiler_edits(files, project, &pass)?;
+
+        if changes.is_empty() {
+            break;
+        }
+
+        let mut next = check_targets(files, project, driver);
+        restore_unchecked(files, project, &pass, &mut next, &mut changes)?;
+
+        let mut pending: Vec<_> = files
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(index, file)| changes.contains_key(&index).then_some(file))
+            .collect();
+
+        if !pending.is_empty() {
+            project.ensure_unchanged()?;
+            format_pending(&mut pending, project)?;
+            let formatted = pending.iter().any(|file| !project.matches_snapshot(file));
+            project.refresh_snapshots(&pending);
+
+            if formatted {
+                let mut formatted = check_targets(files, project, driver);
+                restore_unchecked(files, project, &pass, &mut formatted, &mut changes)?;
+                formatted.checked.retain(|path, _| next.checked.contains_key(path));
+                next.checked = formatted.checked;
+                next.incomplete.extend(formatted.incomplete);
+            }
+        }
+
+        let complete = next.incomplete.is_empty();
+        pass = next;
+
+        if !complete {
+            break;
+        }
+    }
+
+    Ok(pass)
+}
+
+fn restore_unchecked(
+    files: &mut [ProcessedFile<'_>],
+    project: &mut ProjectContext,
+    previous: &CompilerPass,
+    current: &mut CompilerPass,
+    originals: &mut BTreeMap<usize, String>,
+) -> rootcause::Result<()> {
+    let mut failures = ReportCollection::new();
+
+    for (index, file) in files.iter_mut().enumerate() {
+        let coverage = previous
+            .checked
+            .get(&file.canonical)
+            .zip(current.checked.get(&file.canonical));
+
+        if coverage.is_some_and(|(before, after)| before.covered.is_subset(&after.covered)) {
+            continue;
+        }
+
+        let Some(original) = originals.remove(&index) else {
+            continue;
+        };
+
+        let expected = std::mem::replace(&mut file.source, original);
+
+        if let Err(error) = file.save(&expected) {
+            file.source = expected;
+            failures.push(error.into_cloneable());
+            continue;
+        }
+
+        current.checked.remove(&file.canonical);
+        project.refresh_snapshots(&[file]);
+    }
+
+    if !failures.is_empty() {
+        return Err(failures.context("Could not restore all compiler edits").into());
+    }
+
+    Ok(())
+}
+
+fn check_targets(files: &[ProcessedFile<'_>], project: &mut ProjectContext, driver: &Driver) -> CompilerPass {
+    let mut result = CompilerPass::default();
+    let mut targets = BTreeMap::<CargoTarget, Vec<&ProcessedFile<'_>>>::new();
+
+    for file in files.iter().filter(|file| file.rules.has_dylint()) {
+        match project.cargo_target(&file.canonical) {
+            Ok(target) => targets.entry(target).or_default().push(file),
+            Err(error) => {
+                record_incomplete(
+                    &mut result.incomplete,
+                    &file.path,
+                    file.rules.dylint(),
+                    &error.to_string(),
+                );
+            }
+        }
+    }
+
+    for (target, files) in targets {
+        let selection = files
+            .iter()
+            .map(|file| (file.canonical.as_path(), file.rules.dylint().collect()))
+            .collect();
+
+        match driver.check(&target, &selection) {
+            Ok(mut checked) => {
+                for file in files {
+                    let mut check = checked.remove(&file.canonical).unwrap_or_default();
+                    let missing = file.rules.dylint().filter(|rule| !check.covered.contains(rule.id));
+
+                    record_incomplete(
+                        &mut result.incomplete,
+                        &file.path,
+                        missing,
+                        "The compiler did not visit the file under the selected target",
+                    );
+
+                    if !check.covered.is_empty() {
+                        compiler::validate(&file.source, &mut check.diagnostics);
+                        result.checked.insert(file.canonical.clone(), check);
+                    }
+                }
+            }
+            Err(error) => {
+                let reason = error.to_string();
+
+                for file in files {
+                    record_incomplete(&mut result.incomplete, &file.path, file.rules.dylint(), &reason);
+                }
+            }
+        }
+    }
+
+    result
+}
+
+fn apply_compiler_edits(
+    files: &mut [ProcessedFile<'_>],
+    project: &mut ProjectContext,
+    pass: &CompilerPass,
+) -> rootcause::Result<BTreeMap<usize, String>> {
+    let mut changes = BTreeMap::new();
+
+    for (index, file) in files.iter_mut().enumerate() {
+        let Some(checked) = pass.checked.get(&file.canonical) else {
+            continue;
+        };
+
+        let next = compiler::apply(&file.source, &checked.diagnostics)?;
+
+        if next == file.source {
+            continue;
+        }
+
+        let previous = std::mem::replace(&mut file.source, next);
+        file.save(&previous)?;
+        project.refresh_snapshots(&[file]);
+        changes.insert(index, previous);
+    }
+
+    Ok(changes)
 }
 
 fn format_pending(pending: &mut [&mut ProcessedFile], project: &mut ProjectContext) -> rootcause::Result<()> {
@@ -202,7 +452,7 @@ struct ProcessedFile<'a> {
 impl ProcessedFile<'_> {
     fn apply_rules(
         &mut self,
-        rules: impl Iterator<Item = &'static dyn Rule>,
+        rules: impl Iterator<Item = &'static dyn SourceRule>,
         project: &mut ProjectContext,
     ) -> rootcause::Result<()> {
         let mut rules = rules.peekable();
@@ -272,6 +522,14 @@ impl ProcessedFile<'_> {
             return Err(report!("Rust source changed during fixing").attach(format!("path={}", self.path.display())));
         }
 
+        // Cargo can create another link after selection, even before a rollback.
+        #[cfg(unix)]
+        if self.rules.has_dylint() && has_multiple_links(&self.canonical)? {
+            return Err(
+                report!("Selected file has multiple hard links").attach(format!("path={}", self.path.display()))
+            );
+        }
+
         if self.source != expected {
             fs::write(&self.canonical, &self.source).map_err(|error| {
                 report!("Could not write Rust source")
@@ -287,6 +545,8 @@ impl ProcessedFile<'_> {
 /// Keep the graph and its input snapshots together; topology edits rebuild ancestry before reuse.
 struct ProjectContext {
     roots: Vec<PathBuf>,
+    targets: Vec<CargoTarget>,
+    metadata_errors: HashMap<PathBuf, rootcause::Report>,
     editions: HashMap<PathBuf, String>,
     workspace_editions: HashMap<PathBuf, Option<String>>,
     sources: HashMap<PathBuf, String>,
@@ -296,7 +556,7 @@ struct ProjectContext {
 }
 
 impl ProjectContext {
-    fn load(paths: &[PathBuf], needs_modules: bool, mode: Mode) -> rootcause::Result<Self> {
+    fn load(paths: &[PathBuf], needs_modules: bool, mode: Mode, allow_incomplete: bool) -> rootcause::Result<Self> {
         let mut sources = HashMap::new();
 
         for path in paths {
@@ -311,7 +571,7 @@ impl ProjectContext {
         }
 
         let discovery = if needs_modules || matches!(mode, Mode::Write) {
-            crate_roots::discover(paths)?
+            crate_roots::discover(paths, allow_incomplete)?
         } else {
             crate_roots::CrateRoots::default()
         };
@@ -343,6 +603,8 @@ impl ProjectContext {
 
         Ok(Self {
             roots,
+            targets: discovery.targets,
+            metadata_errors: discovery.metadata_errors,
             editions: discovery.editions,
             workspace_editions: discovery.workspace_editions,
             sources,
@@ -350,6 +612,39 @@ impl ProjectContext {
             missing_sources,
             modules,
         })
+    }
+
+    fn cargo_target(&mut self, path: &Path) -> rootcause::Result<CargoTarget> {
+        let manifest = path
+            .ancestors()
+            .skip(1)
+            .map(|dir| dir.join("Cargo.toml"))
+            .find(|manifest| manifest.is_file());
+
+        if let Some(error) = manifest.as_ref().and_then(|path| self.metadata_errors.get(path)) {
+            return Err(report!("Could not determine the owning Cargo target").attach(error.to_string()));
+        }
+
+        let root = {
+            let mut roots = self.modules()?.crate_roots(path);
+            let root = roots.next().ok_or_else(|| report!("No owning Cargo target"))?;
+
+            // A suggestion from one placement can silently bind to another item in the other.
+            if roots.next().is_some() {
+                return Err(report!("The file is loaded in multiple module scopes"));
+            }
+
+            root.to_owned()
+        };
+
+        let mut targets = self.targets.iter().filter(|target| target.root == root);
+        let target = targets.next().ok_or_else(|| report!("No owning Cargo target"))?;
+
+        if targets.next().is_some() {
+            return Err(report!("More than one Cargo target owns the file"));
+        }
+
+        Ok(target.clone())
     }
 
     fn modules(&mut self) -> rootcause::Result<&ModuleGraph> {
@@ -483,7 +778,7 @@ fn collect_findings(
 
     let mut findings = Vec::new();
 
-    for rule in rules.iter() {
+    for rule in rules.source() {
         let plan = rule.analyze(&mut ctx)?;
 
         findings.extend(plan.into_findings().into_iter().map(|finding| RuleFinding {
@@ -491,8 +786,6 @@ fn collect_findings(
             finding,
         }));
     }
-
-    findings.sort_by_key(|finding| (finding.finding.position.line, finding.finding.position.column));
 
     Ok(findings)
 }
@@ -514,7 +807,7 @@ mod tests {
     fn test_path_anchoring_when_graph_is_deferred_resolves_on_the_first_analysis() {
         let (_directory, root, mut project) = project();
         let rules = SelectedRules::try_from(vec!["path-anchoring".to_owned()]).unwrap();
-        let rule = rules.iter().next().unwrap();
+        let rule = rules.source().next().unwrap();
         let source = "mod child; use self::child::Item;";
         let file = syn::parse_file(source).unwrap();
         project.update(&root, source, &file).unwrap();
@@ -631,7 +924,7 @@ mod tests {
 
         std::fs::write(directory.path().join("child.rs"), "").unwrap();
         let root = std::fs::canonicalize(root).unwrap();
-        let project = ProjectContext::load(std::slice::from_ref(&root), true, Mode::Write).unwrap();
+        let project = ProjectContext::load(std::slice::from_ref(&root), true, Mode::Write, false).unwrap();
 
         (directory, root, project)
     }

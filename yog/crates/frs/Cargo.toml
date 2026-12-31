@@ -11,6 +11,18 @@ keywords = ["rust", "cargo", "maintenance", "cli"]
 categories = ["command-line-utilities", "development-tools"]
 include = ["src/**/*", "help.txt", "help/**/*"]
 
+[package.metadata.rust-analyzer]
+rustc_private = true
+
+[features]
+rsl-dylint = []
+
+[[example]]
+name = "rsl_lints"
+path = "src/cmds/rsl/dylint_lib.rs"
+crate-type = ["cdylib"]
+required-features = ["rsl-dylint"]
+
 [dependencies]
 bbtree = { workspace = true }
 git2 = { workspace = true }
@@ -26,6 +38,7 @@ syn = { version = "3", features = ["full", "visit"] }
 ytil_sys = { workspace = true }
 
 [dev-dependencies]
+dylint_linting = "=6.8.0"
 insta = { workspace = true }
 rstest = { workspace = true }
 tempfile = { workspace = true }

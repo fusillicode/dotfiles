@@ -1,8 +1,8 @@
-//! Rules analyze one source snapshot, independently of the CLI mode.
+//! Register rule names and documentation and select rules for the source and compiler passes.
 //!
-//! To add a rule, add its file, declare its module here, and add it to `RULES`. The file declares its
-//! change data, implements `RuleChange` to describe it, and owns its skip reasons and edit planning.
-//! `Rule::analyze` returns the plan; the engine alone applies edits or collects findings.
+//! Each rule owns its edit planning and explanations. Source rules return a plan from
+//! `SourceRule::analyze`. Dylint rules register a compiler lint that emits findings and suggestions.
+//! The engine applies edits and collects findings for both backends.
 //! No rule-specific types or reason codes belong in the engine, analysis layer, or renderer.
 //! Embed one Markdown file per rule. Its first line is the summary for `rsl list`.
 
@@ -11,7 +11,7 @@ use call_qualification_rule::CallQualificationRule;
 use early_return_rule::EarlyReturnRule;
 use import_aliasing_rule::ImportAliasingRule;
 use item_ordering_rule::ItemOrderingRule;
-use item_qualification_rule::ItemQualificationRule;
+use item_qualification_registration::ITEM_QUALIFICATION_RULE;
 use message_case_rule::MessageCaseRule;
 use path_anchoring_rule::PathAnchoringRule;
 use rootcause::Report;
@@ -27,28 +27,58 @@ mod common;
 mod early_return_rule;
 mod import_aliasing_rule;
 mod item_ordering_rule;
-mod item_qualification_rule;
+#[path = "rules/item_qualification_rule/registration.rs"]
+mod item_qualification_registration;
 mod message_case_rule;
 mod path_anchoring_rule;
 mod visibility_rule;
 
-pub static BLANK_LINES_RULE: &dyn Rule = &BlankLinesRule;
+pub static BLANK_LINES_RULE: &dyn SourceRule = &BlankLinesRule;
+
+#[derive(Clone, Copy)]
+pub enum Rule {
+    Source(&'static dyn SourceRule),
+    Dylint(DylintRule),
+}
+
+impl Rule {
+    pub fn id(&self) -> &'static str {
+        match self {
+            Self::Source(rule) => rule.id(),
+            Self::Dylint(rule) => rule.id,
+        }
+    }
+
+    pub fn documentation(&self) -> &'static str {
+        match self {
+            Self::Source(rule) => rule.documentation(),
+            Self::Dylint(rule) => rule.documentation,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct DylintRule {
+    pub id: &'static str,
+    pub documentation: &'static str,
+    pub lint: &'static str,
+}
 
 /// Registry order resolves paths and aliases before imports and calls, then orders the resulting items.
-static RULES: &[&dyn Rule] = &[
-    &PathAnchoringRule,
-    &ImportAliasingRule,
-    &CallQualificationRule::Standalone,
-    &ItemQualificationRule,
-    &VisibilityRule,
-    &ItemOrderingRule,
-    &MessageCaseRule::Error,
-    &MessageCaseRule::Log,
-    &EarlyReturnRule,
-    BLANK_LINES_RULE,
+static RULES: &[Rule] = &[
+    Rule::Source(&PathAnchoringRule),
+    Rule::Source(&ImportAliasingRule),
+    Rule::Source(&CallQualificationRule::Standalone),
+    ITEM_QUALIFICATION_RULE,
+    Rule::Source(&VisibilityRule),
+    Rule::Source(&ItemOrderingRule),
+    Rule::Source(&MessageCaseRule::Error),
+    Rule::Source(&MessageCaseRule::Log),
+    Rule::Source(&EarlyReturnRule),
+    Rule::Source(BLANK_LINES_RULE),
 ];
 
-pub trait Rule: Send + Sync {
+pub trait SourceRule: Send + Sync {
     fn id(&self) -> &'static str;
 
     fn documentation(&self) -> &'static str;
@@ -64,35 +94,53 @@ pub trait Rule: Send + Sync {
 
 pub enum SelectedRules {
     All,
-    Only(Vec<&'static dyn Rule>),
+    Only(Vec<Rule>),
     Modified,
 }
 
 impl SelectedRules {
-    pub fn before_rustfmt(&self) -> impl Iterator<Item = &'static dyn Rule> + '_ {
+    pub fn before_rustfmt(&self) -> impl Iterator<Item = &'static dyn SourceRule> + '_ {
         let selected = |id| self.iter().any(|rule| rule.id() == id);
         let calls = CallQualificationRule::Standalone.id();
         let aliases = ImportAliasingRule.id();
         let pair = selected(aliases) && selected(calls);
 
-        self.iter().filter_map(move |rule| {
+        self.source().filter_map(move |rule| {
             if rule.id() == BLANK_LINES_RULE.id() || (pair && rule.id() == aliases) {
                 return None;
             }
 
             if pair && rule.id() == calls {
-                return Some(&CallQualificationRule::WithAliases as &dyn Rule);
+                return Some(&CallQualificationRule::WithAliases as &dyn SourceRule);
             }
 
             Some(rule)
         })
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &'static dyn Rule> + '_ {
-        let rules: &[_] = match self {
+    pub fn source(&self) -> impl Iterator<Item = &'static dyn SourceRule> + '_ {
+        self.iter().filter_map(|rule| match rule {
+            Rule::Source(source) => Some(source),
+            Rule::Dylint(_) => None,
+        })
+    }
+
+    pub fn dylint(&self) -> impl Iterator<Item = DylintRule> + '_ {
+        self.iter().filter_map(|rule| match rule {
+            Rule::Source(_) => None,
+            Rule::Dylint(dylint) => Some(dylint),
+        })
+    }
+
+    pub fn has_dylint(&self) -> bool {
+        self.dylint().next().is_some()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = Rule> + '_ {
+        let rules = match self {
             Self::All => RULES,
             Self::Only(rules) => rules,
-            Self::Modified => &[&VisibilityRule],
+            Self::Modified => &[Rule::Source(&VisibilityRule)],
         };
 
         rules.iter().copied()
@@ -121,9 +169,9 @@ impl TryFrom<Vec<String>> for SelectedRules {
     }
 }
 
-pub fn lookup(id: &str) -> rootcause::Result<&'static dyn Rule> {
+pub fn lookup(id: &str) -> rootcause::Result<Rule> {
     RULES.iter().copied().find(|rule| rule.id() == id).ok_or_else(|| {
-        let available: Vec<_> = RULES.iter().map(|rule| rule.id()).collect();
+        let available: Vec<_> = RULES.iter().map(Rule::id).collect();
 
         report!("Unknown rsl rule")
             .attach(format!("rule={id}"))

@@ -27,7 +27,7 @@ use crate::cmds::rsl::analysis::FixBlockReason;
 use crate::cmds::rsl::analysis::RuleChange;
 use crate::cmds::rsl::analysis::RulePlan;
 use crate::cmds::rsl::engine::FileContext;
-use crate::cmds::rsl::rules::Rule;
+use crate::cmds::rsl::rules::SourceRule;
 use crate::cmds::rsl::rules::common;
 use crate::cmds::rsl::rules::common::ImportError;
 use crate::cmds::rsl::rules::common::import_resolution;
@@ -37,7 +37,7 @@ use crate::cmds::rsl::rules::common::module_idx::ModuleScope;
 
 pub struct ImportAliasingRule;
 
-impl Rule for ImportAliasingRule {
+impl SourceRule for ImportAliasingRule {
     fn id(&self) -> &'static str {
         "import-aliasing"
     }

@@ -14,6 +14,8 @@ Follow [repo work](../repo-work.md) for all Rust-affecting inputs, including doc
 
 Run `frs rsl` before Rust checks. Repeat after further Rust edits. Inspect its changes and rerun affected checks if behavior changed.
 
+Run Clippy and tests independently of `frs rsl` coverage. Resolve confirmed `frs rsl` violations before completion.
+
 ## Checks
 
 1. Target affected packages and direct dependents with explicit package and target selectors. Use default features unless optional features are affected. Justify broader coverage by impact.

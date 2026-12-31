@@ -11,7 +11,7 @@ Files:
                            New files get all rules. Modified files and detected renames get visibility only.
 
 Options:
-  --mode write|report      Write fixes and run rustfmt (default), or report without changing files.
+  --mode write|report      Write fixes and run rustfmt (default), or report without applying fixes.
   --new                    Select only untracked and newly staged files. Excludes detected renames.
   --rules ID[,ID...]       Override the default rules for every selected file. May be repeated.
   --verbose                Also show available fixes and skipped changes.
@@ -19,9 +19,11 @@ Options:
 
 Writes leave the Git index unchanged. Visibility fixes can widen public APIs or break re-exports.
 Preview changes with --mode report --verbose.
+Even in report mode, item-qualification runs Cargo and can execute build scripts and procedural macros.
+Use it only in trusted projects. An incomplete warning means the rule could not check a file.
 
 Exit status:
-  0                        No violations. Skipped changes alone do not fail.
+  0                        No violations. Skipped changes and incomplete checks alone do not fail.
   Nonzero                  Violations, invalid arguments or processing errors.
 
 Examples:

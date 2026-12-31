@@ -5,8 +5,8 @@ use std::process::Command;
 use git2::Repository;
 use git2::Signature;
 
-const ORIGINAL: &str = "fn run(_: std::path::PathBuf) {}\n";
-const REWRITTEN: &str = "use std::path::PathBuf;\nfn run(_: PathBuf) {}\n";
+const ORIGINAL: &str = "fn run() {\n    log::info!(\"ready\");\n}\n";
+const REWRITTEN: &str = "fn run() {\n    log::info!(\"Ready\");\n}\n";
 
 fn repository_with_files(root: &Path, files: &[(&str, &str)]) -> rootcause::Result<Repository> {
     let repository = Repository::init(root)?;
@@ -125,7 +125,7 @@ fn test_rsl_when_selecting_fixtures_applies_the_usual_git_rules() {
     let existing = fixtures.join("existing.rs");
     let added = fixtures.join("new.rs");
     let data = fixtures.join("input.rs.in");
-    let input = "fn  run(_: std::path::PathBuf) {}\n";
+    let input = "fn  run(){log::info!(\"ready\");}\n";
 
     for path in [&existing, &added, &data] {
         fs::write(path, input).unwrap();
@@ -145,7 +145,7 @@ fn test_rsl_when_selecting_fixtures_applies_the_usual_git_rules() {
 
 #[rstest::rstest]
 #[case::default_rules(&[], ORIGINAL)]
-#[case::selected_rule(&["--rules", "item-qualification"], REWRITTEN)]
+#[case::selected_rule(&["--rules", "log-message-case"], REWRITTEN)]
 fn test_rsl_when_git_selects_all_uncommitted_files_and_preserves_the_index(
     #[case] options: &[&str],
     #[case] existing: &str,
@@ -161,8 +161,8 @@ fn test_rsl_when_git_selects_all_uncommitted_files_and_preserves_the_index(
             ("partial.rs", "fn old() {}\n"),
             ("clean.rs", ORIGINAL),
             ("deleted.rs", "fn deleted() {}\n"),
-            ("renamed.rs", "fn  moved(_: std::path::PathBuf) {}\n"),
-            ("staged-rename.rs", "fn  staged_move(_: std::path::PathBuf) {}\n"),
+            ("renamed.rs", "fn  moved(){log::info!(\"ready\");}\n"),
+            ("staged-rename.rs", "fn  staged_move(){log::info!(\"ready\");}\n"),
             ("staged-delete.rs", "fn staged_delete() {}\n"),
             (".gitignore", "ignored.rs\nignored-dir/\n"),
         ],
@@ -198,12 +198,21 @@ fn test_rsl_when_git_selects_all_uncommitted_files_and_preserves_the_index(
         .current_dir(root.join("nested"))
         .arg("rsl")
         .args(options)
+        .env_remove("FRS_RSL_DYLINT_LIB")
         .output()
         .unwrap();
 
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout, Vec::<u8>::new());
-    assert_eq!(output.stderr, Vec::<u8>::new());
+
+    if options.is_empty() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+
+        assert!(stderr.contains("added.rs: incomplete [item-qualification]"), "{stderr}");
+        assert!(!stderr.contains("modified.rs:"), "{stderr}");
+    } else {
+        assert!(output.stderr.is_empty(), "{output:?}");
+    }
 
     for file in ["modified.rs", "staged.rs", "partial.rs"] {
         assert_eq!(fs::read_to_string(root.join(file)).unwrap(), existing, "{file}");
@@ -239,7 +248,7 @@ fn test_rsl_when_git_mixes_modified_and_new_files_only_additions_get_all_rules()
     repository_with_files(root, &[("existing.rs", "fn old() {}\n")]).unwrap();
     let existing = root.join("existing.rs");
     let added = root.join("new.rs");
-    let source = "fn run(p:std::path::PathBuf)->bool{let exists=p.exists();exists}\n";
+    let source = "fn run()->bool{log::info!(\"ready\");let exists=true;exists}\n";
     fs::write(&existing, source).unwrap();
     fs::write(&added, source).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
@@ -249,10 +258,9 @@ fn test_rsl_when_git_mixes_modified_and_new_files_only_additions_get_all_rules()
 
     assert!(output.status.success(), "{output:?}");
 
-    let formatted = "fn run(p: std::path::PathBuf) -> bool {\n    let exists = p.exists();\n    exists\n}\n";
+    let formatted = "fn run() -> bool {\n    log::info!(\"ready\");\n    let exists = true;\n    exists\n}\n";
 
-    let rewritten =
-        "use std::path::PathBuf;\nfn run(p: PathBuf) -> bool {\n    let exists = p.exists();\n\n    exists\n}\n";
+    let rewritten = "fn run() -> bool {\n    log::info!(\"Ready\");\n    let exists = true;\n\n    exists\n}\n";
 
     assert_eq!(fs::read_to_string(&existing).unwrap(), formatted);
     assert_eq!(fs::read_to_string(&added).unwrap(), rewritten);
@@ -265,7 +273,7 @@ fn test_rsl_when_git_mixes_modified_and_new_files_only_additions_get_all_rules()
 }
 
 #[test]
-fn test_rsl_when_reporting_git_defaults_reports_item_qualification_only_for_new_files() {
+fn test_rsl_when_reporting_git_defaults_reports_log_message_case_only_for_new_files() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     repository_with_files(root, &[("existing.rs", "fn old() {}\n")]).unwrap();
@@ -330,8 +338,9 @@ fn test_rsl_when_git_report_preserves_files(#[case] options: &[&str], #[case] re
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
         .current_dir(directory.path())
-        .args(["rsl", "--mode", "report", "--rules", "item-qualification"])
+        .args(["rsl", "--mode", "report", "--rules", "log-message-case"])
         .args(options)
+        .env_remove("FRS_RSL_DYLINT_LIB")
         .output()
         .unwrap();
 
@@ -341,7 +350,7 @@ fn test_rsl_when_git_report_preserves_files(#[case] options: &[&str], #[case] re
     if reports {
         let stdout = String::from_utf8(output.stdout).unwrap();
 
-        assert!(stdout.contains("available [item-qualification]"), "{stdout}");
+        assert!(stdout.contains("available [log-message-case]"), "{stdout}");
     } else {
         assert_eq!(output.stdout, Vec::<u8>::new());
     }
@@ -395,7 +404,7 @@ fn test_rsl_when_git_is_a_literal_path_rewrites_only_explicit_files(
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
         .current_dir(directory.path())
-        .args(["rsl", "--rules", "item-qualification"])
+        .args(["rsl", "--rules", "log-message-case"])
         .args(targets)
         .output()
         .unwrap();
@@ -506,7 +515,7 @@ fn test_rsl_when_git_runs_in_a_linked_worktree_rewrites_only_that_worktree() {
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
         .current_dir(&linked)
-        .args(["rsl", "--rules", "item-qualification"])
+        .args(["rsl", "--rules", "log-message-case"])
         .output()
         .unwrap();
 
@@ -553,7 +562,7 @@ fn test_rsl_when_git_names_are_unusual_preserves_paths_and_skips_symlinks(#[case
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
         .current_dir(root)
-        .args(["rsl", "--rules", "item-qualification"])
+        .args(["rsl", "--rules", "log-message-case"])
         .output()
         .unwrap();
 
@@ -580,7 +589,7 @@ fn test_rsl_when_git_names_are_unusual_preserves_paths_and_skips_symlinks(#[case
 #[case::default(&[], false)]
 #[case::staged(&[], true)]
 #[case::selected(&["--rules", "visibility"], false)]
-#[case::explicit(&["lib.rs"], false)]
+#[case::explicit(&["--rules", "visibility", "lib.rs"], false)]
 #[case::report(&["--mode", "report", "--verbose"], false)]
 #[case::quiet_report(&["--mode", "report"], false)]
 #[case::verbose(&["--verbose"], false)]

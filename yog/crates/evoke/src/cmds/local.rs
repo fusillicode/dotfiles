@@ -9,6 +9,8 @@ use owo_colors::OwoColorize;
 use ytil_sys::dir;
 use ytil_sys::file;
 
+mod rsl;
+
 /// List of binaries that should be copied after building.
 /// NOTE: if a new binary is added this list must be updated!
 const BINS: &[&str] = &[
@@ -86,6 +88,8 @@ pub fn run(args: &mut Vec<String>, stdout: &mut impl Write) -> rootcause::Result
         .args([Some("build"), build_profile].into_iter().flatten())
         .status()?
         .exit_ok()?;
+
+    rsl::install(&bins_path, &cargo_target_path, stdout)?;
 
     for bin in BINS {
         cp(&cargo_target_location.join(bin), &bins_path.join(bin), stdout)?;

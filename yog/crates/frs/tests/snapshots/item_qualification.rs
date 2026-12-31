@@ -17,6 +17,9 @@ pub mod avoid_duplicate_import {
 pub mod conditional_import {
     #[cfg(unix)]
     use a::Thing;
+
+    use crate::a;
+    use crate::b;
     fn run(_: b::Other) {}
 }
 
@@ -140,6 +143,9 @@ pub mod same_module_generic_clash {
 
 pub mod same_name_imports {
     use a::Thing;
+
+    use crate::a;
+    use crate::b;
     fn run(_: Thing, _: b::Thing) {}
 }
 
@@ -183,7 +189,7 @@ pub mod source_visible_macros {
         arbitrary_macro!();
     }
 
-    #[custom_attribute]
+    #[fixture::custom_attribute]
     fn attributed(_: std::time::Instant) {}
 }
 
@@ -262,14 +268,14 @@ pub mod conditional_paths {
 }
 
 pub mod conditional_reuse {
-    #[cfg(test)]
+    #[cfg(all())]
     fn test_only(_: std::time::Duration) {}
 
     fn always(_: std::time::Duration) {}
 }
 
 pub mod conditional_module {
-    #[cfg(test)]
+    #[cfg(all())]
     mod tests {
         fn run(_: std::path::PathBuf) {}
     }
@@ -315,7 +321,7 @@ pub mod trait_bounds {
 }
 
 pub mod qualified_trait_associated_items {
-    fn run<T>(value: T) -> <T as external::Inspect>::Output {
+    fn run<T: external::Inspect>(value: T) -> <T as external::Inspect>::Output {
         <T as external::Inspect>::inspect(value)
     }
 }
@@ -329,6 +335,8 @@ pub mod existing_trait_import {
 }
 
 pub mod ambiguous_associated_function {
+    use crate::legacy as external;
+
     fn run() {
         external::Factory::make();
     }
@@ -371,7 +379,7 @@ pub mod aliased_trait_path {
 }
 
 pub mod normalized_conditional_reuse {
-    #[cfg(test)]
+    #[cfg(all())]
     fn test_only(_: self::domain::Value) {}
 
     fn always(_: domain::Value) {}
@@ -414,8 +422,8 @@ pub mod conditional_trait_import {
 }
 
 pub mod qualified_trait_pattern {
-    fn run<T>(value: T) {
-        let <T as external::Inspect>::Output(_) = value;
+    fn run(value: u8) {
+        let <() as external::Inspect>::TAG = value else { return };
     }
 }
 
@@ -424,4 +432,154 @@ pub mod tuple_struct_type_evidence {
         let external::Wrapper(_) = value.into();
         external::Wrapper::new();
     }
+}
+
+pub mod reexported_type {
+    use crate::api::PathBuf;
+    fn run(_: std::path::PathBuf) {
+        let _ = std::path::PathBuf::new();
+    }
+}
+
+pub mod module_alias_import {
+    use std::path as paths;
+
+    use paths::PathBuf;
+    fn run(_: std::path::PathBuf) {}
+}
+
+pub mod renamed_type {
+    use std::path::PathBuf as FilePath;
+    fn run(_: FilePath, _: std::path::PathBuf) {}
+}
+
+pub mod reexported_items {
+    use crate::api::Ordering;
+    use crate::api::PI;
+    use crate::api::Read;
+    fn run<T: std::io::Read>() -> (std::cmp::Ordering, f64) {
+        (std::cmp::Ordering::Equal, std::f64::consts::PI)
+    }
+}
+
+pub mod shadowed_reexport {
+    use crate::api::PathBuf;
+    fn run<PathBuf>(_: std::path::PathBuf) {}
+}
+
+pub mod different_definition {
+    use crate::PathBuf;
+    fn run(_: PathBuf, _: std::path::PathBuf) {}
+}
+
+pub mod conditional_reexport {
+    #[cfg(all())]
+    use crate::api::PathBuf;
+    fn run(_: std::path::PathBuf) {}
+}
+
+pub mod anonymous_trait {
+    use std::io::Read as _;
+    fn run<T: std::io::Read>() {}
+}
+
+pub mod multiple_aliases {
+    use std::path::PathBuf as FilePath;
+    use std::path::PathBuf as OwnedPath;
+    fn run(_: FilePath, _: OwnedPath, _: std::path::PathBuf) {}
+}
+
+pub mod prefer_original_name {
+    use std::path::PathBuf;
+    use std::path::PathBuf as FilePath;
+    fn run(_: FilePath, _: std::path::PathBuf) {}
+}
+
+pub mod raw_alias {
+    use std::path::PathBuf as r#type;
+    fn run(_: r#type, _: std::path::PathBuf) {}
+}
+
+pub mod absolute_import {
+    use ::std::path::PathBuf;
+    fn run(_: std::path::PathBuf) {}
+}
+
+pub mod unrelated_generic {
+    fn other<PathBuf>(_: PathBuf) {}
+    fn run(_: std::path::PathBuf) {}
+}
+
+pub mod local_shadow {
+    fn run() {
+        {
+            struct PathBuf;
+            let _ = std::path::PathBuf::new();
+        }
+
+        let _ = std::path::PathBuf::new();
+    }
+}
+
+pub mod unrelated_glob {
+    use std::time::*;
+    fn run(_: std::path::PathBuf) {}
+}
+
+pub mod matching_glob {
+    use std::path::*;
+    fn run(_: std::path::PathBuf) {}
+}
+
+pub mod conflicting_glob {
+    use std::sync::atomic::*;
+    fn run(_: std::cmp::Ordering) {}
+}
+
+pub mod ambiguous_globs {
+    use std::cmp::*;
+    use std::sync::atomic::*;
+    fn run(_: std::cmp::Ordering) {}
+}
+
+pub mod unrelated_test_glob {
+    fn run(_: std::path::PathBuf) {}
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn check() {
+            run(Default::default());
+        }
+    }
+}
+
+pub mod observed_by_tests {
+    fn run(_: std::path::PathBuf) {}
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::*;
+
+        fn check(_: PathBuf) {}
+    }
+}
+
+pub mod macro_bindings {
+    m!();
+    fn run(_: std::path::PathBuf, _: std::time::Duration) {}
+}
+
+pub mod local_macro_binding {
+    fn run() {
+        m!();
+        let _ = std::mem::size_of::<std::path::PathBuf>();
+    }
+}
+
+pub mod extern_crate_root {
+    extern crate core as foundation;
+    fn run(_: foundation::time::Duration) {}
 }

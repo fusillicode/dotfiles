@@ -6,17 +6,42 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 
+use rootcause::Report;
 use rootcause::report;
 use serde::Deserialize;
 
 #[derive(Default)]
 pub struct CrateRoots {
     pub roots: Vec<PathBuf>,
+    pub targets: Vec<CargoTarget>,
+    pub metadata_errors: HashMap<PathBuf, Report>,
     pub manifests: Vec<PathBuf>,
     pub editions: HashMap<PathBuf, String>,
     // Each root carries the edition shared by every target in its workspace.
     pub workspace_editions: HashMap<PathBuf, Option<String>>,
     pub has_target_overrides: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct CargoTarget {
+    pub workspace: PathBuf,
+    pub package: String,
+    pub name: String,
+    pub kind: Vec<String>,
+    pub root: PathBuf,
+}
+
+impl CargoTarget {
+    pub fn selector(&self) -> Option<(&str, Option<&str>)> {
+        match self.kind.first()?.as_str() {
+            "lib" | "rlib" | "dylib" | "cdylib" | "staticlib" | "proc-macro" => Some(("--lib", None)),
+            "bin" => Some(("--bin", Some(&self.name))),
+            "test" => Some(("--test", Some(&self.name))),
+            "example" => Some(("--example", Some(&self.name))),
+            "bench" => Some(("--bench", Some(&self.name))),
+            _ => None,
+        }
+    }
 }
 
 impl CrateRoots {
@@ -32,9 +57,11 @@ impl CrateRoots {
     }
 }
 
-pub fn discover(paths: &[PathBuf]) -> rootcause::Result<CrateRoots> {
+pub fn discover(paths: &[PathBuf], allow_incomplete: bool) -> rootcause::Result<CrateRoots> {
     let mut manifests = HashSet::new();
     let mut roots = Vec::new();
+    let mut targets = Vec::new();
+    let mut metadata_errors = HashMap::new();
     let mut editions = HashMap::new();
     let mut workspace_editions = HashMap::new();
     let mut has_target_overrides = false;
@@ -54,13 +81,29 @@ pub fn discover(paths: &[PathBuf]) -> rootcause::Result<CrateRoots> {
             continue;
         }
 
-        let metadata = metadata(&manifest)?;
+        let metadata = match metadata(&manifest) {
+            Ok(metadata) => metadata,
+            Err(error) if allow_incomplete => {
+                metadata_errors.insert(manifest, error);
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+
         let edition = metadata.common_target_edition().map(str::to_owned);
         manifests.insert(metadata.workspace_root.join("Cargo.toml"));
 
         for package in metadata.packages {
             for target in package.targets {
                 if let Ok(root) = target.src_path.canonicalize() {
+                    targets.push(CargoTarget {
+                        workspace: metadata.workspace_root.clone(),
+                        package: package.id.clone(),
+                        name: target.name,
+                        kind: target.kind,
+                        root: root.clone(),
+                    });
+
                     // A source root can also be shared by different workspaces.
                     let shared = workspace_editions.entry(root).or_insert_with(|| edition.clone());
 
@@ -84,9 +127,13 @@ pub fn discover(paths: &[PathBuf]) -> rootcause::Result<CrateRoots> {
 
     roots.sort();
     roots.dedup();
+    targets.sort();
+    targets.dedup();
 
     Ok(CrateRoots {
         roots,
+        targets,
+        metadata_errors,
         manifests: manifests.into_iter().collect(),
         editions,
         workspace_editions,
@@ -138,6 +185,7 @@ impl Metadata {
 
 #[derive(Deserialize)]
 struct Package {
+    id: String,
     manifest_path: PathBuf,
     edition: String,
     targets: Vec<Target>,
@@ -145,6 +193,8 @@ struct Package {
 
 #[derive(Deserialize)]
 struct Target {
+    name: String,
+    kind: Vec<String>,
     src_path: PathBuf,
     edition: String,
 }

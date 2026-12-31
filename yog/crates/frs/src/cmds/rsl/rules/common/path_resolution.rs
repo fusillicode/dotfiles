@@ -41,13 +41,6 @@ pub fn is_non_fn_call_path(parts: &[String]) -> bool {
     parts.last().is_some_and(|name| is_type_name(name))
 }
 
-pub fn is_import_style_path(parts: &[String]) -> bool {
-    !has_primitive_type_root(parts)
-        && parts
-            .first()
-            .is_some_and(|part| matches!(part.as_str(), "crate" | "self" | "super") || is_module_name(part))
-}
-
 pub fn normalize_path(current_module: &[String], parts: &[String]) -> Vec<String> {
     let mut normalized = current_module.to_vec();
     let mut first_item = 0;
@@ -93,10 +86,6 @@ fn has_primitive_type_root(parts: &[String]) -> bool {
 
     // std::str and std::i64 are modules; std::primitive::str and bare str are types.
     PRIMITIVE_TYPE_NAMES.contains(&primitive.as_str())
-}
-
-fn is_module_name(name: &str) -> bool {
-    name.chars().next().is_some_and(char::is_lowercase)
 }
 
 fn is_type_name(name: &str) -> bool {
