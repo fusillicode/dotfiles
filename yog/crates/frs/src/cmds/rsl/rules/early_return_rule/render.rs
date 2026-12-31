@@ -300,6 +300,7 @@ impl<'s> Renderer<'_, 's> {
                 }
 
                 let arg = Arm::Value(expr).constructor("Some").ok_or(UNSUPPORTED)?;
+
                 return Self::qualified_value(arg, "Self");
             }
             Output::Custom(name) => {

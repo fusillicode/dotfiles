@@ -235,11 +235,13 @@ impl<'ast> Visit<'ast> for Declarations<'ast> {
 
     fn visit_macro(&mut self, mac: &'ast Macro) {
         let mut segments = mac.path.segments.iter().rev();
+
         if segments.next().is_none_or(|s| s.ident.unraw() != "include") {
             return;
         }
 
         let prefix = segments.next().map(|s| s.ident.unraw());
+
         if segments.next().is_none() && prefix.is_none_or(|id| id == "std" || id == "core") {
             self.modules.push(Declaration::Include(mac));
         }

@@ -49,6 +49,7 @@ impl FileContext<'_> {
     pub fn all_workspace_targets_use_edition(&mut self, edition: &str) -> rootcause::Result<bool> {
         self.project.modules()?;
         let project = &self.project;
+
         Ok(project.modules.as_ref().is_some_and(|graph| {
             graph.all_owners_match(self.path, |root| {
                 project.workspace_editions.get(root).and_then(Option::as_deref) == Some(edition)

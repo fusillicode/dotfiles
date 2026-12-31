@@ -376,12 +376,14 @@ fn test_early_return_when_checking_multiple_workspaces_blocks_lifting_for_unreso
 fn test_early_return_when_condition_has_const_argument_rewrites_only_inner_function(#[case] condition: &str) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("lib.rs");
+
     let argument = "{
         const fn enabled(b: bool) -> Option<i32> {
             if b { Some(1) } else { None }
         }
         enabled(true).is_some()
     }";
+
     let source = "
         struct Flag<const B: bool>;
         impl<const B: bool> Flag<B> { const VALUE: bool = B; }
@@ -394,6 +396,7 @@ fn test_early_return_when_condition_has_const_argument_rewrites_only_inner_funct
             if CONDITION { Some(2) } else { None }
         }"
     .replace("CONDITION", &condition.replace("ARG", argument));
+
     fs::write(&path, source).unwrap();
 
     let report = rsl(&path, &["--mode", "report", "--verbose"]).unwrap();

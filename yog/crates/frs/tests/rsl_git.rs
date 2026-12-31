@@ -710,6 +710,7 @@ fn test_early_return_when_file_is_modified_respects_selection(#[case] args: &[&s
         .args(args)
         .output()
         .unwrap();
+
     let modified = fs::read_to_string(path).unwrap();
     let new_file = fs::read_to_string(added).unwrap();
 

@@ -153,18 +153,26 @@ impl Agent {
         let lower = name.to_ascii_lowercase();
 
         if lower.contains("claude") {
-            Some(Self::Claude)
-        } else if lower.contains("cursor") {
-            Some(Self::Cursor)
-        } else if lower.contains("codex") {
-            Some(Self::Codex)
-        } else if lower.contains("gemini") {
-            Some(Self::Gemini)
-        } else if lower.contains("opencode") {
-            Some(Self::Opencode)
-        } else {
-            None
+            return Some(Self::Claude);
         }
+
+        if lower.contains("cursor") {
+            return Some(Self::Cursor);
+        }
+
+        if lower.contains("codex") {
+            return Some(Self::Codex);
+        }
+
+        if lower.contains("gemini") {
+            return Some(Self::Gemini);
+        }
+
+        if lower.contains("opencode") {
+            return Some(Self::Opencode);
+        }
+
+        None
     }
 }
 

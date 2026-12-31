@@ -63,6 +63,7 @@ pub fn discover(paths: &[PathBuf]) -> rootcause::Result<CrateRoots> {
                 if let Ok(root) = target.src_path.canonicalize() {
                     // A source root can also be shared by different workspaces.
                     let shared = workspace_editions.entry(root).or_insert_with(|| edition.clone());
+
                     if *shared != edition {
                         *shared = None;
                     }
@@ -130,6 +131,7 @@ impl Metadata {
     fn common_target_edition(&self) -> Option<&str> {
         let mut targets = self.packages.iter().flat_map(|package| &package.targets);
         let edition = targets.next()?.edition.as_str();
+
         targets.all(|target| target.edition == edition).then_some(edition)
     }
 }

@@ -119,14 +119,18 @@ impl<T: AsRef<str>> From<T> for BufferKind {
         let str = value.as_ref();
 
         if str.starts_with("term://") {
-            Self::Term
-        } else if str.starts_with("Grug FAR") {
-            Self::GrugFar
-        } else if str.starts_with("[No Name]") {
-            Self::NoName
-        } else {
-            Self::Path
+            return Self::Term;
         }
+
+        if str.starts_with("Grug FAR") {
+            return Self::GrugFar;
+        }
+
+        if str.starts_with("[No Name]") {
+            return Self::NoName;
+        }
+
+        Self::Path
     }
 }
 
