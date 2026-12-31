@@ -2,8 +2,17 @@ Group types with their implementations and place private helpers after a caller.
 
 ## Why
 
-Reading the caller first gives context for its helpers. The rule orders each
-file, inline module and inherent implementation separately.
+Read a module from its public operations down to their implementation.
+A caller shows why a private helper exists before the reader reaches its
+body. Keeping a type beside its implementations also puts its data and the
+operations on that data in one place.
+
+In a test module, the tests play the same role as public operations.
+They show the behavior under test before the details of fixture setup.
+
+## How it works
+
+The rule orders each file, inline module and inherent implementation separately.
 
 - Start with extern crates, imports, external module declarations, global assembly,
   constants and statics, then type aliases and the remaining definitions.
@@ -11,7 +20,8 @@ file, inline module and inherent implementation separately.
   Prefer wider visibility first within a group. Keep mutually recursive helpers together.
 - Within a section, place a shared private helper after the first public caller
   in source order. If no caller is public, use the first caller. Other callers
-  can appear after the helper.
+  can appear after the helper. The rule infers calls from syntax and only
+  considers names unique in the current scope. It does not expand macros.
 - Put test functions after ordinary definitions in production code. Inside
   `#[cfg(test)]` modules and their children, put tests before helper functions.
   The rule recognizes attribute path segments such as `test`, `rstest` and

@@ -2,11 +2,20 @@ Use private or plain pub in every selected file.
 
 ## Why
 
-Keep visibility simple. Remove `pub(self)` and `pub(in self)` because both mean
-private. Replace other restrictions with `pub`, even on existing declarations.
+Use one spelling for items private to their module and one for items shared
+beyond it. A reader can see that distinction without working out which
+ancestor `pub(super)` or `pub(in ...)` refers to.
 
-This can expand public APIs, change macro inputs or break compilation. For example, `pub use` cannot
-re-export a crate-private item outside its crate. Preview changes with
+## How it works
+
+The rule checks the whole selected file, including unchanged declarations.
+It removes `pub(self)` and `pub(in self)` because both already mean private.
+It widens every other restriction to `pub`. The enclosing modules still
+limit which paths are accessible.
+
+Widening can expand a public API, change macro inputs or break a build.
+For example, changing `pub(crate) use` to `pub use` fails if the imported
+item is only visible within the crate. Preview with
 `frs rsl --rules visibility --mode report --verbose` and check the build afterward.
 
 ## Before
@@ -30,7 +39,10 @@ pub struct Record {
 ## What stays unchanged
 
 Private and plain `pub` declarations stay as written. The rule skips macro bodies
-and invocation tokens. Under derives or unknown attributes, the rule still
-widens non-self restrictions to `pub`. It leaves `pub(self)` and `pub(in self)`
-for manual review because macros can depend on explicit visibility. Each such
-violation prints one line and causes exit status 1, including in report mode.
+and invocation tokens.
+
+A derive or unknown attribute on a declaration or an enclosing item can
+make explicit visibility significant to a macro. The rule keeps `pub(self)`
+and `pub(in self)` in those cases and still widens other restrictions.
+Each case needing manual review prints a violation and causes exit status 1,
+even in report mode without `--verbose`.

@@ -2,10 +2,19 @@ Import items such as types and use their short names.
 
 ## Why
 
-A single import keeps long paths out of signatures and expressions. The rule
-looks for the first capitalized name after a module prefix. It reuses a
-matching import or adds one. It can also shorten the type prefix of an
-associated path when it can identify the type.
+In a signature like `fn load(path: PathBuf)`, the type name tells the
+reader what the function takes. Repeating `std::path::` at each use makes
+the signature longer without adding much information. For a common name
+like `Result`, the qualifier in `io::Result` helps distinguish it from
+other result types.
+
+## How it works
+
+The rule looks for the first capitalized name after a module prefix.
+It reuses a matching import or adds one. A return type of `std::path::PathBuf`
+gives the rule enough evidence to shorten both the return type and a call
+to `std::path::PathBuf::new()` in the body. The call alone leaves open
+whether `PathBuf` names a type or a module.
 
 ## Before
 
@@ -26,9 +35,7 @@ fn load(path: PathBuf) {}
 - Paths inside attributes or macros and paths starting with `::`, `crate::` or
   `super::`. When `path-anchoring` rewrites a path to start with `crate::`,
   `item-qualification` leaves that path qualified.
-- Ordinary function calls belong to `call-qualification`. To add an import for
-  `external::Factory` in `external::Factory::make()`, the rule needs evidence
-  that `Factory` names a type.
+- Ordinary function calls belong to `call-qualification`.
 - The rule avoids name conflicts and new imports of known traits, which could
   change method lookup.
 - An item with `#[cfg]` or `#[cfg_attr]` can reuse an existing import or one

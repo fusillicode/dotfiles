@@ -2,17 +2,29 @@ Separate assertion groups, multiline statements, final expressions and imports b
 
 ## Why
 
-A blank line makes it easier to see where setup ends and checks begin.
-Consecutive assertions read as a single group, even when one spans several lines.
+In a test, a gap before the assertions separates the action from the checks.
+Keeping consecutive assertions together shows which checks describe the
+same result. A gap after them makes the next action easy to spot.
 
-The rule adds space on both sides of a group. It recognizes standalone
+In other blocks, spacing helps a reader find the result after a long
+statement. At module scope, it separates names brought into scope by
+`use` from modules declared with `mod`.
+
+## How it works
+
+The rule adds a blank line between an assertion group and each neighboring
+statement. It recognizes standalone
 `assert!`, `assert_*!` and their `debug_` variants, plus functions and methods
 named `assert_*`. Qualified paths and outer `?`, `.await` and `.await?` count too.
 
-It also separates multiline statements from their neighbors and puts space
-before a block's final expression, final `return` or final macro without a
-semicolon. It separates a `use` immediately followed by a `mod`. Leading
-comments stay with the next statement. Trailing comments stay on their line.
+It also adds a blank line in these places.
+
+- Around multiline statements, except between consecutive assertions.
+- Before a block's final expression or macro without a semicolon, or a
+  final `return` with or without a semicolon.
+- Between a `use` and an immediately following `mod`, including inside a block.
+
+Leading comments stay with the next statement. Trailing comments stay on their line.
 
 ## Before
 

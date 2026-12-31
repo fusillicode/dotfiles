@@ -1,4 +1,6 @@
-//! The `frs rsl` command and its command-line interface.
+//! `list` and `explain` read embedded rule docs before file selection, so both work
+//! outside Git and never run rustfmt. Report mode also skips rustfmt.
+//! Violations always print and cause exit status 1, even without `--verbose`.
 
 use std::ffi::OsString;
 use std::io::Write;

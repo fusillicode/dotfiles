@@ -1,66 +1,30 @@
-Rewrite or inspect Rust files using personal source preferences.
+Rewrite or inspect Rust files.
 
 Usage:
-  frs rsl list             Show all rule IDs and summaries.
-  frs rsl explain ID       Show a rule's examples, rationale and exceptions.
+  frs rsl list             Show rule IDs and summaries.
+  frs rsl explain ID       Show examples, rationale and exceptions for one rule.
   frs rsl [--mode write|report] [--verbose] [--rules ID[,ID...]]... [--new | [--] FILE...]
 
-Arguments:
-  FILE                     Rust source file to inspect or rewrite. May be repeated.
-                           Use -- before a file named list or explain.
-                           With no files, select staged, unstaged, and untracked Rust files from Git.
+Files:
+  FILE...                  Apply all rules by default. Use -- before list, explain or paths starting with -.
+  No paths                 Select staged, unstaged and untracked .rs files across the Git repository.
+                           New files get all rules. Modified files and detected renames get visibility only.
 
 Options:
-  --mode write|report      Write fixes, or inspect selected rules without running rustfmt (default: write).
-  --new                    Select untracked and newly staged Rust files only. Excludes detected renames.
-  --verbose                Also print available fixes and skipped changes.
-  --rules ID[,ID...]       Apply selected rules to every selected file, including existing files.
-                           May be repeated to select more rules.
-  --help                   Show this help text.
-  --                       Treat remaining arguments as file paths.
+  --mode write|report      Write fixes and run rustfmt (default), or report without changing files.
+  --new                    Select only untracked and newly staged files. Excludes detected renames.
+  --rules ID[,ID...]       Override the default rules for every selected file. May be repeated.
+  --verbose                Also show available fixes and skipped changes.
+  --help                   Show this help.
 
-The list and explain commands work outside Git and never format files.
-For rewrites and reports without file paths, rsl reads Git status for the whole enclosing repository,
-even when invoked from a subdirectory. It selects existing regular .rs files with uncommitted changes.
-Files in untracked directories are included. Unchanged, deleted, ignored, conflicted, and symbolic-link files are skipped.
-By default, Git additions and untracked files get all custom rules. Modified files and detected
-renames get rustfmt and the visibility check. Explicit paths get all rules by default.
-Report mode inspects only the applicable custom rules and never runs rustfmt.
-
-Visibility checks every declaration in selected files, including unchanged declarations.
-Write mode removes pub(self) and pub(in self) and changes other restrictions to pub.
-This can expand public APIs or break re-exports. Preview with --mode report --verbose.
-Under derives or unknown attributes, self visibility stays for manual review. These violations
-print even without --verbose and cause exit status 1. See frs rsl explain visibility.
-
-Git selection trade-offs:
-  Renames are detected once per invocation. RSL keeps no history. Formatting can change an
-  unstaged move enough that the next run sees a new file and applies all custom rules.
-  Staging the rename before formatting keeps the original move visible in the index.
-
-  Git selection treats .rs test fixtures like any other Rust file. Formatting can erase
-  deliberately unusual input. To preserve exact bytes, store the fixture as .rs.in and
-  copy it to a temporary .rs file in the test.
-
-Writes leave the Git index unchanged. Each batch runs rustfmt without following child modules.
-New files, explicit paths and files selected with --rules finish with blank-lines.
-After changes, rsl rechecks the selection and reformats only files with new edits.
-If rustfmt fails, the whole batch may retain unfinished edits.
-Rustfmt uses the Cargo target or package edition when available. Otherwise it chooses the edition.
-rsl loads workspace modules only when resolving paths or determining editions.
-If discovery fails, earlier writes remain on disk.
-Rustfmt exclusions apply only to rustfmt. The selected rsl rules still run.
+Writes leave the Git index unchanged. Visibility fixes can widen public APIs or break re-exports.
+Preview changes with --mode report --verbose.
 
 Exit status:
-  0                        Completed without violations. Skipped changes alone do not fail.
-  Nonzero                  Visibility violations, invalid arguments, processing failure or unstable edits.
+  0                        No violations. Skipped changes alone do not fail.
+  Nonzero                  Violations, invalid arguments or processing errors.
 
 Examples:
-  frs rsl explain blank-lines
-  frs rsl
-  frs rsl --new
-  frs rsl --rules blank-lines -- src/lib.rs
-  frs rsl src/main.rs src/lib.rs
-  frs rsl --mode report --verbose src/main.rs
-  frs rsl --rules item-ordering,path-anchoring src/main.rs
-  frs rsl -- -example.rs
+  frs rsl explain visibility
+  frs rsl --mode report --verbose
+  frs rsl --rules item-ordering,path-anchoring -- src/main.rs

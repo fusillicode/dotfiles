@@ -1,5 +1,16 @@
 //! Resolve the formatting policy once, before any writes can change Git's rename detection.
 //! Explicit paths and explicit rules override the default for existing files.
+//!
+//! Git selection covers the whole working tree, even from a subdirectory. It includes
+//! untracked directories and skips unchanged, deleted, ignored and conflicted files,
+//! symlinks and other non-regular files. Writes leave the index untouched.
+//!
+//! Each run detects renames independently. Formatting an unstaged move can reduce
+//! similarity enough for the next run to treat it as new and apply all rules.
+//! Staging the rename first preserves the original move in the index.
+//!
+//! Git selection includes `.rs` fixtures. To preserve deliberate formatting, store
+//! fixtures as `.rs.in` and copy them to temporary `.rs` files in tests.
 
 use std::fs;
 use std::io::ErrorKind;

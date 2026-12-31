@@ -2,14 +2,21 @@ Capitalize literal log messages in trace!, debug!, info!, warn! and error!.
 
 ## Why
 
-Consistent capitalization makes log messages easier to scan while field names
-and values keep their original spelling.
+A log line mixes a human-readable message with metadata. A consistent
+opening capital helps readers scan the messages. Field names and values
+may be used in queries, so their spelling matters.
 
-The rule matches the final macro name, including qualified calls. It scans
-comma- or semicolon-separated arguments for the first standalone literal or
-macro expression. It uppercases a lowercase initial character in a string or
-a `format!` template, including Unicode. An escaped initial character can
-cause the literal to be re-escaped.
+## How it works
+
+The last name in the macro path determines the match, so `tracing::warn!`
+and `log::warn!` both count. Unlike an error macro, a log macro can put
+fields before the message.
+
+The rule scans arguments separated by top-level commas or semicolons.
+It stops at the first standalone literal or macro call. If that is a string
+or a `format!` with a literal template, it uppercases a lowercase first
+character using Unicode casing. An escaped initial character can cause
+the literal to be re-escaped.
 
 ## Before
 

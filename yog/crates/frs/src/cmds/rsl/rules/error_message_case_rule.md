@@ -2,12 +2,20 @@ Capitalize literal error messages in #[error], report!, bail! and anyhow!.
 
 ## Why
 
-Consistent capitalization makes errors easier to scan in logs.
+An error can appear on its own in a CLI or a log. Give it the same opening
+capital whether it comes from an error type or a macro. The caller can then
+display the message as written.
 
-The rule checks the first token of `#[error(...)]` and the first argument of
-`report!`, `bail!` and `anyhow!`, including qualified macro names. It uppercases
-a lowercase initial character, including Unicode. In macro arguments it also
-recognizes `format!` templates, references, parentheses and block tail expressions.
+## How it works
+
+In `#[error(...)]`, the first token must be a string literal. For `report!`,
+`bail!` and `anyhow!`, only the first argument can supply the message.
+For example, in `bail!("{}", "missing file")`, the second string is data.
+
+The rule matches the last name in a macro path, so `anyhow::bail!` counts.
+It looks through references, parentheses and block tails for a string or a
+`format!` template. It uppercases only a lowercase first character, using
+Unicode casing.
 
 ## Before
 

@@ -1,5 +1,7 @@
 //! Write mode applies selected rewrites before rustfmt. By default, modified and renamed
 //! Git files get only the visibility rule and rustfmt. All other selections finish with blank-lines.
+//! Explicit `--rules` selections also finish with blank-lines, even on existing files.
+//! Rustfmt exclusions do not suppress RSL rules.
 //! Plan aliases and calls together because qualifying a call can free an alias.
 //! Report mode inspects the input without writing. Write mode reports on the final output.
 //!
@@ -10,7 +12,9 @@
 //! Reformat only files with new edits, including spacing changes made after rustfmt.
 //!
 //! Stop when output is unchanged. To bound cycles, fail if rules still produce edits after
-//! three formatting passes. Earlier writes stay on disk.
+//! three formatting passes. A discovery error leaves earlier writes on disk.
+//! We save the entire batch before running rustfmt, so a rustfmt failure can leave
+//! every file in that batch partially processed.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -303,6 +307,8 @@ impl ProjectContext {
         let mut roots = Vec::new();
         let mut modules = Some(ModuleGraph::default());
 
+        // Only path resolution and target-specific editions need workspace modules.
+        // Defer traversal until a rule needs it unless editions require module ancestry.
         if !discovery.roots.is_empty() && (needs_modules || discovery.has_target_overrides) {
             modules = if discovery.needs_ancestry_for_editions(paths) {
                 Some(discover_modules(&discovery.roots, &mut sources, &mut missing_sources)?)
@@ -339,6 +345,8 @@ impl ProjectContext {
         }
     }
 
+    // Prefer a target edition shared by all owning targets, then the package
+    // edition. Without either, let rustfmt choose its default.
     fn edition(&self, path: &Path) -> Option<&str> {
         if let Some(edition) = self.editions.get(path) {
             return Some(edition);

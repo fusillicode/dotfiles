@@ -2,11 +2,22 @@ Replace self:: and super:: prefixes with paths from the crate root.
 
 ## Why
 
-A path starting at `crate::` names the same module regardless of where you read it.
-The rule uses the file's module location and any enclosing inline modules to
-resolve paths and imports, including repeated `super::` prefixes.
+To read `super::super::Config`, you first have to locate the current
+module and count two levels up. A path from `crate::` gives the same
+reference point in every file. Moving the code that uses the path to a
+different module also leaves the destination clear.
 
-In this example the file is the crate root.
+## How it works
+
+The rule finds the current module from the file and any enclosing inline
+modules. For paths and imports, `self::` starts there and each `super::`
+moves up one level. Inside `crate::settings::ui`, for example,
+`super::Config` becomes `crate::settings::Config`.
+
+The rule also handles explicit paths in visibility restrictions such as
+`pub(in super::super)`. Shorthand `pub(super)` has no `in` path to rewrite.
+
+The file below is the crate root.
 
 ## Before
 

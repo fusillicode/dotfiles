@@ -1,4 +1,7 @@
-//! Widen non-self restrictions to pub. Keep explicit self visibility when macros may depend on it.
+//! Check entire selected files, including unchanged declarations. Widen non-self
+//! restrictions to `pub`, which can expand public APIs or invalidate re-exports.
+//! Remove `pub(self)` and `pub(in self)` unless a derive or unknown attribute might
+//! depend on explicit visibility. Report those cases as violations for manual review.
 
 use proc_macro2::Span;
 use syn::Attribute;

@@ -2,10 +2,19 @@ Call functions through their module and local functions by name.
 
 ## Why
 
-A short module name identifies where a function comes from without repeating
-the full path. A function defined in the current module can be called directly
-when its name is visible. The rule can add a module import and remove a direct
-function import that is no longer needed.
+A bare call like `read_to_string()` looks like a local helper. Writing
+`fs::read_to_string()` tells the reader which module provides it without
+a trip to the imports. The module also distinguishes common verbs such as
+`open` or `read` when several modules use them.
+
+## How it works
+
+For a function in the current module, the rule shortens `self::helper()`
+to `helper()` when both names resolve to the same function. A parameter
+named `helper`, for example, would make that change unsafe.
+
+For an imported function, the rule can reuse or add a module import,
+qualify the call and remove the unused function import.
 
 ## Before
 
@@ -31,5 +40,5 @@ fn load() {
 
 - Method calls and calls through local bindings. A shadowed local function keeps its qualifier.
 - The rule keeps a function import if another reference still needs it, for example a function passed as a value.
-- Ambiguous paths, conditional bindings, conflicting module names and comments in an import
-  can block the rewrite. In write mode, enabling `import-aliasing` also coordinates alias changes.
+- Conditional calls or imports, ambiguous paths, conflicting module names
+  and comments in an import can block the rewrite.
