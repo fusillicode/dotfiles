@@ -1,13 +1,12 @@
-use std::sync::Arc;
 use std::time::Duration;
 
 use muxr_core::AttachRequest;
 use muxr_core::ServerEvent;
 use muxr_transport::ServerConnection;
 use rootcause::report;
-use tokio::sync::Notify;
 use tokio::sync::mpsc::Sender;
-use tokio::task::JoinHandle;
+use tokio::task::JoinError;
+use tokio::task::JoinSet;
 use tokio::time;
 
 use crate::server::ServerConfig;
@@ -20,13 +19,11 @@ const CLIENT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(2);
 pub fn spawn_client_handshake_task(
     connection: ServerConnection,
     handshake_sender: &Sender<SessionClientHandshake>,
-    task_finished_notify: Arc<Notify>,
-    handles: &mut Vec<JoinHandle<rootcause::Result<()>>>,
+    client_tasks: &mut JoinSet<rootcause::Result<()>>,
 ) {
     let handshake_sender = handshake_sender.clone();
 
-    handles.push(tokio::spawn(async move {
-        let _task_finished = TaskFinishedNotify(task_finished_notify);
+    client_tasks.spawn(async move {
         let mut connection = connection;
         let message = read_client_handshake(&mut connection).await?;
 
@@ -39,7 +36,7 @@ pub fn spawn_client_handshake_task(
         }
 
         Ok(())
-    }));
+    });
 }
 
 pub fn spawn_client_session_task(
@@ -47,23 +44,18 @@ pub fn spawn_client_session_task(
     runtime: ClientSessionTaskRuntime,
     connection: ServerConnection,
     attach_request: AttachRequest,
-    task_finished_notify: Arc<Notify>,
-    handles: &mut Vec<JoinHandle<rootcause::Result<()>>>,
+    client_tasks: &mut JoinSet<rootcause::Result<()>>,
 ) {
     let config = config.clone();
 
-    handles.push(tokio::spawn(async move {
-        let _task_finished = TaskFinishedNotify(task_finished_notify);
-
-        runtime.run_client_session(&config, connection, attach_request).await
-    }));
+    client_tasks.spawn(async move { runtime.run_client_session(&config, connection, attach_request).await });
 }
 
-pub async fn join_client_tasks(handles: Vec<JoinHandle<rootcause::Result<()>>>) -> rootcause::Result<()> {
+pub async fn join_client_tasks(mut client_tasks: JoinSet<rootcause::Result<()>>) -> rootcause::Result<()> {
     let mut first_error = None;
 
-    for handle in handles {
-        if let Err(error) = join_client_task(handle).await
+    while let Some(result) = client_tasks.join_next().await {
+        if let Err(error) = client_task_result(result)
             && first_error.is_none()
         {
             first_error = Some(error);
@@ -73,25 +65,8 @@ pub async fn join_client_tasks(handles: Vec<JoinHandle<rootcause::Result<()>>>) 
     first_error.map_or(Ok(()), Err)
 }
 
-pub async fn join_finished_client_tasks(handles: &mut Vec<JoinHandle<rootcause::Result<()>>>) -> rootcause::Result<()> {
-    let mut pending_handles = Vec::new();
-    let mut first_error = None;
-
-    for handle in handles.drain(..) {
-        if handle.is_finished() {
-            if let Err(error) = join_client_task(handle).await
-                && first_error.is_none()
-            {
-                first_error = Some(error);
-            }
-        } else {
-            pending_handles.push(handle);
-        }
-    }
-
-    *handles = pending_handles;
-
-    first_error.map_or(Ok(()), Err)
+pub fn client_task_result(result: Result<rootcause::Result<()>, JoinError>) -> rootcause::Result<()> {
+    result.unwrap_or_else(|error| Err(report!("Server client task panicked").attach(format!("{error}"))))
 }
 
 /// Send one event on a pre-attach connection with the server's bounded write timeout.
@@ -115,26 +90,10 @@ pub enum ConnectionEventSend {
     Sent,
 }
 
-// Client task completion must wake the server even if the task returns an error or panics; otherwise task joins would
-// rely on the old lifecycle poll.
-struct TaskFinishedNotify(Arc<Notify>);
-
-impl Drop for TaskFinishedNotify {
-    fn drop(&mut self) {
-        self.0.notify_one();
-    }
-}
-
 async fn read_client_handshake(connection: &mut ServerConnection) -> rootcause::Result<SessionHandshakeMessage> {
     match time::timeout(CLIENT_HANDSHAKE_TIMEOUT, connection.recv_request()).await {
         Ok(Ok(request)) => Ok(SessionHandshakeMessage::from_first_request(request)),
         Ok(Err(error)) => Err(error),
         Err(_elapsed) => Ok(SessionHandshakeMessage::ClientDisconnected),
     }
-}
-
-async fn join_client_task(handle: JoinHandle<rootcause::Result<()>>) -> rootcause::Result<()> {
-    handle
-        .await
-        .unwrap_or_else(|error| Err(report!("Server client task panicked").attach(format!("{error}"))))
 }

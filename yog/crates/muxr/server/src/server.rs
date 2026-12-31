@@ -20,7 +20,7 @@ use tokio::sync::Notify;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::Receiver;
 use tokio::sync::mpsc::Sender;
-use tokio::task::JoinHandle;
+use tokio::task::JoinSet;
 
 use crate::client::tasks;
 use crate::pane::runtime::PaneRuntimeSetStatus;
@@ -134,7 +134,6 @@ enum ConnectionAccepting {
 
 struct SessionHandshakeContext<'a> {
     client_task_sender: &'a Sender<SessionClientTaskMessage>,
-    client_task_finished_notify: &'a Arc<Notify>,
     config: &'a ServerConfig,
     delete_sessions: &'a Arc<DeleteSessions>,
 }
@@ -181,24 +180,33 @@ async fn serve_prepared_async(config: &ServerConfig) -> rootcause::Result<()> {
     fs::write(&config.paths.pid, process::id().to_string()).context("failed to write muxr server pid")?;
     let initial_size = TerminalSize::new(80, 24)?;
     let pane_exit_notify = Arc::new(Notify::new());
-    let mut runtime = SessionRuntime::spawn(config, &initial_size, Arc::clone(&pane_exit_notify))?;
+    let runtime = SessionRuntime::spawn(config, &initial_size, Arc::clone(&pane_exit_notify))?;
     runtime.persist_metadata(&config.paths)?;
     server::ready(&config.paths);
+
+    run_session_server(config, &listener, &pane_exit_notify, runtime, JoinSet::new()).await
+}
+
+async fn run_session_server(
+    config: &ServerConfig,
+    listener: &ServerListener,
+    pane_exit_notify: &Notify,
+    mut runtime: SessionRuntime,
+    mut client_tasks: JoinSet<rootcause::Result<()>>,
+) -> rootcause::Result<()> {
     let delete_sessions = Arc::new(DeleteSessions::default());
-    let client_task_finished_notify = Arc::new(Notify::new());
     let (handshake_sender, mut handshake_receiver) = mpsc::channel(CLIENT_HANDSHAKE_CHANNEL_LIMIT);
     let (client_task_sender, mut client_task_receiver) = mpsc::channel(1);
 
     let handshake_context = SessionHandshakeContext {
         client_task_sender: &client_task_sender,
-        client_task_finished_notify: &client_task_finished_notify,
         config,
         delete_sessions: &delete_sessions,
     };
 
     let mut accepted_connections = 0_usize;
     let mut accepting_connections = ConnectionAccepting::Accepting;
-    let mut handles = Vec::new();
+    let mut client_task_error = None;
 
     let shutdown_message = loop {
         drain_session_runtime_messages(
@@ -206,28 +214,21 @@ async fn serve_prepared_async(config: &ServerConfig) -> rootcause::Result<()> {
             &handshake_context,
             &mut client_task_receiver,
             &mut handshake_receiver,
-            &mut handles,
+            &mut client_tasks,
         )
         .await?;
 
+        // Reap pane exits before returning a client failure observed by the previous select.
         if let Some(message) = runtime_shutdown_message(&mut runtime, config, &delete_sessions)? {
             break message;
         }
 
-        tasks::join_finished_client_tasks(&mut handles).await?;
+        if let Some(error) = client_task_error.take() {
+            return Err(error);
+        }
 
-        // A handshake task can finish between the first drain and task join; drain again before honoring the
-        // accepted-connection limit so the queued handshake can spawn its attached client.
-        drain_session_runtime_messages(
-            &mut runtime,
-            &handshake_context,
-            &mut client_task_receiver,
-            &mut handshake_receiver,
-            &mut handles,
-        )
-        .await?;
-
-        if accepting_connections == ConnectionAccepting::Draining && handles.is_empty() {
+        // The message drain above handles messages queued by tasks before they were joined.
+        if accepting_connections == ConnectionAccepting::Draining && client_tasks.is_empty() {
             break SessionRuntimeShutdownMessage::AcceptedConnectionLimitReached;
         }
 
@@ -244,22 +245,23 @@ async fn serve_prepared_async(config: &ServerConfig) -> rootcause::Result<()> {
                         &mut runtime,
                         &handshake_context,
                         handshake,
-                        &mut handles,
+                        &mut client_tasks,
                     ).await?;
                 }
+            }
+            Some(result) = client_tasks.join_next() => {
+                client_task_error = tasks::client_task_result(result).err();
             }
             accepted = listener.accept(), if accepting_connections == ConnectionAccepting::Accepting => {
                 self::handle_accepted_connection(
                     config,
                     accepted?,
                     &handshake_sender,
-                    &client_task_finished_notify,
                     &mut accepted_connections,
                     &mut accepting_connections,
-                    &mut handles,
+                    &mut client_tasks,
                 )?;
             }
-            () = client_task_finished_notify.notified() => {}
             () = pane_exit_notify.notified() => {
                 // Pane exit state is sticky in the runtimes; wake up so the next loop iteration can reap it.
             }
@@ -269,20 +271,31 @@ async fn serve_prepared_async(config: &ServerConfig) -> rootcause::Result<()> {
     server::shutdown(shutdown_message.as_str());
     // Shutdown cancels only pre-attach handshakes; while the loop is live they still use bounded backpressure.
     handshake_receiver.close();
-    tasks::join_client_tasks(handles).await?;
+    let join_result = tasks::join_client_tasks(client_tasks).await;
+    let task_result = client_task_error.map_or(join_result, Err);
 
     while let Ok(message) = client_task_receiver.try_recv() {
         runtime.handle_client_task_message(message);
     }
 
-    if matches!(shutdown_message, SessionRuntimeShutdownMessage::DeleteSessionRequested)
+    let cleanup_result = if matches!(shutdown_message, SessionRuntimeShutdownMessage::DeleteSessionRequested)
         || delete_sessions.request_state() == DeleteSessionRequest::Requested
     {
         drop(runtime);
-        delete::remove_session_files(&config.paths)?;
-    }
 
-    Ok(())
+        delete::remove_session_files(&config.paths)
+    } else {
+        Ok(())
+    };
+
+    match (task_result, cleanup_result) {
+        (Err(mut task_error), Err(cleanup_error)) => {
+            task_error.children_mut().push(cleanup_error.into_cloneable());
+
+            Err(task_error)
+        }
+        (result, Ok(())) | (Ok(()), result) => result,
+    }
 }
 
 fn runtime_shutdown_message(
@@ -309,21 +322,15 @@ fn handle_accepted_connection(
     config: &ServerConfig,
     connection: ServerConnection,
     handshake_sender: &Sender<SessionClientHandshake>,
-    client_task_finished_notify: &Arc<Notify>,
     accepted_connections: &mut usize,
     accepting_connections: &mut ConnectionAccepting,
-    handles: &mut Vec<JoinHandle<rootcause::Result<()>>>,
+    client_tasks: &mut JoinSet<rootcause::Result<()>>,
 ) -> rootcause::Result<()> {
     *accepted_connections = accepted_connections
         .checked_add(1)
         .ok_or_else(|| report!("Accepted connection count overflowed"))?;
 
-    tasks::spawn_client_handshake_task(
-        connection,
-        handshake_sender,
-        Arc::clone(client_task_finished_notify),
-        handles,
-    );
+    tasks::spawn_client_handshake_task(connection, handshake_sender, client_tasks);
 
     if let Some(max_accepted_connections) = config.max_accepted_connections
         && *accepted_connections >= max_accepted_connections
@@ -339,14 +346,14 @@ async fn drain_session_runtime_messages(
     context: &SessionHandshakeContext<'_>,
     client_task_receiver: &mut Receiver<SessionClientTaskMessage>,
     handshake_receiver: &mut Receiver<SessionClientHandshake>,
-    handles: &mut Vec<JoinHandle<rootcause::Result<()>>>,
+    client_tasks: &mut JoinSet<rootcause::Result<()>>,
 ) -> rootcause::Result<()> {
     while let Ok(message) = client_task_receiver.try_recv() {
         runtime.handle_client_task_message(message);
     }
 
     while let Ok(handshake) = handshake_receiver.try_recv() {
-        handle_session_handshake(runtime, context, handshake, handles).await?;
+        handle_session_handshake(runtime, context, handshake, client_tasks).await?;
     }
 
     Ok(())
@@ -356,7 +363,7 @@ async fn handle_session_handshake(
     runtime: &mut SessionRuntime,
     context: &SessionHandshakeContext<'_>,
     handshake: SessionClientHandshake,
-    handles: &mut Vec<JoinHandle<rootcause::Result<()>>>,
+    client_tasks: &mut JoinSet<rootcause::Result<()>>,
 ) -> rootcause::Result<()> {
     let SessionClientHandshake {
         mut connection,
@@ -373,8 +380,7 @@ async fn handle_session_handshake(
                 client_session_task_runtime,
                 connection,
                 attach_request,
-                Arc::clone(context.client_task_finished_notify),
-                handles,
+                client_tasks,
             );
         }
         SessionHandshakeOutcome::DeleteSessionRequested => {
@@ -715,6 +721,78 @@ mod tests {
     }
 
     #[test]
+    fn test_serve_when_pane_exit_and_client_failure_are_ready_persists_pane_exit() -> rootcause::Result<()> {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let tempdir = tempfile::tempdir()?;
+                let mut config = server_config(tempdir.path(), "work")?;
+                let exit_trigger = tempdir.path().join("exit-pane");
+
+                config.shell_cmd = shell_cmd_with_args(
+                    "/bin/sh",
+                    &[
+                        "-c",
+                        r#"while [ ! -e "$1" ]; do sleep 0.01; done; exit 7"#,
+                        "muxr-test-pane-exit",
+                        exit_trigger
+                            .to_str()
+                            .ok_or_else(|| report!("Test exit trigger path is not UTF-8"))?,
+                    ],
+                );
+
+                prepare_session_dirs(&config.paths)?;
+                let listener = ServerListener::bind(&config.paths.socket)?;
+                let pane_exit_notify = Arc::new(Notify::new());
+                let size = TerminalSize::new(80, 24)?;
+                let runtime = SessionRuntime::spawn(&config, &size, Arc::clone(&pane_exit_notify))?;
+                runtime.persist_metadata(&config.paths)?;
+
+                // Register first so the test observes the pane exit before waking the server.
+                let mut pane_exited = std::pin::pin!(pane_exit_notify.notified());
+
+                assert_that!(pane_exited.as_mut().enable(), eq(false));
+
+                let mut client_tasks = JoinSet::new();
+                let client_task = client_tasks.spawn(async { Err(report!("Test client task failed")) });
+
+                let mut server = std::pin::pin!(run_session_server(
+                    &config,
+                    &listener,
+                    &pane_exit_notify,
+                    runtime,
+                    client_tasks
+                ));
+
+                // Park the server in its select, then make both events ready before polling it again.
+                let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+
+                assert_that!(server.as_mut().poll(&mut context).is_pending(), eq(true));
+
+                fs::write(exit_trigger, b"exit")?;
+
+                let result = tokio::time::timeout(SERVER_READY_TIMEOUT, async {
+                    pane_exited.await;
+                    pane_exit_notify.notify_one();
+
+                    while !client_task.is_finished() {
+                        tokio::task::yield_now().await;
+                    }
+
+                    server.await
+                })
+                .await
+                .context("Timed out waiting for the pane exit and client task failure")?;
+
+                let error = result.expect_err("Expected server to return the client task failure");
+
+                assert_that!(error.to_string(), contains_substring("Test client task failed"));
+                assert_final_layout_metadata(&config.paths, 7, "failed")
+            })
+    }
+
+    #[test]
     fn test_serve_when_attached_client_does_not_answer_heartbeat_releases_slot() -> rootcause::Result<()> {
         runtime()?.block_on(async {
             let tempdir = tempfile::tempdir()?;
@@ -808,6 +886,82 @@ mod tests {
             assert_that!(paths.root.exists(), eq(false));
             assert_that!(paths.socket.exists(), eq(false));
             assert_that!(paths.pid.exists(), eq(false));
+
+            Ok(())
+        })
+    }
+
+    #[rstest::rstest]
+    #[case::cleanup_succeeds(false)]
+    #[case::cleanup_fails(true)]
+    fn test_serve_when_client_task_fails_during_delete_attempts_cleanup(
+        #[case] block_cleanup: bool,
+    ) -> rootcause::Result<()> {
+        runtime()?.block_on(async {
+            let tempdir = tempfile::tempdir()?;
+            let mut config = server_config(tempdir.path(), "work")?;
+            config.shell_cmd = shell_cmd("/bin/cat");
+
+            prepare_session_dirs(&config.paths)?;
+            let listener = ServerListener::bind(&config.paths.socket)?;
+            let pane_exit_notify = Arc::new(Notify::new());
+            let size = TerminalSize::new(80, 24)?;
+            let runtime = SessionRuntime::spawn(&config, &size, Arc::clone(&pane_exit_notify))?;
+            runtime.persist_metadata(&config.paths)?;
+
+            let (fail_task, failure) = tokio::sync::oneshot::channel();
+            let mut client_tasks = JoinSet::new();
+
+            client_tasks.spawn(async {
+                failure.await?;
+
+                Err(report!("Test client task failed during shutdown"))
+            });
+
+            let delete_request = async {
+                let mut client = connect_client(&config.paths).await?;
+                client.send_request(&ClientRequest::DeleteSession).await?;
+                let event = client.recv_event().await?;
+
+                if block_cleanup {
+                    fs::rename(&config.paths.root, tempdir.path().join("session-backup"))?;
+                    fs::write(&config.paths.root, b"file in place of session directory")?;
+                }
+
+                fail_task
+                    .send(())
+                    .map_err(|()| report!("Test task closed before delete acknowledgment"))?;
+
+                Ok::<_, Report>(event)
+            };
+
+            let (server_result, event) = tokio::time::timeout(SERVER_READY_TIMEOUT, async {
+                tokio::join!(
+                    run_session_server(&config, &listener, &pane_exit_notify, runtime, client_tasks),
+                    delete_request,
+                )
+            })
+            .await
+            .context("Timed out waiting for the delete request and client task failure")?;
+
+            assert_that!(event?, eq(Some(ServerEvent::Deleted)));
+
+            let error = server_result.expect_err("Expected the client task failure");
+
+            assert_that!(
+                error.to_string(),
+                contains_substring("Test client task failed during shutdown")
+            );
+            assert_that!(config.paths.root.exists(), eq(block_cleanup));
+
+            if block_cleanup {
+                assert_that!(
+                    error.to_string(),
+                    contains_substring("failed to remove muxr session dir")
+                );
+            } else {
+                assert_that!(config.paths.socket.exists(), eq(false));
+            }
 
             Ok(())
         })
@@ -2155,9 +2309,7 @@ mod tests {
             let started_at = Instant::now();
 
             loop {
-                let layout: serde_json::Value =
-                    serde_json::from_slice(&fs::read(&paths.layout).context("failed to read muxr test layout")?)
-                        .context("failed to parse muxr test layout")?;
+                let layout = read_test_layout_during_reap(&paths, started_at).await?;
 
                 let Some(tabs) = layout["tabs"].as_array() else {
                     return Err(report!("Test layout tabs are missing"));
@@ -3196,6 +3348,23 @@ mod tests {
         assert_that!(mode, eq(expected_mode));
 
         Ok(())
+    }
+
+    async fn read_test_layout_during_reap(
+        paths: &SessionPaths,
+        started_at: Instant,
+    ) -> rootcause::Result<serde_json::Value> {
+        loop {
+            let bytes = fs::read(&paths.layout).context("failed to read muxr test layout")?;
+
+            match serde_json::from_slice(&bytes) {
+                // The server truncates the file before writing the new layout.
+                Err(error) if error.is_eof() && started_at.elapsed() < SERVER_READY_TIMEOUT => {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                result => return result.context("failed to parse muxr test layout").map_err(Into::into),
+            }
+        }
     }
 
     fn wait_for_path(path: &Path) -> rootcause::Result<()> {
