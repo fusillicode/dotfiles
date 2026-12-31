@@ -1792,6 +1792,7 @@ mod tests {
             pane_regions_snapshot()?,
             SynchronizedOutput::Csi,
         );
+
         renderer.apply_render_logical(tooltip_frame(1, "captured")?)?;
         let snapshot = renderer.presentation_snapshot();
         renderer.apply_sidebar_layout_logical(tooltip_layout("later title")?);
@@ -1800,12 +1801,14 @@ mod tests {
         let bytes = renderer
             .encode_presentation(None, &snapshot)?
             .ok_or_else(|| report!("Missing captured presentation"))?;
+
         let output = String::from_utf8(bytes)?;
 
         assert_that!(output, contains_substring("captured"));
         assert_that!(output, contains_substring("cx Fix login"));
         assert_that!(output, not(contains_substring("newer")));
         assert_that!(output, not(contains_substring("later title")));
+
         Ok(())
     }
 
@@ -1867,6 +1870,7 @@ mod tests {
 
         assert_that!(resized, contains_substring("resized"));
         assert_that!(resized, not(contains_substring("╭")));
+
         Ok(())
     }
 
@@ -1887,26 +1891,8 @@ mod tests {
 
         assert_that!(restored, contains_substring("▎"));
         assert_that!(restored, not(contains_substring("╭")));
+
         Ok(())
-    }
-
-    fn tooltip_renderer() -> rootcause::Result<ClientRenderer> {
-        let mut renderer = ClientRenderer::with_synchronized_output(
-            layout_snapshot()?,
-            pane_regions_snapshot()?,
-            SynchronizedOutput::Csi,
-        );
-        renderer.resize(TerminalSize::new(61, 8)?);
-        renderer.sync_mouse_capture_logical();
-        renderer.apply_render_logical(tooltip_frame(1, "before")?)?;
-        Ok(renderer)
-    }
-
-    fn show_tooltip(renderer: &mut ClientRenderer) -> rootcause::Result<()> {
-        renderer
-            .hover
-            .observe(sidebar_event(35), Some(TabId::new(1)?), time::Instant::now());
-        expire_hover(renderer)
     }
 
     #[test]
@@ -1919,6 +1905,7 @@ mod tests {
             .ok_or_else(|| report!("Missing initial frame"))?;
 
         assert_that!(String::from_utf8(bytes)?, starts_with("\x1b[?1003h"));
+
         Ok(())
     }
 
@@ -1928,9 +1915,11 @@ mod tests {
         let initial = renderer.presentation_snapshot();
 
         show_tooltip(&mut renderer)?;
+
         let bytes = renderer
             .encode_presentation(Some(&initial), &renderer.presentation_snapshot())?
             .ok_or_else(|| report!("Missing tooltip"))?;
+
         let output = String::from_utf8(bytes)?;
 
         assert_that!(output, contains_substring("cx Fix login"));
@@ -1938,6 +1927,7 @@ mod tests {
         assert_that!(output, contains_substring("\x1b[48;2;0;19;0m\x1b[38;2;50;50;50m"));
         assert_that!(output, contains_substring("│ \x1b[38;5;15m/tmp"));
         assert_that!(output, ends_with("\x1b[0m\x1b8\x1b[?2026l"));
+
         Ok(())
     }
 
@@ -1975,6 +1965,7 @@ mod tests {
         assert_that!(cleared, not(contains_substring("Review")));
         assert_that!(cleared, contains_substring("before"));
         assert_that!(output.len(), eq(4));
+
         Ok(())
     }
 
@@ -1985,15 +1976,18 @@ mod tests {
         let covered = renderer.presentation_snapshot();
 
         renderer.apply_render_logical(tooltip_frame(2, "latest")?)?;
+
         let bytes = renderer
             .encode_presentation(Some(&covered), &renderer.presentation_snapshot())?
             .ok_or_else(|| report!("Missing stream update"))?;
+
         let output = String::from_utf8(bytes)?;
 
         let (pane, overlay) = output.split_once('╭').ok_or_else(|| report!("Missing overlay"))?;
 
         assert_that!(pane, contains_substring("latest"));
         assert_that!(overlay, contains_substring("cx Fix login"));
+
         Ok(())
     }
 
@@ -2005,16 +1999,41 @@ mod tests {
         let covered = renderer.presentation_snapshot();
 
         renderer.hover.dismiss();
+
         let bytes = renderer
             .encode_presentation(Some(&covered), &renderer.presentation_snapshot())?
             .ok_or_else(|| report!("Missing restored rows"))?;
+
         let restored = String::from_utf8(bytes)?;
 
         assert_that!(restored, contains_substring("latest"));
         assert_that!(restored, contains_substring("▎"));
         assert_that!(restored, not(contains_substring("╭")));
         assert_that!(restored, ends_with("\x1b[1;23H\x1b[?25h\x1b[?2026l"));
+
         Ok(())
+    }
+
+    fn tooltip_renderer() -> rootcause::Result<ClientRenderer> {
+        let mut renderer = ClientRenderer::with_synchronized_output(
+            layout_snapshot()?,
+            pane_regions_snapshot()?,
+            SynchronizedOutput::Csi,
+        );
+
+        renderer.resize(TerminalSize::new(61, 8)?);
+        renderer.sync_mouse_capture_logical();
+        renderer.apply_render_logical(tooltip_frame(1, "before")?)?;
+
+        Ok(renderer)
+    }
+
+    fn show_tooltip(renderer: &mut ClientRenderer) -> rootcause::Result<()> {
+        renderer
+            .hover
+            .observe(sidebar_event(35), Some(TabId::new(1)?), time::Instant::now());
+
+        expire_hover(renderer)
     }
 
     fn session_paths(base: &Path, raw: &str) -> rootcause::Result<(SessionName, SessionPaths)> {

@@ -25,6 +25,11 @@ fn main() -> rootcause::Result<()> {
             }
 
             writeln!(stdout, "{}", output.render())?;
+
+            if output.has_violations() {
+                stdout.flush()?;
+                std::process::exit(1);
+            }
         }
     }
 

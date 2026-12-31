@@ -13,7 +13,7 @@ Arguments:
 Options:
   --mode write|report      Write fixes, or inspect selected rules without running rustfmt (default: write).
   --new                    Select untracked and newly staged Rust files only. Excludes detected renames.
-  --verbose                Print findings for changes that were not applied.
+  --verbose                Also print available fixes and skipped changes.
   --rules ID[,ID...]       Apply selected rules to every selected file, including existing files.
                            May be repeated to select more rules.
   --help                   Show this help text.
@@ -24,8 +24,14 @@ For rewrites and reports without file paths, rsl reads Git status for the whole 
 even when invoked from a subdirectory. It selects existing regular .rs files with uncommitted changes.
 Files in untracked directories are included. Unchanged, deleted, ignored, conflicted, and symbolic-link files are skipped.
 By default, Git additions and untracked files get all custom rules. Modified files and detected
-renames get rustfmt only. Explicit file paths bypass Git selection and get all rules by default.
+renames get rustfmt and the visibility check. Explicit paths get all rules by default.
 Report mode inspects only the applicable custom rules and never runs rustfmt.
+
+Visibility checks every declaration in selected files, including unchanged declarations.
+Write mode removes pub(self) and pub(in self) and changes other restrictions to pub.
+This can expand public APIs or break re-exports. Preview with --mode report --verbose.
+Under derives or unknown attributes, self visibility stays for manual review. These violations
+print even without --verbose and cause exit status 1. See frs rsl explain visibility.
 
 Git selection trade-offs:
   Renames are detected once per invocation. RSL keeps no history. Formatting can change an
@@ -37,7 +43,7 @@ Git selection trade-offs:
   copy it to a temporary .rs file in the test.
 
 Writes leave the Git index unchanged. Each batch runs rustfmt without following child modules.
-Files with custom rules finish with blank-lines, including when --rules is supplied.
+New files, explicit paths and files selected with --rules finish with blank-lines.
 After changes, rsl rechecks the selection and reformats only files with new edits.
 If rustfmt fails, the whole batch may retain unfinished edits.
 Rustfmt uses the Cargo target or package edition when available. Otherwise it chooses the edition.
@@ -46,8 +52,8 @@ If discovery fails, earlier writes remain on disk.
 Rustfmt exclusions apply only to rustfmt. The selected rsl rules still run.
 
 Exit status:
-  0                        Completed, including when findings remain or changes were skipped.
-  Nonzero                  Invalid arguments, processing failed, or edits did not stabilize within three passes.
+  0                        Completed without violations. Skipped changes alone do not fail.
+  Nonzero                  Visibility violations, invalid arguments, processing failure or unstable edits.
 
 Examples:
   frs rsl explain blank-lines

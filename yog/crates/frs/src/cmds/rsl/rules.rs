@@ -15,6 +15,7 @@ use message_case_rule::MessageCaseRule;
 use path_anchoring_rule::PathAnchoringRule;
 use rootcause::Report;
 use rootcause::report;
+use visibility_rule::VisibilityRule;
 
 use crate::cmds::rsl::analysis::RulePlan;
 use crate::cmds::rsl::engine::FileContext;
@@ -27,6 +28,7 @@ mod item_ordering_rule;
 mod item_qualification_rule;
 mod message_case_rule;
 mod path_anchoring_rule;
+mod visibility_rule;
 
 pub(super) static BLANK_LINES_RULE: &dyn Rule = &BlankLinesRule;
 
@@ -36,6 +38,7 @@ static RULES: &[&dyn Rule] = &[
     &ImportAliasingRule,
     &CallQualificationRule::Standalone,
     &ItemQualificationRule,
+    &VisibilityRule,
     &ItemOrderingRule,
     &MessageCaseRule::Error,
     &MessageCaseRule::Log,
@@ -59,7 +62,7 @@ pub(super) trait Rule: Send + Sync {
 pub(super) enum SelectedRules {
     All,
     Only(Vec<&'static dyn Rule>),
-    RustfmtOnly,
+    Modified,
 }
 
 impl SelectedRules {
@@ -86,7 +89,7 @@ impl SelectedRules {
         let rules: &[_] = match self {
             Self::All => RULES,
             Self::Only(rules) => rules,
-            Self::RustfmtOnly => &[],
+            Self::Modified => &[&VisibilityRule],
         };
 
         rules.iter().copied()

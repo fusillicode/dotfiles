@@ -1,8 +1,19 @@
 use std::fs;
 use std::path::Path;
+use std::path::PathBuf;
 use std::process::Command;
 
 const INPUTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/snapshots");
+
+fn fixture_path(filename: &str) -> PathBuf {
+    let path = Path::new(INPUTS).join(filename);
+
+    if path.with_extension("rs.in").is_file() {
+        path.with_extension("rs.in")
+    } else {
+        path
+    }
+}
 
 #[derive(Debug)]
 enum Pipeline {
@@ -20,6 +31,7 @@ enum Pipeline {
 #[case::item_qualification("item-qualification")]
 #[case::import_aliasing("import-aliasing")]
 #[case::path_anchoring("path-anchoring")]
+#[case::visibility("visibility")]
 fn test_rsl_when_repeated_keeps_the_first_output(
     #[case] rule: &str,
     #[values(Pipeline::SingleRule, Pipeline::AllRules, Pipeline::AllRulesWithRepoConfig)] pipeline: Pipeline,
@@ -28,7 +40,7 @@ fn test_rsl_when_repeated_keeps_the_first_output(
     let name = rule.replace('-', "_");
     let filename = format!("{name}.rs");
     let path = directory.path().join(&filename);
-    let input = Path::new(INPUTS).join(filename);
+    let input = fixture_path(&filename);
     fs::copy(&input, &path).unwrap();
 
     let config = match pipeline {
@@ -198,11 +210,12 @@ fn test_rsl_when_rewriting_applies_edits_then_formats_and_spaces_once(#[case] op
 #[case::item_qualification("item-qualification")]
 #[case::import_aliasing("import-aliasing")]
 #[case::path_anchoring("path-anchoring")]
+#[case::visibility("visibility")]
 fn test_rsl_when_reporting_each_rule_preserves_the_source(#[case] rule: &str) {
     let directory = tempfile::tempdir().unwrap();
     let filename = format!("{}.rs", rule.replace('-', "_"));
     let path = directory.path().join(&filename);
-    fs::copy(Path::new(INPUTS).join(filename), &path).unwrap();
+    fs::copy(fixture_path(&filename), &path).unwrap();
     let original = fs::read(&path).unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
@@ -1258,7 +1271,7 @@ fn test_rsl_when_reporting_multiple_rules_inspects_the_same_snapshot() {
     assert_eq!(
         reported,
         "<file>:1:32: available [import-aliasing]: replace alias `read` with `read_to_string`\n  \
-             Help: Run with --mode write to apply this change.\n\n\
+             Help: Run with --mode write to apply this change.\n\
              <file>:2:12: available [call-qualification]: replace `read` with `fs::read_to_string`\n  \
              Help: Run with --mode write to apply this change.\n",
     );

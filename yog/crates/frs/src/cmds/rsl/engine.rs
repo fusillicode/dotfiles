@@ -1,5 +1,5 @@
-//! Write mode runs rustfmt on every file. Files with custom rules also get rewrites before
-//! rustfmt and blank-line spacing afterwards.
+//! Write mode applies selected rewrites before rustfmt. By default, modified and renamed
+//! Git files get only the visibility rule and rustfmt. All other selections finish with blank-lines.
 //! Plan aliases and calls together because qualifying a call can free an alias.
 //! Report mode inspects the input without writing. Write mode reports on the final output.
 //!
@@ -88,10 +88,6 @@ pub(super) fn process_files(inputs: Vec<InputFile<'_>>, mode: Mode) -> rootcause
     let mut reports = Vec::new();
 
     for file in processed {
-        if matches!(file.rules, SelectedRules::RustfmtOnly) {
-            continue;
-        }
-
         reports.push(FileReport {
             path: file.path,
             findings: collect_findings(&file.canonical, &file.source, file.rules, &mut project)?,
@@ -237,7 +233,7 @@ impl ProcessedFile<'_> {
     fn finish_formatting(&mut self, project: &mut ProjectContext) -> rootcause::Result<()> {
         let formatted = fs::read_to_string(&self.canonical)?;
 
-        if matches!(self.rules, SelectedRules::RustfmtOnly) {
+        if matches!(self.rules, SelectedRules::Modified) {
             self.source = formatted;
             project.sources.insert(self.canonical.clone(), self.source.clone());
 

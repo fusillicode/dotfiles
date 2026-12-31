@@ -549,6 +549,18 @@ impl ClientRenderer {
     }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ClientPresentationSnapshot {
+    tab_bar_dmg: TabBarDmg,
+    tooltip: Option<Tooltip>,
+    any_motion_capture: MouseAnyMotionCapture,
+    edge_scroll_pending: Option<crate::copy_selection::SelectionEdgeScrollPending>,
+    frame_buffer: FrameBuffer,
+    layout: LayoutSnapshot,
+    edge_scroll_render_generation: Option<u64>,
+    selection: Option<SelectionRange>,
+}
+
 impl ClientPresentationSnapshot {
     fn changes_since(&self, committed: Option<&Self>) -> rootcause::Result<Option<RenderFrameChanges>> {
         let Some(committed) = committed else {
@@ -589,18 +601,6 @@ impl ClientPresentationSnapshot {
 
         self.frame_buffer.row_redraw_changes(&rows)
     }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ClientPresentationSnapshot {
-    tab_bar_dmg: TabBarDmg,
-    tooltip: Option<Tooltip>,
-    any_motion_capture: MouseAnyMotionCapture,
-    edge_scroll_pending: Option<crate::copy_selection::SelectionEdgeScrollPending>,
-    frame_buffer: FrameBuffer,
-    layout: LayoutSnapshot,
-    edge_scroll_render_generation: Option<u64>,
-    selection: Option<SelectionRange>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1040,27 +1040,6 @@ mod tests {
         Ok(())
     }
 
-    fn hovering_renderer(visible: bool) -> rootcause::Result<ClientRenderer> {
-        let mut renderer = ClientRenderer::with_synchronized_output(
-            two_tab_layout()?,
-            pane_regions_snapshot()?,
-            SynchronizedOutput::Csi,
-        );
-        let event = ClientMouseEvent {
-            button: 35,
-            phase: ClientMouseEventPhase::Press,
-            position: ClientMousePosition { row: 4, col: 3 },
-        };
-        renderer
-            .hover
-            .observe(event, Some(TabId::new(2)?), tokio::time::Instant::now());
-        if visible {
-            let deadline = renderer.hover.deadline().ok_or_else(|| report!("Missing deadline"))?;
-            renderer.hover.expire(deadline);
-        }
-        Ok(renderer)
-    }
-
     #[rstest::rstest]
     fn test_hover_when_tabs_reorder_cancels_stale_target(
         #[values(false, true)] visible: bool,
@@ -1073,6 +1052,7 @@ mod tests {
         renderer.apply_sidebar_layout_logical(reordered);
 
         assert_that!(renderer.hover, eq(Hover::Idle));
+
         Ok(())
     }
 
@@ -1083,6 +1063,7 @@ mod tests {
         renderer.apply_layout(layout_snapshot()?);
 
         assert_that!(renderer.hover, eq(Hover::Idle));
+
         Ok(())
     }
 
@@ -1095,6 +1076,7 @@ mod tests {
         renderer.resize(TerminalSize::new(50, 10)?);
 
         assert_that!(renderer.hover, eq(Hover::Idle));
+
         Ok(())
     }
 
@@ -1524,6 +1506,31 @@ mod tests {
         assert_that!(test_helpers::selected_text(&renderer), eq(Some("two".to_owned())));
 
         Ok(())
+    }
+
+    fn hovering_renderer(visible: bool) -> rootcause::Result<ClientRenderer> {
+        let mut renderer = ClientRenderer::with_synchronized_output(
+            two_tab_layout()?,
+            pane_regions_snapshot()?,
+            SynchronizedOutput::Csi,
+        );
+
+        let event = ClientMouseEvent {
+            button: 35,
+            phase: ClientMouseEventPhase::Press,
+            position: ClientMousePosition { row: 4, col: 3 },
+        };
+
+        renderer
+            .hover
+            .observe(event, Some(TabId::new(2)?), tokio::time::Instant::now());
+
+        if visible {
+            let deadline = renderer.hover.deadline().ok_or_else(|| report!("Missing deadline"))?;
+            renderer.hover.expire(deadline);
+        }
+
+        Ok(renderer)
     }
 
     fn file_open_request_for_text(cwd: &str, text: &str) -> rootcause::Result<Option<ClientRequest>> {

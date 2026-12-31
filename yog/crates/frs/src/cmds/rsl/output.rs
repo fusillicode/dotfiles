@@ -12,12 +12,18 @@ pub struct RslOutput {
 }
 
 impl RslOutput {
+    pub fn has_violations(&self) -> bool {
+        self.reports
+            .iter()
+            .any(|report| report.findings.iter().any(RuleFinding::is_violation))
+    }
+
     pub fn render(&self) -> String {
         self.reports
             .iter()
             .flat_map(|report| report.findings.iter().map(|finding| finding.render(&report.path)))
             .collect::<Vec<_>>()
-            .join("\n\n")
+            .join("\n")
     }
 
     pub fn is_empty(&self) -> bool {
@@ -36,6 +42,10 @@ pub(super) struct RuleFinding {
 }
 
 impl RuleFinding {
+    pub const fn is_violation(&self) -> bool {
+        matches!(self.finding.status, FixStatus::Violation)
+    }
+
     fn render(&self, path: &Path) -> String {
         let location = format!(
             "{}:{}:{}",
@@ -45,6 +55,7 @@ impl RuleFinding {
         );
 
         match &self.finding.status {
+            FixStatus::Violation => format!("{location}: [{}] {}", self.rule_id, self.finding.description),
             FixStatus::Fixable => format!(
                 "{location}: available [{}]: {}\n  Help: Run with --mode write to apply this change.",
                 self.rule_id, self.finding.description,

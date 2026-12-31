@@ -98,7 +98,7 @@ fn git_files(scope: GitScope, rules: &SelectedRules) -> rootcause::Result<Vec<In
         }
 
         let rules = if !is_new && matches!(rules, SelectedRules::All) {
-            &SelectedRules::RustfmtOnly
+            &SelectedRules::Modified
         } else {
             rules
         };

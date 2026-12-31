@@ -233,7 +233,7 @@ fn test_rsl_when_git_selects_all_uncommitted_files_and_preserves_the_index(
 }
 
 #[test]
-fn test_rsl_when_git_mixes_modified_and_new_files_only_additions_get_custom_rules() {
+fn test_rsl_when_git_mixes_modified_and_new_files_only_additions_get_all_rules() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     repository_with_files(root, &[("existing.rs", "fn old() {}\n")]).unwrap();
@@ -265,7 +265,7 @@ fn test_rsl_when_git_mixes_modified_and_new_files_only_additions_get_custom_rule
 }
 
 #[test]
-fn test_rsl_when_reporting_git_defaults_only_reports_new_files() {
+fn test_rsl_when_reporting_git_defaults_reports_item_qualification_only_for_new_files() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     repository_with_files(root, &[("existing.rs", "fn old() {}\n")]).unwrap();
@@ -574,4 +574,117 @@ fn test_rsl_when_git_names_are_unusual_preserves_paths_and_skips_symlinks(#[case
             .file_type()
             .is_symlink()
     );
+}
+
+#[rstest::rstest]
+#[case::default(&[], false)]
+#[case::staged(&[], true)]
+#[case::selected(&["--rules", "visibility"], false)]
+#[case::explicit(&["lib.rs"], false)]
+#[case::report(&["--mode", "report", "--verbose"], false)]
+#[case::quiet_report(&["--mode", "report"], false)]
+#[case::verbose(&["--verbose"], false)]
+fn test_visibility_when_file_is_modified_checks_all_declarations(#[case] args: &[&str], #[case] staged: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+
+    let repository = repository_with_files(
+        root,
+        &[("lib.rs", "pub(crate) fn existing() {}\npub(self) fn helper() {}\n")],
+    )
+    .unwrap();
+
+    let path = root.join("lib.rs");
+    let source = "pub(crate) fn existing() {}\npub(crate) fn new() {}\npub(self) fn helper() {}\n";
+    fs::write(&path, source).unwrap();
+
+    if staged {
+        let mut index = repository.index().unwrap();
+        index.add_path(Path::new("lib.rs")).unwrap();
+        index.write().unwrap();
+    }
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
+    command.current_dir(root).arg("rsl").args(args);
+
+    let result = command.output().unwrap();
+    let rewritten = fs::read_to_string(&path).unwrap();
+    let repeated = command.output().unwrap();
+
+    let stdout = std::str::from_utf8(&result.stdout)
+        .unwrap()
+        .replace(&path.canonicalize().unwrap().display().to_string(), "lib.rs");
+
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(result.stderr, b"");
+    assert_eq!(repeated, result);
+
+    if args.contains(&"report") && args.contains(&"--verbose") {
+        insta::assert_snapshot!("modified_visibility", stdout);
+    } else {
+        assert_eq!(stdout, "");
+    }
+
+    if args.contains(&"report") {
+        assert_eq!(rewritten, source);
+    } else {
+        insta::assert_snapshot!("modified_visibility_rewrite", rewritten);
+    }
+}
+
+#[rstest::rstest]
+#[case::new_only(&["--new"])]
+#[case::other_rule(&["--rules", "blank-lines"])]
+fn test_visibility_when_excluded_leaves_new_restrictions_alone(#[case] args: &[&str]) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    repository_with_files(root, &[("lib.rs", "")]).unwrap();
+    let path = root.join("lib.rs");
+    let source = "pub(crate) fn added() {}\n";
+    fs::write(&path, source).unwrap();
+
+    let result = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .current_dir(root)
+        .arg("rsl")
+        .args(args)
+        .output()
+        .unwrap();
+
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(result.stdout, b"");
+    assert_eq!(fs::read_to_string(path).unwrap(), source);
+}
+
+#[test]
+fn test_visibility_when_import_is_grouped_makes_the_whole_group_public() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+
+    repository_with_files(
+        root,
+        &[
+            ("lib.rs", "pub(crate) use std::fmt::Debug;\n"),
+            ("rustfmt.toml", "imports_granularity = \"Preserve\"\n"),
+        ],
+    )
+    .unwrap();
+
+    fs::write(
+        root.join("lib.rs"),
+        "pub(crate) use std::fmt::{Debug, Display, Write};\n",
+    )
+    .unwrap();
+
+    let result = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .current_dir(root)
+        .arg("rsl")
+        .output()
+        .unwrap();
+
+    let rewritten = fs::read_to_string(root.join("lib.rs")).unwrap();
+
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(result.stdout, b"");
+    assert_eq!(result.stderr, b"");
+    assert_eq!(rewritten, "pub use std::fmt::{Debug, Display, Write};\n");
 }

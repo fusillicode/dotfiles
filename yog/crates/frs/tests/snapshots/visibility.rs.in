@@ -1,0 +1,27 @@
+#![allow(dead_code)]
+
+#[inline]
+pub(self) fn local() {}
+
+macro_rules! example {
+    () => {
+        pub(crate) fn generated() {}
+    };
+}
+
+#[cfg_attr(test, allow(unused))]
+mod inner {
+    pub fn exported() {}
+
+    #[derive(Clone, Copy, custom::Inspect)]
+    #[cfg_attr(test, derive(Debug, Eq, PartialEq))]
+    pub(crate) struct Record {
+        pub(super) value: u8,
+    }
+
+    impl Record {
+        pub(in self) fn read(&self) -> u8 {
+            self.value
+        }
+    }
+}

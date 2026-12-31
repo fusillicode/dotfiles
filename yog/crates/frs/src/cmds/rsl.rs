@@ -26,7 +26,8 @@ mod source;
 
 /// Runs `frs rsl`.
 ///
-/// Writes safe fixes, or inspects without changing files. Reports findings with `--verbose`.
+/// Applies selected rewrites, or inspects without changing files. Always reports violations. Other findings require
+/// `--verbose`.
 ///
 /// # Errors
 ///
@@ -76,13 +77,15 @@ pub fn run(mut cli_args: Arguments, stdout: &mut impl Write, stderr: &mut impl W
         return Ok(RslOutput::default());
     }
 
-    let reports = crate::cmds::rsl::engine::process_files(files, opts.mode)?;
+    let mut reports = crate::cmds::rsl::engine::process_files(files, opts.mode)?;
 
-    if opts.verbose {
-        Ok(RslOutput { reports })
-    } else {
-        Ok(RslOutput::default())
+    if !opts.verbose {
+        for report in &mut reports {
+            report.findings.retain(output::RuleFinding::is_violation);
+        }
     }
+
+    Ok(RslOutput { reports })
 }
 
 #[derive(Clone, Copy, Default)]

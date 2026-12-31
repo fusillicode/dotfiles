@@ -1,0 +1,58 @@
+---
+source: crates/frs/tests/rsl_visibility.rs
+expression: "format!(\"{rewritten}\\n{stdout}\")"
+input_file: crates/frs/tests/snapshots/visibility_diagnostics.rs.in
+---
+/* public */
+pub fn helper() {}
+pub fn exported() {}
+/* keep */
+fn local() {}
+
+#[derive(Clone, custom::Inspect)]
+pub(self) struct Annotated(pub u32);
+
+fn private() {}
+trait Example {
+    #[custom]
+    const VALUE: () = {
+        pub(self) fn helper() {}
+    };
+
+    #[custom]
+    type Output: Into<
+        [u8; {
+            pub(self) fn helper() {}
+
+            1
+        }],
+    >;
+
+    #[custom]
+    fn protected() {
+        pub(self) fn helper() {}
+    }
+
+    fn ordinary() {
+        fn helper() {}
+    }
+}
+
+pub mod api {
+    pub use crate::helper;
+
+    pub struct Record {
+        pub value: u8,
+    }
+
+    impl Record {
+        pub fn read(&self) -> u8 {
+            self.value
+        }
+    }
+}
+
+lib.rs:8:1: [visibility] Review attributes before removing self visibility.
+lib.rs:14:9: [visibility] Review attributes before removing self visibility.
+lib.rs:20:13: [visibility] Review attributes before removing self visibility.
+lib.rs:28:9: [visibility] Review attributes before removing self visibility.

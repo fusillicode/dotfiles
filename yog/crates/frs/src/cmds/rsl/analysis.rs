@@ -27,6 +27,10 @@ pub(super) struct RulePlan<'source> {
 }
 
 impl<'source> RulePlan<'source> {
+    pub fn record_violation(&mut self, change: &impl RuleChange) {
+        self.record(change, FixStatus::Violation);
+    }
+
     pub(super) const fn new(source: &'source str) -> Self {
         Self {
             edits: SourceEditor::new(source),
@@ -82,6 +86,7 @@ pub(super) struct Finding {
 }
 
 pub(super) enum FixStatus {
+    Violation,
     Fixable,
     Blocked(FixBlockReason),
 }

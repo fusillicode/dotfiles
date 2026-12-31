@@ -238,6 +238,7 @@ fn tab_state(layout: &LayoutSnapshot, tab: &TabSnapshot) -> TabBarItemState {
     if tab.id() == layout.active_tab() {
         return TabBarItemState::Active;
     }
+
     TabBarItemState::Inactive
 }
 

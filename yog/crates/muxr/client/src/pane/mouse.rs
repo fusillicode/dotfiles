@@ -154,6 +154,7 @@ impl From<ClientMouseEvent> for MouseEventDrop {
         {
             return Self::Droppable;
         }
+
         Self::Required
     }
 }

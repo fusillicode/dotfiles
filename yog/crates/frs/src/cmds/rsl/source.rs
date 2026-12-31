@@ -33,6 +33,18 @@ pub struct SourcePosition {
     pub column: usize,
 }
 
+pub fn comment_length(text: &str) -> Option<usize> {
+    if text.starts_with("//") {
+        let line = text.split('\n').next().unwrap_or_default();
+
+        Some(line.strip_suffix('\r').unwrap_or(line).len())
+    } else if text.starts_with("/*") {
+        block_comment_end(text)
+    } else {
+        None
+    }
+}
+
 pub(super) struct SourceEditor<'source> {
     source: &'source str,
     edits: Vec<Edit>,
@@ -346,18 +358,6 @@ fn attached_start_offset(
     }
 
     attached.unwrap_or(ast_start_offset)
-}
-
-fn comment_length(text: &str) -> Option<usize> {
-    if text.starts_with("//") {
-        let line = text.split('\n').next().unwrap_or_default();
-
-        Some(line.strip_suffix('\r').unwrap_or(line).len())
-    } else if text.starts_with("/*") {
-        block_comment_end(text)
-    } else {
-        None
-    }
 }
 
 fn block_comment_end(comment: &str) -> Option<usize> {

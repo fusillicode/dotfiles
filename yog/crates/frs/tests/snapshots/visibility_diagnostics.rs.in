@@ -1,0 +1,40 @@
+pub(/* keep */ self) fn local() {}
+pub(/* public */ crate)fn helper() {}
+pub(crate) mod api {
+    pub(in crate::api) struct Record {
+        pub(super) value: u8,
+    }
+
+    impl Record {
+        pub(crate)fn read(&self) -> u8 {
+            self.value
+        }
+    }
+
+    pub(crate) use crate::helper;
+}
+
+#[derive(Clone, custom::Inspect)]
+pub(self) struct Annotated(pub(crate) u32);
+
+pub fn exported() {}
+fn private() {}
+
+trait Example {
+    #[custom]
+    const VALUE: () = {
+        pub(self) fn helper() {}
+    };
+
+    #[custom]
+    type Output: Into<[u8; { pub(self) fn helper() {} 1 }]>;
+
+    #[custom]
+    fn protected() {
+        pub(self) fn helper() {}
+    }
+
+    fn ordinary() {
+        pub(self) fn helper() {}
+    }
+}
