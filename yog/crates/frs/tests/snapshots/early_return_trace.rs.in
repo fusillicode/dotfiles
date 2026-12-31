@@ -1,0 +1,92 @@
+struct Marker(i32);
+impl Drop for Marker {
+    fn drop(&mut self) { println!("drop {}", self.0); }
+}
+
+enum Problem { Invalid }
+impl Drop for Problem {
+    fn drop(&mut self) { println!("drop error"); }
+}
+
+fn probe(a: bool) -> bool { println!("probe {a}"); a }
+fn effect(i: i32) -> Marker { println!("effect {i}"); Marker(i) }
+fn emit(i: i32) -> i32 { println!("value {i}"); i }
+fn missing() -> i32 { emit(-1) }
+
+fn plain(a: bool, b: bool) {
+    if probe(a) { return; } else { effect(1); }
+    effect(2);
+    if b { effect(3); } else { effect(4); }
+}
+
+fn guarded(a: bool) {
+    if a { effect(7); } else { return; }
+    effect(8);
+}
+
+fn terminal(a: bool) {
+    if a { effect(7); } else { return; }
+}
+
+fn nested(a: bool, b: bool) {
+    if a {
+        if b { effect(9); } else { return; }
+    } else { effect(10); }
+}
+
+fn chained(a: bool, b: bool) -> Option<i32> {
+    if probe(a) { Some(1) } else if b { Some(2) } else { None }
+}
+
+fn validate(valid: bool) -> Result<i32, Problem> {
+    if valid { Ok(42) } else { Err(Problem::Invalid) }
+}
+
+fn supplied(valid: bool, error: Problem) -> Result<i32, Problem> {
+    if probe(valid) { Ok(1) } else { Err(error) }
+}
+
+fn load(p: Option<i32>) -> i32 {
+    if let Some(x) = p { emit(x) } else { missing() }
+}
+
+fn consume(input: Option<i32>) {
+    let p = input;
+    if let Some(x) = p { effect(x); } else { return; }
+}
+
+#[derive(Debug)]
+enum Kind { First, Second, Other }
+
+impl Kind {
+    fn detect(text: &str) -> Option<Self> {
+        if text.contains('a') { Some(Self::First) } else if text.contains('b') { Some(Self::Second) } else { None }
+    }
+
+    fn classify(text: &str) -> Self {
+        if text.is_empty() { Self::Other } else if text.starts_with('a') { Self::First } else { Self::Second }
+    }
+}
+
+fn main() {
+    for text in ["", "ab", "b"] {
+        println!("{:?} {:?}", Kind::detect(text), Kind::classify(text));
+    }
+
+    for a in [true, false] {
+        for b in [true, false] {
+            plain(a,b);
+            guarded(a);
+            terminal(a);
+            nested(a,b);
+            let value = chained(a,b);
+            println!("{value:?} {}",load(value));
+            consume(value);
+            println!("{:?}",validate(a).ok());
+            println!("{:?}",supplied(a,Problem::Invalid).ok());
+            let run = || { if a { effect(5); } else { effect(6); } };
+            run();
+            println!("continued");
+        }
+    }
+}

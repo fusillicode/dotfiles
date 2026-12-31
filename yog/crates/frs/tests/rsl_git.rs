@@ -688,3 +688,35 @@ fn test_visibility_when_import_is_grouped_makes_the_whole_group_public() {
     assert_eq!(result.stderr, b"");
     assert_eq!(rewritten, "pub use std::fmt::{Debug, Display, Write};\n");
 }
+
+#[rstest::rstest]
+#[case::defaults(&[], false)]
+#[case::selected(&["--rules", "early-return"], true)]
+#[case::other(&["--rules", "blank-lines"], false)]
+#[case::explicit(&["lib.rs"], true)]
+fn test_early_return_when_file_is_modified_respects_selection(#[case] args: &[&str], #[case] enabled: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let _repo = repository_with_files(root, &[("lib.rs", "fn run() {}")]).unwrap();
+    let path = root.join("lib.rs");
+    let input = "fn run(a:bool) { if a { f(); } else { g(); } }";
+    fs::write(&path, input).unwrap();
+    let added = root.join("added.rs");
+    fs::write(&added, input).unwrap();
+
+    let result = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .current_dir(root)
+        .arg("rsl")
+        .args(args)
+        .output()
+        .unwrap();
+    let modified = fs::read_to_string(path).unwrap();
+    let new_file = fs::read_to_string(added).unwrap();
+
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(modified.contains("return;"), enabled);
+    assert_eq!(
+        new_file.contains("return;"),
+        args.is_empty() || args.contains(&"early-return")
+    );
+}

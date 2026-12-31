@@ -14,6 +14,8 @@ pub struct CrateRoots {
     pub roots: Vec<PathBuf>,
     pub manifests: Vec<PathBuf>,
     pub editions: HashMap<PathBuf, String>,
+    // Each root carries the edition shared by every target in its workspace.
+    pub workspace_editions: HashMap<PathBuf, Option<String>>,
     pub has_target_overrides: bool,
 }
 
@@ -34,6 +36,7 @@ pub fn discover(paths: &[PathBuf]) -> rootcause::Result<CrateRoots> {
     let mut manifests = HashSet::new();
     let mut roots = Vec::new();
     let mut editions = HashMap::new();
+    let mut workspace_editions = HashMap::new();
     let mut has_target_overrides = false;
 
     for path in paths {
@@ -52,10 +55,19 @@ pub fn discover(paths: &[PathBuf]) -> rootcause::Result<CrateRoots> {
         }
 
         let metadata = metadata(&manifest)?;
+        let edition = metadata.common_target_edition().map(str::to_owned);
         manifests.insert(metadata.workspace_root.join("Cargo.toml"));
 
         for package in metadata.packages {
             for target in package.targets {
+                if let Ok(root) = target.src_path.canonicalize() {
+                    // A source root can also be shared by different workspaces.
+                    let shared = workspace_editions.entry(root).or_insert_with(|| edition.clone());
+                    if *shared != edition {
+                        *shared = None;
+                    }
+                }
+
                 has_target_overrides |= target.edition != package.edition;
                 editions.insert(target.src_path.clone(), target.edition);
                 roots.push(target.src_path);
@@ -76,6 +88,7 @@ pub fn discover(paths: &[PathBuf]) -> rootcause::Result<CrateRoots> {
         roots,
         manifests: manifests.into_iter().collect(),
         editions,
+        workspace_editions,
         has_target_overrides,
     })
 }
@@ -109,6 +122,16 @@ fn metadata(manifest: &Path) -> rootcause::Result<Metadata> {
 struct Metadata {
     workspace_root: PathBuf,
     packages: Vec<Package>,
+}
+
+impl Metadata {
+    // A macro can load a file without a visible module declaration. Check
+    // every target before deduplicating roots or applying package defaults.
+    fn common_target_edition(&self) -> Option<&str> {
+        let mut targets = self.packages.iter().flat_map(|package| &package.targets);
+        let edition = targets.next()?.edition.as_str();
+        targets.all(|target| target.edition == edition).then_some(edition)
+    }
 }
 
 #[derive(Deserialize)]

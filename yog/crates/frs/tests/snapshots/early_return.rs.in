@@ -1,0 +1,35 @@
+fn choose(a: bool, b: bool, c: bool, d: bool) -> i32 {
+    if a {
+        if b {
+            if c {
+                if d { first() } else { second() }
+            } else { third() }
+        } else { fourth() }
+    } else { last() }
+}
+fn validate(valid: bool) -> Result<i32, MyError> {
+    if valid { Ok(42) } else { Err(MyError::Invalid) }
+}
+fn reject(invalid: bool) -> Result<i32, MyError> {
+    if invalid { Err(MyError::Invalid) } else { Ok(1) }
+}
+fn sequence(a: bool, b: bool) -> Option<i32> {
+    if a { Some(1) } else if b { Some(2) } else { None }
+}
+fn lookup(a: bool) -> Result<i32, MyError> {
+    if a { Ok(1) } else if ready() { Ok(2) } else { Err(MyError::Invalid) }
+}
+fn optional(valid: bool) -> Option<i32> {
+    if valid { Some(1) } else { None }
+}
+fn enabled(config: Config) -> Option<i32> {
+    if config.enabled && !config.name.is_empty() { Some(1) } else { None }
+}
+fn load(p: Option<i32>) -> i32 {
+    if let Some(x) = p { f(x) } else { g() }
+}
+fn work(a: bool) {
+    if a { check(); } else { return; }
+    shared();
+    if a { save(); } else { clear(); }
+}

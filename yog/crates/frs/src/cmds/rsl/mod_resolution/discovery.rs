@@ -65,6 +65,7 @@ pub enum ModuleResolution {
         children: Vec<Self>,
     },
     UnresolvedFiles(Vec<PathBuf>),
+    UnresolvedInclude,
     UnexpandedModules,
     Missing,
 }
@@ -278,24 +279,31 @@ fn resolve_include(
     ancestors: &[PathBuf],
 ) -> io::Result<Vec<ModuleResolution>> {
     let Some(path) = directory.include(mac) else {
-        return Ok(vec![ModuleResolution::UnexpandedModules]);
+        return Ok(vec![
+            ModuleResolution::UnresolvedInclude,
+            ModuleResolution::UnexpandedModules,
+        ]);
     };
 
     let loaded = match sources.load(&path) {
         Ok(loaded) => loaded,
         Err(error) if error.kind() == io::ErrorKind::InvalidData => {
-            return Ok(vec![ModuleResolution::UnexpandedModules]);
+            return Ok(vec![
+                ModuleResolution::UnresolvedInclude,
+                ModuleResolution::UnexpandedModules,
+            ]);
         }
         Err(error) => return Err(error),
     };
 
     let Some(source) = loaded else {
-        return Ok(vec![ModuleResolution::Missing]);
+        return Ok(vec![ModuleResolution::UnresolvedInclude]);
     };
 
     if let ParsedSource::Invalid(path) = source.as_ref() {
         return Ok(vec![
             ModuleResolution::UnresolvedFiles(vec![path.clone()]),
+            ModuleResolution::UnresolvedInclude,
             ModuleResolution::UnexpandedModules,
         ]);
     }

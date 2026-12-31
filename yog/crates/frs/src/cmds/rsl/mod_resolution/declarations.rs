@@ -11,6 +11,7 @@ use syn::LitStr;
 use syn::Macro;
 use syn::Meta;
 use syn::Token;
+use syn::ext::IdentExt;
 use syn::punctuated::Punctuated;
 use syn::visit;
 use syn::visit::Visit;
@@ -56,7 +57,7 @@ impl ModuleDirectory {
             .collect();
 
         if !paths.unconditional {
-            directories.push(self.inline_directory(self.children.join(module.ident.to_string())));
+            directories.push(self.inline_directory(self.children.join(module.ident.unraw().to_string())));
         }
 
         directories
@@ -81,7 +82,7 @@ impl ModuleDirectory {
             .collect();
 
         if !paths.unconditional {
-            let name = module.ident.to_string();
+            let name = module.ident.unraw().to_string();
 
             files.push(ModuleFiles {
                 candidates: vec![
@@ -233,7 +234,13 @@ impl<'ast> Visit<'ast> for Declarations<'ast> {
     }
 
     fn visit_macro(&mut self, mac: &'ast Macro) {
-        if mac.path.is_ident("include") {
+        let mut segments = mac.path.segments.iter().rev();
+        if segments.next().is_none_or(|s| s.ident.unraw() != "include") {
+            return;
+        }
+
+        let prefix = segments.next().map(|s| s.ident.unraw());
+        if segments.next().is_none() && prefix.is_none_or(|id| id == "std" || id == "core") {
             self.modules.push(Declaration::Include(mac));
         }
     }

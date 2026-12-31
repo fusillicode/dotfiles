@@ -8,6 +8,7 @@
 
 use blank_lines_rule::BlankLinesRule;
 use call_qualification_rule::CallQualificationRule;
+use early_return_rule::EarlyReturnRule;
 use import_aliasing_rule::ImportAliasingRule;
 use item_ordering_rule::ItemOrderingRule;
 use item_qualification_rule::ItemQualificationRule;
@@ -23,6 +24,7 @@ use crate::cmds::rsl::engine::FileContext;
 mod blank_lines_rule;
 mod call_qualification_rule;
 mod common;
+mod early_return_rule;
 mod import_aliasing_rule;
 mod item_ordering_rule;
 mod item_qualification_rule;
@@ -42,6 +44,7 @@ static RULES: &[&dyn Rule] = &[
     &ItemOrderingRule,
     &MessageCaseRule::Error,
     &MessageCaseRule::Log,
+    &EarlyReturnRule,
     BLANK_LINES_RULE,
 ];
 
@@ -145,7 +148,7 @@ mod tests {
             assert!(ids.insert(id), "Duplicate rule {id}");
             assert_ne!(summary.trim(), "", "{id}");
 
-            for heading in ["Why", "Before", "After", "What stays unchanged"] {
+            for heading in ["Why", "How it works", "Before", "After", "What stays unchanged"] {
                 let (title, body) = sections.next().unwrap().split_once('\n').unwrap();
 
                 assert_eq!(title, heading, "{id}");

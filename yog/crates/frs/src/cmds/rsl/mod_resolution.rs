@@ -33,6 +33,7 @@ pub struct SourceFile {
 pub struct ModuleGraph {
     modules: Vec<Module>,
     unresolved_files: HashSet<PathBuf>,
+    unresolved_include_roots: HashSet<usize>,
     unexpanded_roots: HashSet<usize>,
     structures: HashMap<PathBuf, Vec<ModuleStructure>>,
 }
@@ -74,6 +75,11 @@ impl ModuleGraph {
                     pending.extend(children.into_iter().rev().map(|child| (Some(parent), child)));
                 }
                 ModuleResolution::UnresolvedFiles(files) => graph.unresolved_files.extend(files),
+                ModuleResolution::UnresolvedInclude => {
+                    if let Some(parent) = parent {
+                        graph.unresolved_include_roots.insert(parent.crate_root);
+                    }
+                }
                 ModuleResolution::UnexpandedModules => {
                     if let Some(parent) = parent {
                         graph.unexpanded_roots.insert(parent.crate_root);
@@ -134,6 +140,20 @@ impl ModuleGraph {
             .filter(move |module| module.file == file)
             .filter_map(|module| self.modules.get(module.crate_root))
             .map(|root| root.file.as_path())
+    }
+
+    pub fn all_owners_match(&self, file: &Path, matches: impl Fn(&Path) -> bool) -> bool {
+        let mut owners = self.crate_roots(file).peekable();
+
+        // An unresolved include! can reach any selected file, even across workspaces.
+        // It cannot establish ownership on its own.
+        !self.unresolved_files.contains(file)
+            && owners.peek().is_some()
+            && owners.all(&matches)
+            && self
+                .unresolved_include_roots
+                .iter()
+                .all(|id| self.modules.get(*id).is_some_and(|root| matches(&root.file)))
     }
 
     pub fn matches_structure(&self, file: &Path, parsed: &File) -> bool {

@@ -23,21 +23,23 @@ enum Pipeline {
 }
 
 #[rstest::rstest]
-#[case::error_message_case("error-message-case")]
-#[case::log_message_case("log-message-case")]
-#[case::blank_lines("blank-lines")]
-#[case::item_ordering("item-ordering")]
-#[case::call_qualification("call-qualification")]
-#[case::item_qualification("item-qualification")]
-#[case::import_aliasing("import-aliasing")]
-#[case::path_anchoring("path-anchoring")]
-#[case::visibility("visibility")]
+#[case::error_message_case("error-message-case", "error_message_case")]
+#[case::log_message_case("log-message-case", "log_message_case")]
+#[case::blank_lines("blank-lines", "blank_lines")]
+#[case::item_ordering("item-ordering", "item_ordering")]
+#[case::call_qualification("call-qualification", "call_qualification")]
+#[case::item_qualification("item-qualification", "item_qualification")]
+#[case::import_aliasing("import-aliasing", "import_aliasing")]
+#[case::path_anchoring("path-anchoring", "path_anchoring")]
+#[case::visibility("visibility", "visibility")]
+#[case::early_return("early-return", "early_return")]
+#[case::early_return_trace("early-return", "early_return_trace")]
 fn test_rsl_when_repeated_keeps_the_first_output(
     #[case] rule: &str,
+    #[case] name: &str,
     #[values(Pipeline::SingleRule, Pipeline::AllRules, Pipeline::AllRulesWithRepoConfig)] pipeline: Pipeline,
 ) {
     let directory = tempfile::tempdir().unwrap();
-    let name = rule.replace('-', "_");
     let filename = format!("{name}.rs");
     let path = directory.path().join(&filename);
     let input = fixture_path(&filename);
@@ -50,7 +52,7 @@ fn test_rsl_when_repeated_keeps_the_first_output(
 
     fs::write(directory.path().join("rustfmt.toml"), config).unwrap();
 
-    if matches!(rule, "path-anchoring" | "call-qualification") {
+    if matches!(rule, "path-anchoring" | "call-qualification" | "early-return") {
         let crate_root = if rule == "call-qualification" {
             fs::write(
                 directory.path().join("lib.rs"),
@@ -63,7 +65,7 @@ fn test_rsl_when_repeated_keeps_the_first_output(
 
             "lib"
         } else {
-            &name
+            name
         };
 
         fs::write(
@@ -211,6 +213,7 @@ fn test_rsl_when_rewriting_applies_edits_then_formats_and_spaces_once(#[case] op
 #[case::import_aliasing("import-aliasing")]
 #[case::path_anchoring("path-anchoring")]
 #[case::visibility("visibility")]
+#[case::early_return("early-return")]
 fn test_rsl_when_reporting_each_rule_preserves_the_source(#[case] rule: &str) {
     let directory = tempfile::tempdir().unwrap();
     let filename = format!("{}.rs", rule.replace('-', "_"));

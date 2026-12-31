@@ -1,0 +1,97 @@
+---
+source: crates/frs/tests/rsl_rewrite.rs
+expression: "&rewritten"
+input_file: crates/frs/tests/snapshots/early_return.rs.in
+---
+fn choose(a: bool, b: bool, c: bool, d: bool) -> i32 {
+    if a {
+        if b {
+            if c {
+                if d {
+                    return first();
+                }
+
+                return second();
+            }
+
+            return third();
+        }
+
+        return fourth();
+    }
+
+    last()
+}
+fn validate(valid: bool) -> Result<i32, MyError> {
+    if valid {
+        return Ok(42);
+    }
+
+    Err(MyError::Invalid)
+}
+fn reject(invalid: bool) -> Result<i32, MyError> {
+    if invalid {
+        return Err(MyError::Invalid);
+    }
+
+    Ok(1)
+}
+fn sequence(a: bool, b: bool) -> Option<i32> {
+    if a {
+        return Some(1);
+    }
+
+    if b {
+        return Some(2);
+    }
+
+    None
+}
+fn lookup(a: bool) -> Result<i32, MyError> {
+    if a {
+        return Ok(1);
+    }
+
+    if ready() {
+        return Ok(2);
+    }
+
+    Err(MyError::Invalid)
+}
+fn optional(valid: bool) -> Option<i32> {
+    if valid {
+        return Some(1);
+    }
+
+    None
+}
+fn enabled(config: Config) -> Option<i32> {
+    if config.enabled && !config.name.is_empty() {
+        return Some(1);
+    }
+
+    None
+}
+fn load(p: Option<i32>) -> i32 {
+    let Some(x) = p else {
+        return g();
+    };
+
+    f(x)
+}
+fn work(a: bool) {
+    if !a {
+        return;
+    }
+
+    check();
+    shared();
+
+    if a {
+        save();
+
+        return;
+    }
+
+    clear();
+}

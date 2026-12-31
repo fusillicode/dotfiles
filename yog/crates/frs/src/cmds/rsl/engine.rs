@@ -45,6 +45,17 @@ pub struct FileContext<'ast> {
 }
 
 impl FileContext<'_> {
+    // Require a known owner and a uniform edition across its entire workspace.
+    pub fn all_workspace_targets_use_edition(&mut self, edition: &str) -> rootcause::Result<bool> {
+        self.project.modules()?;
+        let project = &self.project;
+        Ok(project.modules.as_ref().is_some_and(|graph| {
+            graph.all_owners_match(self.path, |root| {
+                project.workspace_editions.get(root).and_then(Option::as_deref) == Some(edition)
+            })
+        }))
+    }
+
     pub fn modules(&mut self) -> rootcause::Result<&ModuleGraph> {
         self.project.modules()
     }
@@ -276,6 +287,7 @@ impl ProcessedFile<'_> {
 struct ProjectContext {
     roots: Vec<PathBuf>,
     editions: HashMap<PathBuf, String>,
+    workspace_editions: HashMap<PathBuf, Option<String>>,
     sources: HashMap<PathBuf, String>,
     disk_sources: HashMap<PathBuf, String>,
     missing_sources: HashSet<PathBuf>,
@@ -331,6 +343,7 @@ impl ProjectContext {
         Ok(Self {
             roots,
             editions: discovery.editions,
+            workspace_editions: discovery.workspace_editions,
             sources,
             disk_sources,
             missing_sources,
