@@ -38,7 +38,6 @@ use crate::session::delete;
 use crate::session::runtime::SessionClientMessage;
 use crate::state::persisted;
 use crate::tab::create;
-use crate::tab::create::TabCreateClientOutcome;
 use crate::tab::focus::TabFocusClientOutcome;
 use crate::tab::r#move;
 
@@ -592,11 +591,16 @@ async fn handle_tab_cmd_request(
     event_writer: &mut impl crate::event_writer::ServerEventSink,
     state: &mut ClientSessionState<'_>,
 ) -> rootcause::Result<ClientSessionFlow> {
-    // Tab moves only reorder and redraw. Create/focus carry pane ids for sinks, focus events.
+    // Tab moves only reorder and redraw. Create and focus also send focus events.
     match cmd {
-        TabCmd::Create => {
-            apply_tab_create_outcome(create::handle_create_tab_cmd_client(state)?, event_writer, state).await
-        }
+        TabCmd::Create => match create::handle_create_tab_cmd_client(state) {
+            Ok(outcome) => apply_tab_focus_outcome(outcome, event_writer, state).await,
+            Err(error) => {
+                tracing::warn!(%error, "Could not mirror muxr tab");
+
+                crate::screen_render::send_layout_and_render_diff(event_writer, state).await
+            }
+        },
         TabCmd::FocusAt(tab_index) => {
             apply_tab_focus_outcome(
                 crate::tab::focus::handle_focus_tab_at_index_cmd_client(tab_index, state)?,
@@ -632,22 +636,6 @@ async fn handle_tab_cmd_request(
             crate::screen_render::resize_panes_and_render(event_writer, state).await
         }
     }
-}
-
-async fn apply_tab_create_outcome(
-    outcome: TabCreateClientOutcome,
-    event_writer: &mut impl crate::event_writer::ServerEventSink,
-    state: &mut ClientSessionState<'_>,
-) -> rootcause::Result<ClientSessionFlow> {
-    let TabCreateClientOutcome {
-        new_pane_id,
-        previous_pane,
-    } = outcome;
-
-    session::attach_pane_sink_to_state(state, new_pane_id)?;
-    focus::write_active_pane_focus_events(previous_pane, state)?;
-
-    crate::screen_render::resize_panes_and_render(event_writer, state).await
 }
 
 async fn apply_tab_focus_outcome(

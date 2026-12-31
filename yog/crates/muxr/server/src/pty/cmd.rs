@@ -234,4 +234,15 @@ mod tests {
 
         Ok(())
     }
+
+    #[test]
+    fn test_shell_input_line_when_command_uses_only_flags_preserves_order() -> rootcause::Result<()> {
+        let cmd = ShellCmd::with_args("harness", ["--resume", "--fork-session"])?;
+
+        let line = cmd.shell_input_line();
+
+        test_that::assert_that!(line, eq("harness --resume --fork-session\n"));
+
+        Ok(())
+    }
 }

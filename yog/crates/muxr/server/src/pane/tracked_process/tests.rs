@@ -672,6 +672,26 @@ fn test_harness_title_when_agent_resumes_or_reattaches_requires_new_report() -> 
     Ok(())
 }
 
+#[rstest::rstest]
+#[case::codex(command("codex", 42), Some(TrackedProcessId::Codex))]
+#[case::native(command("codex-aarch64-apple-darwin", 42), Some(TrackedProcessId::Codex))]
+#[case::claude(command("claude", 42), Some(TrackedProcessId::Claude))]
+#[case::cursor(command("cursor-agent", 42), Some(TrackedProcessId::Cursor))]
+#[case::shell(PaneCmdObservation::Shell, None)]
+#[case::unknown(PaneCmdObservation::Unknown { reason: PaneCmdUnknownReason::MissingFgProcessGroup }, None)]
+fn test_tracked_process_id_when_sampling_uses_only_current_observation(
+    #[case] observation: PaneCmdObservation,
+    #[case] expected: Option<TrackedProcessId>,
+) -> rootcause::Result<()> {
+    let config = MuxrConfig::new()?;
+
+    let id = observation.tracked_process_id(&config);
+
+    test_that::assert_that!(id, eq(expected));
+
+    Ok(())
+}
+
 fn missing_group() -> PaneCmdObservation {
     PaneCmdObservation::Unknown {
         reason: PaneCmdUnknownReason::MissingFgProcessGroup,

@@ -498,3 +498,13 @@ impl TrackedProcessCmdObservation {
         })
     }
 }
+
+impl PaneCmdObservation {
+    // Launch decisions must not inherit the tracker's last known identity on a failed lookup.
+    pub fn tracked_process_id(&self, config: &MuxrConfig) -> Option<TrackedProcessId> {
+        match TrackedProcessCmdObservation::from_pane_cmd(config, self) {
+            TrackedProcessCmdObservation::Tracked(identity) => Some(identity.agent),
+            TrackedProcessCmdObservation::TrustedUntracked(_) | TrackedProcessCmdObservation::Unknown(_) => None,
+        }
+    }
+}

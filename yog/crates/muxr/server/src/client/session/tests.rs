@@ -224,6 +224,109 @@ async fn test_handle_pane_output_message_when_batch_reap_removes_panes_drops_cli
     Ok(())
 }
 
+#[tokio::test]
+async fn test_create_tab_shortcut_when_reusing_fullscreen_tab_shows_both_panes_and_forks_only_in_focus()
+-> rootcause::Result<()> {
+    let TrackedCatRuntimeFixture {
+        _tempdir,
+        mut config,
+        terminal_size,
+        mut layout,
+        pane_id,
+        mut runtimes,
+    } = tracked_cat_runtime_fixture()?;
+
+    // Record each command the new shells receive without executing it or counting PTY echo.
+    config.shell_cmd = ShellCmd::with_args(
+        "/bin/sh",
+        ["-c", r#"while IFS= read -r line; do printf 'got:%s\n' "$line"; done"#],
+    )?;
+
+    let sibling = layout.split_active_pane(config.user_config.layout, metadata("sh", 2), PaneSplitAxis::Vertical)?;
+    runtimes.spawn_pane(sibling, "/tmp", &config, &terminal_size)?;
+    layout.active_tab_mut()?.focus_pane(pane_id)?;
+    let pane_tracked_processes = PaneTrackedProcesses::default();
+    let mut timers = ClientTimers::new(&config)?;
+
+    let (layout_snapshot, mut render_worker) = crate::screen_render::initial_client_render(
+        &config,
+        &mut layout,
+        &runtimes,
+        &pane_tracked_processes,
+        &terminal_size,
+    )?;
+
+    let (mut event_writer, client_drain) = connect_client_event_drain(&config, &mut render_worker).await?;
+    let (pty_event_sender, _pty_event_receiver) = pty_event_channel();
+    let mut sink_guards = attach_pane_sinks(&runtimes, &pty_event_sender, &config, &pane_tracked_processes)?;
+
+    let mut state = ClientSessionState {
+        pane_tracked_processes,
+        config: &config,
+        delete_sessions: &DeleteSessions::default(),
+        input_mode: ServerInputMode::Normal,
+        last_layout_snapshot: layout_snapshot,
+        layout: &mut layout,
+        pane_fullscreen: PaneFullscreen::default(),
+        pty_event_sender: &pty_event_sender,
+        render_worker: &mut render_worker,
+        runtimes: &mut runtimes,
+        scrollback_editor: None,
+        sink_guards: &mut sink_guards,
+        terminal_size,
+    };
+
+    // Reproduce the fullscreen entry left behind when the last shell in a mirrored tab exits.
+    state.layout.create_tab(&metadata("sh", 3))?;
+    crate::pane::fullscreen::handle_toggle_active_pane_cmd_client(&mut state)?;
+    state.layout.remove_tab_at(state.layout.active_tab_index()?)?;
+
+    let flow = crate::request_router::handle_client_message(
+        SessionClientMessage::Request(ClientRequest::Key(ClientKey {
+            code: ClientKeyCode::Char('E'),
+            modifiers: ClientKeyModifiers::SHIFT_ALT,
+            raw_bytes: Vec::new(),
+        })),
+        &mut event_writer,
+        &mut state,
+        &mut timers,
+        &mut None,
+        &mut ClientRenderDmg::Clean,
+    )
+    .await?;
+
+    test_that::assert_that!(flow, eq(ClientSessionFlow::Continue));
+    test_that::assert_that!(state.layout.active_pane_id()?, eq(PaneId::new(3)?));
+
+    let visible = state.pane_fullscreen.pane_layout(state.layout, &state.terminal_size)?;
+
+    test_that::assert_that!(visible.regions().len(), eq(2));
+
+    let mut counts = Vec::new();
+
+    for id in state.layout.pane_ids() {
+        // Wait for input queued after the shortcut before checking for missing or duplicate commands.
+        let handle = state.runtimes.handle(id)?;
+        handle.write_input(b"barrier\n")?;
+
+        let (marker, command) = if id == pane_id {
+            ("barrier", "codex fork")
+        } else {
+            ("got:barrier", "got:codex fork")
+        };
+
+        wait_for_runtime_snapshot_contains(state.runtimes, id, marker)?;
+        let snapshot = handle.pane_render_snapshot(crate::terminal::TerminalSnapshotScope::Full)?;
+        counts.push(snapshot_text(snapshot.terminal()).matches(command).count());
+    }
+
+    test_that::assert_that!(counts, eq(vec![0, 0, 1, 0]));
+
+    abort_client_drain(client_drain).await;
+
+    Ok(())
+}
+
 #[tokio::test(start_paused = true)]
 async fn test_handle_client_message_when_close_pane_focuses_unseen_fallback_marks_seen() -> rootcause::Result<()> {
     let tempdir = tempfile::tempdir()?;
@@ -593,6 +696,61 @@ impl TrackedCatRuntimeFixture {
 
         wait_for_runtime_snapshot_contains(&self.runtimes, self.pane_id, last_line)
     }
+}
+
+#[test]
+fn test_stage_tab_panes_when_second_directory_is_missing_releases_first_shell_and_sink() -> rootcause::Result<()> {
+    let tempdir = tempfile::tempdir()?;
+    let config = crate::server::test_helpers::server_config(tempdir.path(), "work")?;
+    let mut layout = SessionLayout::initial(&config.session, metadata("sh", 1))?;
+    let mut candidate = layout.clone();
+    candidate.create_tab(&metadata("sh", 2))?;
+
+    candidate.split_active_pane(
+        config.user_config.layout,
+        SessionMetadata {
+            cwd: utf8_path(&tempdir.path().join("missing"))?.to_owned(),
+            ..metadata("sh", 3)
+        },
+        PaneSplitAxis::Vertical,
+    )?;
+
+    let terminal_size = TerminalSize::new(80, 24)?;
+    let mut runtimes = spawn_resized_runtimes(&config, &layout, &terminal_size)?;
+    let pane_tracked_processes = PaneTrackedProcesses::default();
+    let (pty_event_sender, _receiver) = pty_event_channel();
+    let mut sink_guards = attach_pane_sinks(&runtimes, &pty_event_sender, &config, &pane_tracked_processes)?;
+    let mut render_worker = RenderWorker::default();
+    let original = layout.clone();
+
+    let mut state = ClientSessionState {
+        pane_tracked_processes,
+        config: &config,
+        delete_sessions: &DeleteSessions::default(),
+        input_mode: ServerInputMode::Normal,
+        last_layout_snapshot: layout.snapshot()?,
+        layout: &mut layout,
+        pane_fullscreen: PaneFullscreen::default(),
+        pty_event_sender: &pty_event_sender,
+        render_worker: &mut render_worker,
+        runtimes: &mut runtimes,
+        scrollback_editor: None,
+        sink_guards: &mut sink_guards,
+        terminal_size,
+    };
+
+    let result = state.stage_tab_panes(candidate.active_tab()?).map(drop);
+
+    test_that::assert_that!(result, err(anything()));
+    test_that::assert_that!(&*state.layout, eq(&original));
+    test_that::assert_that!(state.runtimes.pane_ids(), eq(original.pane_ids()));
+    test_that::assert_that!(
+        state.sink_guards.iter().map(|sink| sink.pane_id).collect::<Vec<_>>(),
+        eq(original.pane_ids())
+    );
+    test_that::assert_that!(config.paths.layout.exists(), eq(false));
+
+    Ok(())
 }
 
 async fn recv_pty_bridge_event(

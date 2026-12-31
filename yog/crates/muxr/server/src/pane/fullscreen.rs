@@ -182,13 +182,7 @@ mod tests {
 
         let mut fullscreen = PaneFullscreen::default();
         fullscreen.toggle_active_pane(&layout)?;
-        let _pane_b = layout.create_tab(crate::state::test_helpers::metadata("sh", 3))?;
-
-        layout.split_active_pane(
-            MuxrConfig::new()?.layout,
-            crate::state::test_helpers::metadata("sh", 4),
-            crate::pane::split::PaneSplitAxis::Vertical,
-        )?;
+        let _pane_b = layout.create_tab(&crate::state::test_helpers::metadata("sh", 3))?;
 
         let focused_tab_layout = fullscreen.pane_layout(&layout, &TerminalSize::new(80, 24)?)?;
         layout.focus_tab(tab_a)?;
@@ -235,7 +229,7 @@ mod tests {
 
         let mut fullscreen = PaneFullscreen::default();
         fullscreen.toggle_active_pane(&layout)?;
-        layout.create_tab(crate::state::test_helpers::metadata("sh", 3))?;
+        layout.create_tab(&crate::state::test_helpers::metadata("sh", 3))?;
         fullscreen.toggle_active_pane(&layout)?;
 
         assert_that!(fullscreen.clear_active_tab(&layout), eq(PaneFullscreenChange::Cleared));

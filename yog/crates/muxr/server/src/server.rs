@@ -875,7 +875,7 @@ mod tests {
 
         let mut layout = SessionLayout::initial(&config.session, initial)?;
 
-        let pane_id = layout.create_tab(crate::server::tests::active_pane_session_metadata(&config, &layout)?)?;
+        let pane_id = layout.create_tab(&crate::server::tests::active_pane_session_metadata(&config, &layout)?)?;
 
         let pane = layout
             .pane(pane_id)
@@ -1848,7 +1848,7 @@ mod tests {
             let config = crate::server::tests::server_config(tempdir.path(), "work")?;
             fs::create_dir_all(&config.paths.root)?;
             let mut layout = SessionLayout::initial(&config.session, metadata("sh", 1))?;
-            layout.create_tab(metadata("sh", 2))?;
+            layout.create_tab(&metadata("sh", 2))?;
             crate::state::persisted::write_metadata(&config.paths, &layout)?;
             let paths = config.paths.clone();
             let session = config.session.clone();
@@ -2004,7 +2004,7 @@ mod tests {
                 },
             )?;
 
-            let active_pane = layout.create_tab(SessionMetadata {
+            let active_pane = layout.create_tab(&SessionMetadata {
                 cmd_label: "sh".to_owned(),
                 cwd: second_cwd.to_string_lossy().into_owned(),
                 started_at: 2,
@@ -2109,7 +2109,7 @@ mod tests {
                 },
             )?;
 
-            let active_pane = layout.create_tab(SessionMetadata {
+            let active_pane = layout.create_tab(&SessionMetadata {
                 cmd_label: "sh".to_owned(),
                 cwd: second_cwd.to_string_lossy().into_owned(),
                 started_at: 2,

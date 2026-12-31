@@ -26,6 +26,7 @@ use crate::pane::fullscreen::PaneFullscreen;
 use crate::pane::runtime::PaneRuntimes;
 use crate::pane::tracked_process::PaneTrackedProcesses;
 use crate::pty::PtyEvent;
+use crate::pty::PtyHandle;
 use crate::pty::PtySinkGuard;
 use crate::render_state::ClientLifecycleAction;
 use crate::render_state::ClientRenderDmg;
@@ -42,6 +43,7 @@ use crate::session::runtime::SessionPaneOutputMessage;
 use crate::session::runtime::SessionRuntimeTimerMessage;
 use crate::state::PaneTreeRightPane;
 use crate::state::SessionLayout;
+use crate::state::Tab;
 
 #[cfg(test)]
 mod tests;
@@ -63,6 +65,30 @@ pub struct ClientSessionState<'a> {
 }
 
 impl ClientSessionState<'_> {
+    pub fn stage_tab_panes(&mut self, tab: &Tab) -> rootcause::Result<PtyHandle> {
+        let panes = tab.panes();
+
+        let result = panes
+            .iter()
+            .try_for_each(|pane| {
+                self.runtimes
+                    .spawn_pane(pane.id, &pane.cwd, self.config, &self.terminal_size)?;
+
+                attach_pane_sink_to_state(self, pane.id)
+            })
+            .and_then(|()| self.runtimes.handle(tab.active_pane));
+
+        if result.is_err() {
+            // All IDs are fresh. No client timers can see them before we publish the layout.
+            for pane in panes {
+                remove_pane_client_resources(self, pane.id);
+                self.runtimes.remove(pane.id);
+            }
+        }
+
+        result
+    }
+
     pub fn open_file_pane_route(&self, source_pane_id: PaneId) -> rootcause::Result<OpenFilePaneRoute> {
         let right_pane = self.layout.active_tab()?.pane_tree.right_pane_of(source_pane_id);
 
@@ -394,7 +420,7 @@ fn attach_pane_sink(
 }
 
 fn remove_pane_client_resources(state: &mut ClientSessionState<'_>, pane_id: PaneId) {
-    // This cleanup is used during attach/session teardown paths without live client timers.
+    // Only for panes without live client timers.
     state.sink_guards.retain(|sink| sink.pane_id != pane_id);
     // Pane IDs are allocated from the live layout max, so a removed high ID can be reused on the next split.
     state.pane_tracked_processes.remove_pane(pane_id);

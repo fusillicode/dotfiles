@@ -602,7 +602,7 @@ mod tests {
         let session = SessionName::default_name()?;
         let mut layout = SessionLayout::initial(&session, metadata("sh", 1))?;
         let inactive_pane = PaneId::new(1)?;
-        let active_pane = layout.create_tab(metadata("sh", 2))?;
+        let active_pane = layout.create_tab(&metadata("sh", 2))?;
         let fullscreen = PaneFullscreen::default();
         let terminal_size = TerminalSize::new(80, 24)?;
 

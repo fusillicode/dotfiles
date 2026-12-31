@@ -63,8 +63,8 @@ mod tests {
     fn test_layout_tab_cmds_when_tabs_exist_mutates_active_tab_and_order() -> rootcause::Result<()> {
         let mut layout = state_test_helpers::layout("work")?;
 
-        layout.create_tab(state_test_helpers::metadata("sh", 2))?;
-        layout.create_tab(state_test_helpers::metadata("sh", 3))?;
+        layout.create_tab(&state_test_helpers::metadata("sh", 2))?;
+        layout.create_tab(&state_test_helpers::metadata("sh", 3))?;
 
         assert_that!(
             state_test_helpers::layout_tab_ids(&layout)?,
