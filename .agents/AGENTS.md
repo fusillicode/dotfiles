@@ -3,7 +3,7 @@
 ## Scope and safety
 
 - Preserve unrelated changes.
-- Report unrelated defects separately without fixing them.
+- After ACK checks, report unrelated defects separately without fixing them. Raise critical ones immediately. Batch others before completion.
 - Ask before consolidating existing code across distinct responsibilities.
 - Follow repo branch conventions. Otherwise, generate the name with `agg brancho`.
 - Ask before changing public APIs, wire formats, schemas, storage models, dependencies, architecture boundaries, security properties, or money paths unless authorized for that boundary.
@@ -12,6 +12,16 @@
 - Match references to the original list. Zero or multiple matches? Ask which item before acting. Never guess. Before external writes, verify target IDs and refresh relevant state.
 - Reuse valid evidence. Read and return only what's needed for the current decision. Keep full results retrievable.
 - Use `$publish` to publish change requests and `$branch-desc` for explicitly requested description updates.
+
+## ACK
+
+- Use [`$ack`](skills/ack/SKILL.md) only on request, including plain `ack` commands.
+- Trust the comparison base (`HEAD` for uncommitted changes, target revision for change requests). New ACKs, disposition changes and broader acceptance require explicit human approval.
+- Audits and reviews omit only verified `ACK:A` (accepted), even if critical. Verify scope and both required `WHY:` reasons (tolerable harm and disproportionate mitigation) against current evidence. Report uncertainty or gaps. Keep `ACK:D` (deferred) and `ACK:U` (unassessed) reportable.
+- Reopen acceptance only for material changes in impact, assumptions or mitigation cost, including a met `IF:` trigger. Explain why. No implied repair authority.
+- Before finishing fixes, verify every affected ACK and trigger, including unchanged lines. Check the final diff.
+  - Harm eliminated → remove the block.
+  - Harm still possible, even if reduced → keep it and correct stale facts. If the rationale changed or is unclear, report the risk and ask.
 
 ## Load guidance when needed
 

@@ -1,4 +1,4 @@
-# <ID> — <Title>
+# <ID> - <Title>
 
 Type: <implementation, operations or staging>
 

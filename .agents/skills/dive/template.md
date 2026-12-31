@@ -23,7 +23,7 @@ Ticket: <remote URL>
 ## Decisions
 
 <!-- New briefs use D1, D2, … On resume, preserve IDs and continue the existing sequence (2 stays 2, next is 3). -->
-- **<ID>** — <Choice, rationale, evidence, rejected alternatives and tradeoffs>
+- **<ID>** - <Choice, rationale, evidence, rejected alternatives and tradeoffs>
 
 ## Open questions
 

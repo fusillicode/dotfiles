@@ -13,7 +13,7 @@ description: Thorough read-only audit or re-audit of local changes with stable A
 
 ## Output
 
-Use [findings](../../shared/findings.md). Start with `Scope: <target and revision>`. Report every confirmed defect. Keep surviving A# IDs and allocate above the highest prior ID.
+Use [findings](../../shared/findings.md). Start with `Scope: <target and revision>`. Report every confirmed defect except [verified acceptances](../../AGENTS.md#ack). Omit those even from `Skip`. Keep surviving A# IDs and allocate above the highest prior ID.
 
 Weigh supported triggers, consequences, existing recovery and accepted trade-offs against repair complexity, maintenance and regression risk. Classify independently of priority:
 

@@ -25,9 +25,9 @@ description: Thoroughly assess review feedback and recommend durable fixes. Read
 
 ## Output
 
-Use [findings](../../shared/findings.md) with C# IDs in input order. Group duplicates. Classify by status:
+Use [findings](../../shared/findings.md) with C# IDs in input order. Cover all requested threads. Group duplicates. Classify by facts regardless of acceptance:
 
-- valid, partially valid: evaluate alternatives and recommend a durable, proportionate fix.
+- valid, partially valid: cite the ACK and explain why [acceptance](../../AGENTS.md#ack) still holds for each covered part. Evaluate alternatives and recommend a durable, proportionate fix for remaining valid concerns.
 - fixed locally, already fixed: Issue and existing Fix.
 - invalid: Evidence only.
 - unclear: Issue and Unknown.
