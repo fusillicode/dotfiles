@@ -134,6 +134,20 @@ impl ModuleGraph {
         replacement.ok_or(ResolutionError::UnknownModule)
     }
 
+    /// Only declared Rust modules and target roots, never arbitrary include! inputs.
+    pub fn source_files(&self) -> impl Iterator<Item = (&Path, &Path)> {
+        self.modules
+            .iter()
+            .filter(|module| module.addressable && module.inline_modules.is_empty())
+            .filter(|module| module.file.extension().is_some_and(|ext| ext == "rs"))
+            .filter_map(|module| {
+                Some((
+                    module.file.as_path(),
+                    self.modules.get(module.crate_root)?.file.as_path(),
+                ))
+            })
+    }
+
     /// One root per file placement. Inline modules share their enclosing placement.
     pub fn crate_roots(&self, file: &Path) -> impl Iterator<Item = &Path> {
         self.modules

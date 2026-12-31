@@ -3,16 +3,18 @@ Rewrite or inspect Rust files.
 Usage:
   frs rsl list             Show rule IDs and summaries.
   frs rsl explain ID       Show examples, rationale and exceptions for one rule.
-  frs rsl [--mode write|report] [--verbose] [--rules ID[,ID...]]... [--new | [--] FILE...]
+  frs rsl [--mode write|report] [--verbose] [--rules ID[,ID...]]... [--new | --workspace | --package NAME | [--] FILE...]
 
 Files:
   FILE...                  Apply all rules by default. Use -- before list, explain or paths starting with -.
-  No paths                 Select staged, unstaged and untracked .rs files across the Git repository.
+  No selector              Select staged, unstaged and untracked .rs files across the Git repository.
                            New files get all rules. Modified files and detected renames get visibility only.
 
 Options:
   --mode write|report      Write fixes and run rustfmt (default), or report without applying fixes.
   --new                    Select only untracked and newly staged files. Excludes detected renames.
+  --workspace              Select Cargo target roots and their in-package Rust modules across the workspace.
+  --package NAME           Limit Cargo selection to one workspace member. Both selectors ignore Git status.
   --rules ID[,ID...]       Override the default rules for every selected file. May be repeated.
   --verbose                Also show available fixes and skipped changes.
   --help                   Show this help.
@@ -27,6 +29,8 @@ Exit status:
   Nonzero                  Violations, invalid arguments or processing errors.
 
 Examples:
+  frs rsl --workspace --mode report --verbose
+  frs rsl --package frs
   frs rsl explain visibility
   frs rsl --mode report --verbose
   frs rsl --rules item-ordering,path-anchoring -- src/main.rs

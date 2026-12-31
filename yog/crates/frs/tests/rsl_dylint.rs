@@ -1,3 +1,4 @@
+use std::fmt::Write;
 use std::fs;
 use std::iter;
 use std::path::Path;
@@ -50,6 +51,133 @@ fn rsl(root: &Path) -> Command {
 fn assert_complete(output: &Output) {
     assert!(output.status.success(), "{output:?}");
     assert!(output.stderr.is_empty(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_rsl_when_selecting_cargo_members_limits_writes_to_their_modules() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+
+    fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nmembers = ['one', 'two']\nresolver = '3'\n",
+    )
+    .unwrap();
+
+    let mut lock = String::from("version = 4\n");
+
+    for member in ["one", "two"] {
+        let dir = root.join(member);
+        fs::create_dir_all(dir.join("src")).unwrap();
+
+        fs::write(
+            dir.join("Cargo.toml"),
+            format!("[package]\nname = '{member}'\nversion = '0.1.0'\nedition = '2024'\n"),
+        )
+        .unwrap();
+
+        fs::write(dir.join("src/lib.rs"), "pub mod child;\n").unwrap();
+        fs::write(dir.join("src/child.rs"), INPUT).unwrap();
+        fs::write(dir.join("src/loose.rs"), INPUT).unwrap();
+        writeln!(lock, "\n[[package]]\nname = '{member}'\nversion = '0.1.0'").unwrap();
+    }
+
+    fs::write(root.join("Cargo.lock"), lock).unwrap();
+
+    fs::write(
+        root.join("one/src/lib.rs"),
+        "pub mod child;\n#[path = \"../../two/src/loose.rs\"]\npub mod borrowed;\n",
+    )
+    .unwrap();
+
+    let rewritten = "use std::collections::VecDeque;\npub fn input(_: VecDeque<String>) {}\n";
+
+    let package = live(&root.join("two/src"), &["--package", "one"]).unwrap();
+
+    assert_complete(&package);
+    assert_eq!(fs::read_to_string(root.join("one/src/child.rs")).unwrap(), rewritten);
+    assert_eq!(fs::read_to_string(root.join("two/src/child.rs")).unwrap(), INPUT);
+    assert_eq!(fs::read_to_string(root.join("two/src/loose.rs")).unwrap(), INPUT);
+
+    let workspace = live(root, &["--workspace"]).unwrap();
+
+    assert_complete(&workspace);
+
+    for member in ["one", "two"] {
+        assert_eq!(
+            fs::read_to_string(root.join(member).join("src/child.rs")).unwrap(),
+            rewritten
+        );
+        assert_eq!(
+            fs::read_to_string(root.join(member).join("src/loose.rs")).unwrap(),
+            INPUT
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_rsl_when_one_binary_fails_still_checks_the_other_selected_binary() {
+    let temp = project("").unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join("src/bin")).unwrap();
+    let good = root.join("src/bin/good.rs");
+    let bad = root.join("src/bin/bad.rs");
+    fs::write(&good, format!("{INPUT}fn main() {{}}\n")).unwrap();
+    let broken = "fn main() {\n    missing();\n}\n";
+    fs::write(&bad, broken).unwrap();
+
+    let output = live(root, &["src/bin/good.rs", "src/bin/bad.rs"]).unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert!(stderr.contains("src/bin/bad.rs: incomplete"), "{stderr}");
+    assert!(!stderr.contains("src/bin/good.rs: incomplete"), "{stderr}");
+    assert_eq!(fs::read_to_string(bad).unwrap(), broken);
+    assert_eq!(
+        fs::read_to_string(good).unwrap(),
+        "use std::collections::VecDeque;\npub fn input(_: VecDeque<String>) {}\nfn main() {}\n"
+    );
+}
+
+#[rstest::rstest]
+#[case::workspace(&["--workspace"])]
+#[case::package(&["--package", "fixture"])]
+fn test_rsl_when_a_selected_target_root_is_invalid_reports_the_parse_error(#[case] args: &[&str]) {
+    let original = "pub fn broken( {}\n";
+    let temp = project(original).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .current_dir(temp.path())
+        .args(["rsl", "--rules", "visibility"])
+        .args(args)
+        .output()
+        .unwrap();
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert!(!output.status.success(), "{output:?}");
+    assert!(stderr.contains("Could not parse Rust source"), "{stderr}");
+    assert!(stderr.contains("src/lib.rs"), "{stderr}");
+    assert_eq!(fs::read_to_string(temp.path().join("src/lib.rs")).unwrap(), original);
+}
+
+#[rstest::rstest]
+#[case::package_with_paths(&["--package", "fixture", "src/lib.rs"])]
+#[case::workspace_with_paths(&["--workspace", "--", "src/lib.rs"])]
+#[case::workspace_and_package(&["--workspace", "--package", "fixture"])]
+#[case::workspace_and_git(&["--workspace", "--new"])]
+#[case::unknown_package(&["--package", "missing"])]
+fn test_rsl_when_cargo_selection_is_invalid_rejects_it_before_writing(#[case] args: &[&str]) {
+    let temp = project(INPUT).unwrap();
+
+    let output = rsl(temp.path()).args(args).output().unwrap();
+
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(fs::read_to_string(temp.path().join("src/lib.rs")).unwrap(), INPUT);
 }
 
 #[test]
@@ -521,6 +649,58 @@ mod b {
         String::from_utf8_lossy(&output.stderr).contains("multiple module scopes"),
         "{output:?}"
     );
+}
+
+#[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_rsl_when_imports_need_indentation_checks_only_the_formatted_rewrite() {
+    let temp = project("pub mod nested {\n    pub fn take(_: std::collections::VecDeque<String>) {}\n}\n").unwrap();
+    let root = temp.path();
+
+    fs::write(
+        root.join("build.rs"),
+        r#"
+fn main() {
+    println!("cargo:rerun-if-changed=src/lib.rs");
+    let source = std::fs::read_to_string("src/lib.rs").unwrap();
+    if source.contains("use std::collections::VecDeque;") {
+        assert!(source.contains("use std::collections::VecDeque;\n    pub fn take"));
+    }
+}
+"#,
+    )
+    .unwrap();
+
+    let output = live(root, &["src/lib.rs"]).unwrap();
+
+    assert_complete(&output);
+    assert_eq!(
+        fs::read_to_string(root.join("src/lib.rs")).unwrap(),
+        "pub mod nested {\n    use std::collections::VecDeque;\n    pub fn take(_: VecDeque<String>) {}\n}\n"
+    );
+}
+
+#[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_rsl_when_formatting_a_compiler_edit_fails_restores_the_original() {
+    let temp = project(INPUT).unwrap();
+    let root = temp.path();
+
+    fs::write(
+        root.join("build.rs"),
+        r#"
+fn main() {
+    std::fs::write("rustfmt.toml", "max_width = 'invalid'\n").unwrap();
+}
+"#,
+    )
+    .unwrap();
+
+    let output = live(root, &["src/lib.rs"]).unwrap();
+
+    assert!(!output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Failed to format code with rustfmt"));
+    assert_eq!(fs::read_to_string(root.join("src/lib.rs")).unwrap(), INPUT);
 }
 
 #[test]

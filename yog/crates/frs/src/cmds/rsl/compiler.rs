@@ -24,7 +24,8 @@ use crate::cmds::rsl::rules::SelectedRules;
 use crate::cmds::rsl::source::SourceEditor;
 use crate::cmds::rsl::source::SourcePosition;
 
-pub type Selection<'a> = BTreeMap<&'a Path, Vec<DylintRule>>;
+type Selection<'a> = BTreeMap<&'a Path, Vec<DylintRule>>;
+pub type Batch<'a> = BTreeMap<&'a CargoTarget, Selection<'a>>;
 pub type Checks = BTreeMap<PathBuf, CheckedFile>;
 
 #[derive(Default)]
@@ -109,8 +110,12 @@ impl Driver {
         })
     }
 
-    pub fn check(&self, target: &CargoTarget, files: &Selection<'_>) -> rootcause::Result<Checks> {
-        let workspace = &target.workspace;
+    pub fn check(&self, batch: &Batch<'_>) -> rootcause::Result<Checks> {
+        let Some((&first, _)) = batch.first_key_value() else {
+            return Ok(Checks::new());
+        };
+
+        let workspace = &first.workspace;
 
         if rustc_version(Command::new("rustc").current_dir(workspace))? != self.version
             || has_compiler_override(workspace, self.nightly)?
@@ -118,16 +123,45 @@ impl Driver {
             return Err(report!("Cargo target does not use the yog nightly").attach(self.nightly));
         }
 
-        let (selector, name) = target
-            .selector()
+        let packages: BTreeSet<_> = batch.keys().map(|target| target.package.as_str()).collect();
+
+        let selectors = batch
+            .keys()
+            .map(|target| target.selector())
+            .collect::<Option<BTreeSet<_>>>()
             .ok_or_else(|| report!("Unsupported Cargo target kind"))?;
+
+        let mut command = Command::new(&self.dylint);
+
+        command
+            .current_dir(workspace)
+            .env("RUSTUP_TOOLCHAIN", self.nightly)
+            .args(["dylint", "--no-metadata", "--fail-on-no-libraries", "--lib-path"])
+            .arg(&self.library)
+            .arg("--manifest-path")
+            .arg(workspace.join("Cargo.toml"));
+
+        for package in packages {
+            command.args(["-p", package]);
+        }
+
+        command.arg("--");
+
+        for (selector, name) in selectors {
+            command.arg(selector).args(name);
+        }
 
         let worktree_cache = self
             .cache
             .join("worktrees")
             .join(workspace.strip_prefix(Path::new("/")).unwrap_or(workspace));
 
-        let lints: BTreeSet<_> = files.values().flatten().map(|rule| rule.lint).collect();
+        let lints: BTreeSet<_> = batch
+            .values()
+            .flat_map(|files| files.values())
+            .flatten()
+            .map(|rule| rule.lint)
+            .collect();
 
         let rustflags = SelectedRules::All
             .dylint()
@@ -143,15 +177,7 @@ impl Driver {
             .collect::<Vec<_>>()
             .join(" ");
 
-        let output = Command::new(&self.dylint)
-            .current_dir(workspace)
-            .env("RUSTUP_TOOLCHAIN", self.nightly)
-            .args(["dylint", "--no-metadata", "--fail-on-no-libraries", "--lib-path"])
-            .arg(&self.library)
-            .arg("--manifest-path")
-            .arg(workspace.join("Cargo.toml"))
-            .args(["-p", &target.package, "--", selector])
-            .args(name)
+        let output = command
             .args(["--locked", "--message-format=json"])
             .env("DYLINT_HOME", self.cache.join("dylint-6.8.0"))
             .env("CARGO_TARGET_DIR", worktree_cache.join("target"))
@@ -172,11 +198,11 @@ impl Driver {
             return Err(check_error(&json, &output.stderr));
         }
 
-        Self::collect(&json, target, files)
+        Self::collect(&json, batch)
     }
 
-    fn collect(json: &str, target: &CargoTarget, files: &Selection<'_>) -> rootcause::Result<Checks> {
-        let mut artifact = false;
+    fn collect(json: &str, batch: &Batch<'_>) -> rootcause::Result<Checks> {
+        let mut artifacts = BTreeSet::new();
         let mut checked = Checks::new();
 
         for event in json.lines().filter_map(|line| serde_json::from_str::<Event>(line).ok()) {
@@ -184,14 +210,21 @@ impl Driver {
                 Event::CompilerArtifact {
                     package_id,
                     target: output,
-                } if output.matches(target, &package_id) => {
-                    artifact = true;
+                } => {
+                    if let Some(target) = batch.keys().find(|target| output.matches(target, &package_id)) {
+                        artifacts.insert(*target);
+                    }
                 }
                 Event::CompilerMessage {
                     package_id,
                     target: output,
                     message,
-                } if output.matches(target, &package_id) => {
+                } => {
+                    let Some((target, files)) = batch.iter().find(|(target, _)| output.matches(target, &package_id))
+                    else {
+                        continue;
+                    };
+
                     let Some((path, rule, primary)) = message.selected(&target.workspace, files) else {
                         continue;
                     };
@@ -203,11 +236,11 @@ impl Driver {
                         checked.entry(path).or_default().diagnostics.push(diagnostic);
                     }
                 }
-                Event::CompilerArtifact { .. } | Event::CompilerMessage { .. } | Event::Other => {}
+                Event::Other => {}
             }
         }
 
-        if !artifact {
+        if artifacts.len() != batch.len() {
             return Err(report!("Cargo did not report checking the expected target"));
         }
 
@@ -515,6 +548,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_compiler_when_one_package_is_missing_rejects_duplicate_artifacts() {
+        let target = |package: &str| CargoTarget {
+            workspace: PathBuf::from("/workspace"),
+            package: package.to_owned(),
+            name: "shared".to_owned(),
+            kind: vec!["lib".to_owned()],
+            root: PathBuf::from(format!("/workspace/{package}/src/lib.rs")),
+        };
+
+        let first = target("one");
+        let second = target("two");
+        let batch = Batch::from([(&first, Selection::new()), (&second, Selection::new())]);
+        let artifact = r#"{"reason":"compiler-artifact","package_id":"one","target":{"name":"shared","kind":["lib"]}}"#;
+
+        let checks = Driver::collect(&format!("{artifact}\n{artifact}"), &batch);
+
+        assert!(checks.is_err());
+    }
+
+    #[test]
     fn test_compiler_when_files_select_different_rules_keeps_only_their_diagnostics() {
         let temp = tempfile::tempdir().unwrap();
         let workspace = temp.path().canonicalize().unwrap();
@@ -580,7 +633,7 @@ mod tests {
         .map(|event| event.to_string())
         .join("\n");
 
-        let checks = Driver::collect(&output, &target, &selection).unwrap();
+        let checks = Driver::collect(&output, &Batch::from([(&target, selection)])).unwrap();
 
         assert_eq!(checks.len(), 1);
 

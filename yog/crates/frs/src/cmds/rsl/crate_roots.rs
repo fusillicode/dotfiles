@@ -12,6 +12,7 @@ use serde::Deserialize;
 
 #[derive(Default)]
 pub struct CrateRoots {
+    pub packages: HashMap<String, PathBuf>,
     pub roots: Vec<PathBuf>,
     pub targets: Vec<CargoTarget>,
     pub metadata_errors: HashMap<PathBuf, Report>,
@@ -32,6 +33,22 @@ pub struct CargoTarget {
 }
 
 impl CargoTarget {
+    // Cargo applies every named selector to every selected package.
+    // A name shared by packages must stay separate from the other names.
+    pub fn batch_selector(&self, targets: &[Self]) -> Option<(&str, Option<&str>)> {
+        let (flag, name) = self.selector()?;
+
+        let shared = name.filter(|_| {
+            targets.iter().any(|other| {
+                other.workspace == self.workspace
+                    && other.package != self.package
+                    && other.selector() == Some((flag, name))
+            })
+        });
+
+        Some((flag, shared))
+    }
+
     pub fn selector(&self) -> Option<(&str, Option<&str>)> {
         match self.kind.first()?.as_str() {
             "lib" | "rlib" | "dylib" | "cdylib" | "staticlib" | "proc-macro" => Some(("--lib", None)),
@@ -58,6 +75,7 @@ impl CrateRoots {
 }
 
 pub fn discover(paths: &[PathBuf], allow_incomplete: bool) -> rootcause::Result<CrateRoots> {
+    let mut packages = HashMap::new();
     let mut manifests = HashSet::new();
     let mut roots = Vec::new();
     let mut targets = Vec::new();
@@ -67,13 +85,7 @@ pub fn discover(paths: &[PathBuf], allow_incomplete: bool) -> rootcause::Result<
     let mut has_target_overrides = false;
 
     for path in paths {
-        let manifest = path
-            .ancestors()
-            .skip(1)
-            .map(|directory| directory.join("Cargo.toml"))
-            .find(|manifest| manifest.is_file());
-
-        let Some(manifest) = manifest else {
+        let Some(manifest) = manifest_for(path) else {
             continue;
         };
 
@@ -121,6 +133,7 @@ pub fn discover(paths: &[PathBuf], allow_incomplete: bool) -> rootcause::Result<
                 editions.insert(directory.to_owned(), package.edition);
             }
 
+            packages.insert(package.name, package.manifest_path.clone());
             manifests.insert(package.manifest_path);
         }
     }
@@ -131,6 +144,7 @@ pub fn discover(paths: &[PathBuf], allow_incomplete: bool) -> rootcause::Result<
     targets.dedup();
 
     Ok(CrateRoots {
+        packages,
         roots,
         targets,
         metadata_errors,
@@ -139,6 +153,13 @@ pub fn discover(paths: &[PathBuf], allow_incomplete: bool) -> rootcause::Result<
         workspace_editions,
         has_target_overrides,
     })
+}
+
+pub fn manifest_for(path: &Path) -> Option<PathBuf> {
+    path.ancestors()
+        .skip(1)
+        .map(|directory| directory.join("Cargo.toml"))
+        .find(|manifest| manifest.is_file())
 }
 
 fn metadata(manifest: &Path) -> rootcause::Result<Metadata> {
@@ -185,6 +206,7 @@ impl Metadata {
 
 #[derive(Deserialize)]
 struct Package {
+    name: String,
     id: String,
     manifest_path: PathBuf,
     edition: String,
@@ -202,6 +224,30 @@ struct Target {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_batch_selector_when_packages_share_a_binary_name_keeps_it_separate() {
+        let binary = |package: &str, name: &str| CargoTarget {
+            workspace: PathBuf::from("/workspace"),
+            package: package.to_owned(),
+            name: name.to_owned(),
+            kind: vec!["bin".to_owned()],
+            root: PathBuf::from(format!("/workspace/{package}/src/bin/{name}.rs")),
+        };
+
+        let targets = [binary("a", "foo"), binary("b", "foo"), binary("b", "bar")];
+
+        let selectors = targets.each_ref().map(|target| target.batch_selector(&targets));
+
+        assert_eq!(
+            selectors,
+            [
+                Some(("--bin", Some("foo"))),
+                Some(("--bin", Some("foo"))),
+                Some(("--bin", None))
+            ]
+        );
+    }
 
     #[rstest::rstest]
     #[case::uniform("2024", "b/src/lib.rs", false)]

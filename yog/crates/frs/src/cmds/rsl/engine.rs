@@ -32,7 +32,9 @@ use crate::cmds::rsl::compiler;
 use crate::cmds::rsl::compiler::Driver;
 use crate::cmds::rsl::crate_roots;
 use crate::cmds::rsl::crate_roots::CargoTarget;
+use crate::cmds::rsl::input_files;
 use crate::cmds::rsl::input_files::InputFile;
+use crate::cmds::rsl::input_files::InputFiles;
 use crate::cmds::rsl::mod_resolution::ModuleGraph;
 use crate::cmds::rsl::mod_resolution::SourceFile;
 use crate::cmds::rsl::output::FileReport;
@@ -83,7 +85,23 @@ fn has_multiple_links(path: &Path) -> std::io::Result<bool> {
     Ok(fs::metadata(path)?.nlink() > 1)
 }
 
-pub fn process_files(inputs: Vec<InputFile<'_>>, mode: Mode) -> rootcause::Result<(Vec<FileReport>, Incomplete)> {
+pub fn process_files(
+    files: InputFiles,
+    rules: &SelectedRules,
+    mode: Mode,
+) -> rootcause::Result<(Vec<FileReport>, Incomplete)> {
+    let select = |paths: Vec<PathBuf>| paths.into_iter().map(|path| InputFile { path, rules }).collect();
+
+    let (inputs, project) = match files {
+        InputFiles::Git(scope) => (input_files::git_files(scope, rules)?, None),
+        InputFiles::Explicit(paths) => (select(paths), None),
+        InputFiles::Cargo(package) => {
+            let (project, paths) = ProjectContext::cargo_files(package.as_deref())?;
+
+            (select(paths), Some(project))
+        }
+    };
+
     let canonical_paths: Vec<_> = inputs
         .iter()
         .map(|input| fs::canonicalize(&input.path))
@@ -97,7 +115,11 @@ pub fn process_files(inputs: Vec<InputFile<'_>>, mode: Mode) -> rootcause::Resul
             .iter()
             .any(|input| input.rules.source().any(SourceRule::needs_module_context));
 
-    let mut project = ProjectContext::load(&canonical_paths, needs_modules, mode, driver.is_some())?;
+    let mut project = match project {
+        Some(project) => project,
+        None => ProjectContext::load(&canonical_paths, needs_modules, mode, driver.is_some())?,
+    };
+
     let mut visited = HashSet::new();
     let mut processed = Vec::new();
     let mut incomplete = Incomplete::new();
@@ -237,14 +259,11 @@ fn compiler_pass(
 
     for _ in 0..MAX_PASSES {
         project.ensure_unchanged()?;
-        let mut changes = apply_compiler_edits(files, project, &pass)?;
+        let changes = apply_compiler_edits(files, project, &pass)?;
 
         if changes.is_empty() {
             break;
         }
-
-        let mut next = check_targets(files, project, driver);
-        restore_unchecked(files, project, &pass, &mut next, &mut changes)?;
 
         let mut pending: Vec<_> = files
             .iter_mut()
@@ -252,20 +271,20 @@ fn compiler_pass(
             .filter_map(|(index, file)| changes.contains_key(&index).then_some(file))
             .collect();
 
-        if !pending.is_empty() {
-            project.ensure_unchanged()?;
-            format_pending(&mut pending, project)?;
-            let formatted = pending.iter().any(|file| !project.matches_snapshot(file));
-            project.refresh_snapshots(&pending);
+        if let Err(error) = project
+            .ensure_unchanged()
+            .and_then(|()| format_pending(&mut pending, project))
+        {
+            // None of the compiler edits have been validated yet.
+            restore_unchecked(files, project, &pass, &mut CompilerPass::default(), changes)
+                .map_err(|failure| failure.attach(error.to_string()))?;
 
-            if formatted {
-                let mut formatted = check_targets(files, project, driver);
-                restore_unchecked(files, project, &pass, &mut formatted, &mut changes)?;
-                formatted.checked.retain(|path, _| next.checked.contains_key(path));
-                next.checked = formatted.checked;
-                next.incomplete.extend(formatted.incomplete);
-            }
+            return Err(error);
         }
+
+        project.refresh_snapshots(&pending);
+        let mut next = check_targets(files, project, driver);
+        restore_unchecked(files, project, &pass, &mut next, changes)?;
 
         let complete = next.incomplete.is_empty();
         pass = next;
@@ -283,11 +302,15 @@ fn restore_unchecked(
     project: &mut ProjectContext,
     previous: &CompilerPass,
     current: &mut CompilerPass,
-    originals: &mut BTreeMap<usize, String>,
+    mut originals: BTreeMap<usize, String>,
 ) -> rootcause::Result<()> {
     let mut failures = ReportCollection::new();
 
     for (index, file) in files.iter_mut().enumerate() {
+        let Some(original) = originals.remove(&index) else {
+            continue;
+        };
+
         let coverage = previous
             .checked
             .get(&file.canonical)
@@ -296,10 +319,6 @@ fn restore_unchecked(
         if coverage.is_some_and(|(before, after)| before.covered.is_subset(&after.covered)) {
             continue;
         }
-
-        let Some(original) = originals.remove(&index) else {
-            continue;
-        };
 
         let expected = std::mem::replace(&mut file.source, original);
 
@@ -338,13 +357,24 @@ fn check_targets(files: &[ProcessedFile<'_>], project: &mut ProjectContext, driv
         }
     }
 
-    for (target, files) in targets {
+    let mut batches = BTreeMap::<_, compiler::Batch>::new();
+
+    for (target, files) in &targets {
         let selection = files
             .iter()
             .map(|file| (file.canonical.as_path(), file.rules.dylint().collect()))
             .collect();
 
-        match driver.check(&target, &selection) {
+        let key = (&target.workspace, target.batch_selector(&project.targets));
+        batches.entry(key).or_default().insert(target, selection);
+    }
+
+    let mut pending: Vec<_> = batches.into_values().collect();
+
+    while let Some(batch) = pending.pop() {
+        let files = batch.keys().filter_map(|target| targets.get(target)).flatten();
+
+        match driver.check(&batch) {
             Ok(mut checked) => {
                 for file in files {
                     let mut check = checked.remove(&file.canonical).unwrap_or_default();
@@ -362,6 +392,10 @@ fn check_targets(files: &[ProcessedFile<'_>], project: &mut ProjectContext, driv
                         result.checked.insert(file.canonical.clone(), check);
                     }
                 }
+            }
+            // A broken target must not suppress the other targets' diagnostics or rollback checks.
+            Err(_) if batch.len() > 1 => {
+                pending.extend(batch.into_iter().map(|entry| compiler::Batch::from([entry])));
             }
             Err(error) => {
                 let reason = error.to_string();
@@ -556,7 +590,67 @@ struct ProjectContext {
 }
 
 impl ProjectContext {
+    fn cargo_files(package: Option<&str>) -> rootcause::Result<(Self, Vec<PathBuf>)> {
+        let manifest = std::env::current_dir()?.join("Cargo.toml");
+        let mut discovery = crate_roots::discover(&[manifest], false)?;
+
+        if discovery.packages.is_empty() {
+            return Err(report!("No Cargo workspace found"));
+        }
+
+        if let Some(name) = package {
+            discovery.packages.retain(|member, _| member == name);
+
+            if discovery.packages.is_empty() {
+                return Err(report!("Unknown workspace package").attach(format!("package={name}")));
+            }
+        }
+
+        let manifests: HashSet<_> = std::mem::take(&mut discovery.packages).into_values().collect();
+        let mut project = Self::from_roots(&[], discovery, true)?;
+
+        // A #[path] module can live in another package. Require explicit selection for those files.
+        let mut paths: Vec<_> = project
+            .modules()?
+            .source_files()
+            .filter_map(|(file, root)| {
+                let manifest = crate_roots::manifest_for(root)?;
+
+                (manifests.contains(&manifest) && crate_roots::manifest_for(file)? == manifest).then(|| file.to_owned())
+            })
+            .collect();
+
+        // A syntax error keeps a target root out of the module graph. Select it
+        // from Cargo metadata so it gets the same parse error as an explicit path.
+        for target in &project.targets {
+            if target.root.extension().is_some_and(|ext| ext == "rs")
+                && crate_roots::manifest_for(&target.root).is_some_and(|manifest| manifests.contains(&manifest))
+            {
+                paths.push(target.root.clone());
+            }
+        }
+
+        paths.sort();
+        paths.dedup();
+
+        Ok((project, paths))
+    }
+
     fn load(paths: &[PathBuf], needs_modules: bool, mode: Mode, allow_incomplete: bool) -> rootcause::Result<Self> {
+        let discovery = if needs_modules || matches!(mode, Mode::Write) {
+            crate_roots::discover(paths, allow_incomplete)?
+        } else {
+            crate_roots::CrateRoots::default()
+        };
+
+        Self::from_roots(paths, discovery, needs_modules)
+    }
+
+    fn from_roots(
+        paths: &[PathBuf],
+        discovery: crate_roots::CrateRoots,
+        needs_modules: bool,
+    ) -> rootcause::Result<Self> {
         let mut sources = HashMap::new();
 
         for path in paths {
@@ -570,12 +664,6 @@ impl ProjectContext {
             );
         }
 
-        let discovery = if needs_modules || matches!(mode, Mode::Write) {
-            crate_roots::discover(paths, allow_incomplete)?
-        } else {
-            crate_roots::CrateRoots::default()
-        };
-
         let mut missing_sources = HashSet::new();
         let mut roots = Vec::new();
         let mut modules = Some(ModuleGraph::default());
@@ -583,7 +671,7 @@ impl ProjectContext {
         // Only path resolution and target-specific editions need workspace modules.
         // Defer traversal until a rule needs it unless editions require module ancestry.
         if !discovery.roots.is_empty() && (needs_modules || discovery.has_target_overrides) {
-            modules = if discovery.needs_ancestry_for_editions(paths) {
+            modules = if paths.is_empty() || discovery.needs_ancestry_for_editions(paths) {
                 Some(discover_modules(&discovery.roots, &mut sources, &mut missing_sources)?)
             } else {
                 None
@@ -615,11 +703,7 @@ impl ProjectContext {
     }
 
     fn cargo_target(&mut self, path: &Path) -> rootcause::Result<CargoTarget> {
-        let manifest = path
-            .ancestors()
-            .skip(1)
-            .map(|dir| dir.join("Cargo.toml"))
-            .find(|manifest| manifest.is_file());
+        let manifest = crate_roots::manifest_for(path);
 
         if let Some(error) = manifest.as_ref().and_then(|path| self.metadata_errors.get(path)) {
             return Err(report!("Could not determine the owning Cargo target").attach(error.to_string()));

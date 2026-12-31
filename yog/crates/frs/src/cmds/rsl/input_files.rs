@@ -33,15 +33,7 @@ pub struct InputFile<'a> {
 pub enum InputFiles {
     Explicit(Vec<PathBuf>),
     Git(GitScope),
-}
-
-impl InputFiles {
-    pub fn resolve(self, rules: &SelectedRules) -> rootcause::Result<Vec<InputFile<'_>>> {
-        match self {
-            Self::Explicit(paths) => Ok(paths.into_iter().map(|path| InputFile { path, rules }).collect()),
-            Self::Git(scope) => git_files(scope, rules),
-        }
-    }
+    Cargo(Option<String>),
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -50,7 +42,7 @@ pub enum GitScope {
     New,
 }
 
-fn git_files(scope: GitScope, rules: &SelectedRules) -> rootcause::Result<Vec<InputFile<'_>>> {
+pub fn git_files(scope: GitScope, rules: &SelectedRules) -> rootcause::Result<Vec<InputFile<'_>>> {
     let repository = Repository::discover(".").context("could not discover Git repository")?;
 
     let root = repository

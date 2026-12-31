@@ -74,13 +74,7 @@ pub fn run(mut cli_args: Arguments, stdout: &mut impl Write, stderr: &mut impl W
         }
     };
 
-    let files = opts.files.resolve(&opts.rules)?;
-
-    if files.is_empty() {
-        return Ok(RslOutput::default());
-    }
-
-    let (mut reports, incomplete) = crate::cmds::rsl::engine::process_files(files, opts.mode)?;
+    let (mut reports, incomplete) = engine::process_files(opts.files, &opts.rules, opts.mode)?;
 
     for ((path, rule), reason) in incomplete {
         writeln!(stderr, "{}: incomplete [{rule}]: {reason}", path.display())?;
@@ -145,6 +139,8 @@ impl TryFrom<Vec<OsString>> for RslOpts {
         let mode = cli_args.opt_value_from_str("--mode")?.unwrap_or_default();
         let verbose = cli_args.contains("--verbose");
         let new = cli_args.contains("--new");
+        let workspace = cli_args.contains("--workspace");
+        let package = cli_args.opt_value_from_str::<_, String>("--package")?;
         let mut rule_ids = Vec::new();
 
         while let Some(rule_list) = cli_args.opt_value_from_str::<_, String>("--rules")? {
@@ -160,11 +156,18 @@ impl TryFrom<Vec<OsString>> for RslOpts {
 
         paths.extend(after_separator);
 
-        let files = match (new, paths.is_empty()) {
-            (true, false) => return Err(report!("--new cannot be combined with file paths")),
-            (true, true) => InputFiles::Git(GitScope::New),
-            (false, true) => InputFiles::Git(GitScope::All),
-            (false, false) => InputFiles::Explicit(paths.into_iter().map(Into::into).collect()),
+        let files = if workspace || package.is_some() {
+            if new || !paths.is_empty() || (workspace && package.is_some()) {
+                return Err(report!("Use only one of --workspace, --package, --new or file paths"));
+            }
+
+            InputFiles::Cargo(package)
+        } else if paths.is_empty() {
+            InputFiles::Git(if new { GitScope::New } else { GitScope::All })
+        } else if new {
+            return Err(report!("--new cannot be combined with file paths"));
+        } else {
+            InputFiles::Explicit(paths.into_iter().map(Into::into).collect())
         };
 
         Ok(Self {
