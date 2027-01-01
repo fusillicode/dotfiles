@@ -56,6 +56,9 @@ mod item_qualification_rule;
 #[path = "rules/item_qualification_rule/scope.rs"]
 mod scope;
 
+#[path = "rules/path_anchoring_rule.rs"]
+mod path_anchoring_rule;
+
 dylint_linting::dylint_library!();
 
 // Dylint loads this symbol with the pinned compiler's lint registration signature.
@@ -64,6 +67,7 @@ pub extern "Rust" fn register_lints(session: &rustc_session::Session, store: &mu
     dylint_linting::init_config(session);
     store.register_lints(&ResolvedRules::lint_vec());
     early_return_rule::register(store);
+    path_anchoring_rule::register(store);
     store.register_late_lint_pass(Box::new(|_| Box::new(ResolvedRules::default())));
 }
 
@@ -380,7 +384,7 @@ fn suggest(
     );
 }
 
-fn local_span(cx: &LateContext<'_>, span: Span) -> bool {
+fn local_span(cx: &impl LintContext, span: Span) -> bool {
     if span.is_dummy() || span.from_expansion() {
         return false;
     }

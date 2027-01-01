@@ -1,8 +1,6 @@
 //! Discover module ancestry from explicit crate roots and a source reader, without compiling Rust.
 //!
-//! A source file can occur in several modules. Keep those occurrences separate and only answer an
-//! anchoring query when they all agree. Locations use inline module names rather than byte offsets,
-//! so ordinary edits and item reordering do not invalidate ancestry.
+//! Keep separate occurrences when several modules use the same source file.
 //!
 //! Like the rewriting rules, discovery trusts explicit declarations: arbitrary macro
 //! and attribute expansions are assumed not to relocate them or add hidden occurrences.
@@ -17,7 +15,6 @@ use std::path::PathBuf;
 use syn::File;
 
 use crate::cmds::rsl::mod_resolution::declarations::ModuleStructure;
-use crate::cmds::rsl::mod_resolution::discovery::ModulePlacement;
 use crate::cmds::rsl::mod_resolution::discovery::ModuleResolution;
 
 mod declarations;
@@ -47,42 +44,34 @@ impl ModuleGraph {
             ..Self::default()
         };
 
-        let mut pending: Vec<(Option<ModuleParent>, ModuleResolution)> =
+        let mut pending: Vec<(Option<usize>, ModuleResolution)> =
             discovery.roots.into_iter().rev().map(|root| (None, root)).collect();
 
         while let Some((parent, resolution)) = pending.pop() {
             match resolution {
                 ModuleResolution::Module { description, children } => {
                     let id = graph.modules.len();
-                    let crate_root = parent.map_or(id, |parent| parent.crate_root);
+                    let crate_root = parent.unwrap_or(id);
                     let addressable = description.placement.is_addressable();
 
-                    let name = match description.placement {
-                        ModulePlacement::Declared { name, .. } => name,
-                        ModulePlacement::CrateRoot | ModulePlacement::Included => String::new(),
-                    };
-
                     graph.modules.push(Module {
-                        parent: parent.map(|parent| parent.id),
-                        name,
                         file: description.file,
-                        inline_modules: description.inline_modules,
+                        inline: description.inline,
                         addressable,
                         crate_root,
                     });
 
-                    let parent = ModuleParent { id, crate_root };
-                    pending.extend(children.into_iter().rev().map(|child| (Some(parent), child)));
+                    pending.extend(children.into_iter().rev().map(|child| (Some(crate_root), child)));
                 }
                 ModuleResolution::UnresolvedFiles(files) => graph.unresolved_files.extend(files),
                 ModuleResolution::UnresolvedInclude => {
                     if let Some(parent) = parent {
-                        graph.unresolved_include_roots.insert(parent.crate_root);
+                        graph.unresolved_include_roots.insert(parent);
                     }
                 }
                 ModuleResolution::UnexpandedModules => {
                     if let Some(parent) = parent {
-                        graph.unexpanded_roots.insert(parent.crate_root);
+                        graph.unexpanded_roots.insert(parent);
                     }
                 }
                 ModuleResolution::Missing => {}
@@ -92,53 +81,25 @@ impl ModuleGraph {
         Ok(graph)
     }
 
-    /// Resolve only the relative prefix. Item lookup and edit policy belong to the caller.
-    pub fn anchor(&self, file: &Path, inline_modules: &[String], parents: usize) -> Result<String, ResolutionError> {
-        if self.unresolved_files.contains(file) {
-            return Err(ResolutionError::UnsupportedContext);
-        }
-
-        let mut replacement = None;
-
-        for module in self
-            .modules
-            .iter()
-            .filter(|module| module.file == file && module.inline_modules == inline_modules)
-        {
-            if self.unexpanded_roots.contains(&module.crate_root) {
-                return Err(ResolutionError::UnexpandedModules);
-            }
-
-            if !module.addressable {
-                return Err(ResolutionError::UnsupportedContext);
-            }
-
-            let mut ancestor = module;
-
-            for _ in 0..parents {
-                ancestor = ancestor
-                    .parent
-                    .and_then(|parent| self.modules.get(parent))
-                    .ok_or(ResolutionError::AboveCrateRoot)?;
-            }
-
-            let path = self.absolute_path(ancestor);
-
-            if replacement.as_ref().is_some_and(|previous| previous != &path) {
-                return Err(ResolutionError::ConflictingContexts);
-            }
-
-            replacement = Some(path);
-        }
-
-        replacement.ok_or(ResolutionError::UnknownModule)
+    // ACK:A A computed include! can block path-anchoring in unrelated packages.
+    // WHY: Missed style fixes are tolerable. Tracking includes across Cargo configurations
+    // costs more than the coverage it recovers, and weakening the guard risks editing shared files.
+    // IF: Computed includes block path-anchoring in a workspace we regularly rewrite.
+    pub fn placements_known(&self, file: &Path) -> bool {
+        !self.unresolved_files.contains(file)
+            && self.unresolved_include_roots.is_empty()
+            && self
+                .modules
+                .iter()
+                .filter(|module| module.file == file && !module.inline)
+                .all(|module| module.addressable && !self.unexpanded_roots.contains(&module.crate_root))
     }
 
     /// Only declared Rust modules and target roots, never arbitrary include! inputs.
     pub fn source_files(&self) -> impl Iterator<Item = (&Path, &Path)> {
         self.modules
             .iter()
-            .filter(|module| module.addressable && module.inline_modules.is_empty())
+            .filter(|module| module.addressable && !module.inline)
             .filter(|module| module.file.extension().is_some_and(|ext| ext == "rs"))
             .filter_map(|module| {
                 Some((
@@ -152,7 +113,7 @@ impl ModuleGraph {
     pub fn crate_roots(&self, file: &Path) -> impl Iterator<Item = &Path> {
         self.modules
             .iter()
-            .filter(move |module| module.file == file && module.inline_modules.is_empty())
+            .filter(move |module| module.file == file && !module.inline)
             .filter_map(|module| self.modules.get(module.crate_root))
             .map(|root| root.file.as_path())
     }
@@ -176,44 +137,12 @@ impl ModuleGraph {
             .get(file)
             .is_none_or(|previous| *previous == ModuleStructure::collect(&parsed.items))
     }
-
-    fn absolute_path(&self, module: &Module) -> String {
-        let mut names = Vec::new();
-        let mut current = module;
-
-        while let Some(parent) = current.parent.and_then(|parent| self.modules.get(parent)) {
-            names.push(current.name.as_str());
-            current = parent;
-        }
-
-        names.push("crate");
-        names.reverse();
-
-        names.join("::")
-    }
-}
-
-#[cfg_attr(test, derive(Debug, Eq, PartialEq))]
-pub enum ResolutionError {
-    UnknownModule,
-    ConflictingContexts,
-    UnsupportedContext,
-    AboveCrateRoot,
-    UnexpandedModules,
 }
 
 struct Module {
-    parent: Option<usize>,
-    name: String,
     file: PathBuf,
-    inline_modules: Vec<String>,
+    inline: bool,
     addressable: bool,
-    crate_root: usize,
-}
-
-#[derive(Clone, Copy)]
-struct ModuleParent {
-    id: usize,
     crate_root: usize,
 }
 
@@ -254,9 +183,8 @@ mod tests {
         })
         .unwrap();
 
-        assert_eq!(reads, vec![root, PathBuf::from("/src/alias.rs")]);
-        assert_eq!(graph.anchor(&shared, &[], 1), Ok("crate".to_owned()));
-        assert_eq!(graph.anchor(&shared, &[], 0), Err(ResolutionError::ConflictingContexts));
+        assert_eq!(reads, vec![root.clone(), PathBuf::from("/src/alias.rs")]);
+        assert_eq!(graph.crate_roots(&shared).collect::<Vec<_>>(), vec![root.as_path(); 3]);
     }
 
     #[test]
@@ -275,36 +203,7 @@ mod tests {
         })
         .unwrap();
 
-        assert_eq!(graph.anchor(&root, &[], 0), Err(ResolutionError::UnsupportedContext));
-    }
-
-    #[rstest::rstest]
-    #[case::missing(None, ResolutionError::UnknownModule)]
-    #[case::invalid(
-        Some(
-            r"
-        fn unfinished(
-    "
-        ),
-        ResolutionError::UnsupportedContext
-    )]
-    fn test_module_graph_when_a_root_is_unavailable_returns_its_resolution_status(
-        #[case] source: Option<&str>,
-        #[case] expected: ResolutionError,
-    ) {
-        let root = PathBuf::from("/src/lib.rs");
-
-        let graph = ModuleGraph::discover(std::slice::from_ref(&root), |_| {
-            source
-                .map(|source| SourceFile {
-                    path: root.clone(),
-                    text: source.to_owned(),
-                })
-                .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
-        })
-        .unwrap();
-
-        assert_eq!(graph.anchor(&root, &[], 0), Err(expected));
+        assert!(!graph.placements_known(&root));
     }
 
     #[rstest::rstest]
@@ -338,11 +237,9 @@ mod tests {
         );
 
         assert_eq!(
-            graph.anchor(Path::new(inner), &[], 0),
-            Ok("crate::outer::inner".to_owned())
+            graph.crate_roots(Path::new(inner)).collect::<Vec<_>>(),
+            vec![Path::new("/src/lib.rs")]
         );
-
-        assert_eq!(graph.anchor(Path::new(inner), &[], 1), Ok("crate::outer".to_owned()));
     }
 
     #[test]
@@ -375,52 +272,17 @@ mod tests {
         );
 
         assert_eq!(
-            graph.anchor(Path::new("/src/outer/inline/custom.rs"), &[], 0),
-            Ok("crate::outer::inline::child".to_owned())
+            graph
+                .crate_roots(Path::new("/src/outer/inline/custom.rs"))
+                .collect::<Vec<_>>(),
+            vec![Path::new("/src/lib.rs")]
         );
 
         assert_eq!(
-            graph.anchor(Path::new("/src/alternate/child.rs"), &[], 0),
-            Ok("crate::outer::other::child".to_owned())
-        );
-    }
-
-    #[test]
-    fn test_module_graph_when_files_are_shared_requires_replacements_to_agree() {
-        let graph = discover(
-            &[
-                (
-                    "/src/lib.rs",
-                    r#"
-                    #[path = "shared.rs"]
-                    mod first;
-                    #[path = "shared.rs"]
-                    mod second;
-                "#,
-                ),
-                (
-                    "/src/shared.rs",
-                    r"
-                    mod nested {}
-                ",
-                ),
-            ],
-            &["/src/lib.rs"],
-        );
-
-        assert_eq!(
-            graph.anchor(Path::new("/src/shared.rs"), &[], 1),
-            Ok("crate".to_owned())
-        );
-
-        assert_eq!(
-            graph.anchor(Path::new("/src/shared.rs"), &[], 0),
-            Err(ResolutionError::ConflictingContexts)
-        );
-
-        assert_eq!(
-            graph.anchor(Path::new("/src/shared.rs"), &["nested".to_owned()], 1),
-            Err(ResolutionError::ConflictingContexts)
+            graph
+                .crate_roots(Path::new("/src/alternate/child.rs"))
+                .collect::<Vec<_>>(),
+            vec![Path::new("/src/lib.rs")]
         );
     }
 
@@ -442,61 +304,11 @@ mod tests {
         );
 
         for file in ["/src/child.rs", "/src/alternate.rs"] {
-            assert_eq!(graph.anchor(Path::new(file), &[], 0), Ok("crate::child".to_owned()));
+            assert_eq!(
+                graph.crate_roots(Path::new(file)).collect::<Vec<_>>(),
+                vec![Path::new("/src/lib.rs")]
+            );
         }
-    }
-
-    #[test]
-    fn test_module_graph_when_a_file_has_multiple_crate_roots_checks_every_root() {
-        let graph = discover(
-            &[
-                (
-                    "/src/lib.rs",
-                    r#"
-                    #[path = "shared.rs"]
-                    mod shared;
-                "#,
-                ),
-                ("/src/shared.rs", ""),
-            ],
-            &["/src/lib.rs", "/src/shared.rs"],
-        );
-
-        assert_eq!(
-            graph.anchor(Path::new("/src/shared.rs"), &[], 0),
-            Err(ResolutionError::ConflictingContexts)
-        );
-    }
-
-    #[test]
-    fn test_module_graph_when_a_module_is_local_rejects_crate_root_anchoring() {
-        let graph = discover(
-            &[(
-                "/src/lib.rs",
-                r"
-            fn run() {
-                mod local {}
-            }
-        ",
-            )],
-            &["/src/lib.rs"],
-        );
-
-        assert_eq!(
-            graph.anchor(Path::new("/src/lib.rs"), &["local".to_owned()], 0),
-            Err(ResolutionError::UnsupportedContext)
-        );
-
-        assert_eq!(graph.anchor(Path::new("/src/lib.rs"), &[], 0), Ok("crate".to_owned()));
-        assert_eq!(
-            graph.anchor(Path::new("/src/lib.rs"), &[], 1),
-            Err(ResolutionError::AboveCrateRoot)
-        );
-
-        assert_eq!(
-            graph.anchor(Path::new("/src/unknown.rs"), &[], 0),
-            Err(ResolutionError::UnknownModule)
-        );
     }
 
     #[test]
@@ -512,10 +324,7 @@ mod tests {
             &["/src/lib.rs"],
         );
 
-        assert_eq!(
-            graph.anchor(Path::new("/src/lib.rs"), &[], 0),
-            Err(ResolutionError::UnsupportedContext)
-        );
+        assert!(!graph.placements_known(Path::new("/src/lib.rs")));
     }
 
     #[test]
@@ -529,15 +338,9 @@ mod tests {
             &["/src/lib.rs"],
         );
 
-        assert_eq!(
-            graph.anchor(Path::new("/src/child.rs"), &[], 0),
-            Err(ResolutionError::UnsupportedContext)
-        );
+        assert!(!graph.placements_known(Path::new("/src/child.rs")));
 
-        assert_eq!(
-            graph.anchor(Path::new("/src/child/mod.rs"), &[], 0),
-            Err(ResolutionError::UnsupportedContext)
-        );
+        assert!(!graph.placements_known(Path::new("/src/child/mod.rs")));
     }
 
     #[test]
@@ -563,15 +366,7 @@ mod tests {
             &["/src/lib.rs"],
         );
 
-        assert_eq!(
-            graph.anchor(Path::new("/src/shared.rs"), &[], 1),
-            Err(ResolutionError::UnsupportedContext)
-        );
-
-        assert_eq!(
-            graph.anchor(Path::new("/src/shared.rs"), &["nested".to_owned()], 0),
-            Err(ResolutionError::UnsupportedContext)
-        );
+        assert!(!graph.placements_known(Path::new("/src/shared.rs")));
     }
 
     #[test]
@@ -600,64 +395,11 @@ mod tests {
             &["/src/lib.rs"],
         );
 
-        assert_eq!(
-            graph.anchor(Path::new("/src/lib.rs"), &["ordinary".to_owned()], 0),
-            Err(ResolutionError::UnexpandedModules)
-        );
+        assert!(!graph.placements_known(Path::new("/src/lib.rs")));
     }
 
     #[test]
-    fn test_module_graph_when_a_module_has_an_unknown_attribute_uses_its_declared_context() {
-        let graph = discover(
-            &[(
-                "/src/lib.rs",
-                r#"
-            #[cfg_attr(feature = "generated", generate)]
-            mod altered {
-                mod nested {}
-            }
-            mod ordinary {}
-        "#,
-            )],
-            &["/src/lib.rs"],
-        );
-
-        assert_eq!(
-            graph.anchor(
-                Path::new("/src/lib.rs"),
-                &["altered".to_owned(), "nested".to_owned()],
-                0
-            ),
-            Ok("crate::altered::nested".to_owned())
-        );
-
-        assert_eq!(
-            graph.anchor(Path::new("/src/lib.rs"), &["ordinary".to_owned()], 0),
-            Ok("crate::ordinary".to_owned())
-        );
-    }
-
-    #[test]
-    fn test_module_graph_when_an_item_macro_is_present_uses_explicit_modules() {
-        let graph = discover(
-            &[(
-                "/src/lib.rs",
-                r"
-                generate_modules!();
-                mod ordinary {}
-            ",
-            )],
-            &["/src/lib.rs"],
-        );
-
-        assert_eq!(
-            graph.anchor(Path::new("/src/lib.rs"), &["ordinary".to_owned()], 0),
-            Ok("crate::ordinary".to_owned())
-        );
-    }
-
-    #[test]
-    fn test_module_graph_when_an_include_path_is_computed_blocks_the_affected_crate() {
+    fn test_module_graph_when_an_include_path_is_computed_blocks_unknown_placements() {
         let source = r#"
             include!(concat!(env!("OUT_DIR"), "/generated.rs"));
             mod ordinary {}
@@ -676,15 +418,9 @@ mod tests {
             &["/src/lib.rs", "/other/lib.rs"],
         );
 
-        assert_eq!(
-            graph.anchor(Path::new("/src/lib.rs"), &["ordinary".to_owned()], 0),
-            Err(ResolutionError::UnexpandedModules)
-        );
+        assert!(!graph.placements_known(Path::new("/src/lib.rs")));
 
-        assert_eq!(
-            graph.anchor(Path::new("/other/lib.rs"), &["ordinary".to_owned()], 0),
-            Ok("crate::ordinary".to_owned())
-        );
+        assert!(!graph.placements_known(Path::new("/other/lib.rs")));
     }
 
     #[test]

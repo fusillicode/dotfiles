@@ -32,7 +32,7 @@ pub type Checks = BTreeMap<PathBuf, CheckedFile>;
 
 #[derive(Default)]
 pub struct CheckedFile {
-    pub placements: BTreeMap<CargoTarget, usize>,
+    pub placements: BTreeMap<(&'static str, CargoTarget), usize>,
     pub covered: BTreeSet<&'static str>,
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -253,7 +253,9 @@ impl Driver {
                         continue;
                     };
 
-                    let key = (*target, path.clone());
+                    // AST and HIR passes use different module IDs.
+                    let key = (*target, path.clone(), rule.id);
+
                     let Some((module, safety)) = message.evidence(rule) else {
                         invalid.insert(key);
                         continue;
@@ -266,6 +268,7 @@ impl Driver {
                     } else {
                         let diagnostic =
                             Diagnostic::from_message(rule.id, &message, primary, &target.workspace, &path, safety);
+
                         file.diagnostics.push(diagnostic);
                     }
                 }
@@ -279,11 +282,11 @@ impl Driver {
 
         let mut checked = TargetChecks::new();
 
-        for ((target, path), modules) in placements {
+        for ((target, path, rule), modules) in placements {
             let count = modules.len();
             let mut visits = modules.into_values();
             let Some(mut file) = visits.next() else { continue };
-            file.placements.insert(target.clone(), count);
+            file.placements.insert((rule, target.clone()), count);
 
             // Intersect whole suggestions, including all import edits. A silent
             // module vetoes a rewrite just like a different replacement does.
@@ -291,13 +294,11 @@ impl Driver {
                 file.intersect(visit);
             }
 
-            if invalid.contains(&(target, path.clone())) {
-                file.covered.remove("early-return");
-            }
-            file.diagnostics.retain(|diag| file.covered.contains(diag.rule_id));
-
-            if !file.covered.is_empty() {
-                checked.entry(target.clone()).or_default().insert(path, file);
+            if !invalid.contains(&(target, path.clone(), rule)) && file.covered.contains(rule) {
+                let merged = checked.entry(target.clone()).or_default().entry(path).or_default();
+                merged.placements.extend(file.placements);
+                merged.covered.extend(file.covered);
+                merged.diagnostics.extend(file.diagnostics);
             }
         }
 

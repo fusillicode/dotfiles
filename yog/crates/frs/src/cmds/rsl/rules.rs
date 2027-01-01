@@ -13,7 +13,7 @@ use import_aliasing_registration::IMPORT_ALIASING_RULE;
 use item_ordering_rule::ItemOrderingRule;
 use item_qualification_registration::ITEM_QUALIFICATION_RULE;
 use message_case_rule::MessageCaseRule;
-use path_anchoring_rule::PathAnchoringRule;
+use path_anchoring_registration::PATH_ANCHORING_RULE;
 use rootcause::Report;
 use rootcause::report;
 use visibility_rule::VisibilityRule;
@@ -32,7 +32,8 @@ mod item_ordering_rule;
 #[path = "rules/item_qualification_rule/registration.rs"]
 mod item_qualification_registration;
 mod message_case_rule;
-mod path_anchoring_rule;
+#[path = "rules/path_anchoring_rule/registration.rs"]
+mod path_anchoring_registration;
 mod visibility_rule;
 
 pub static BLANK_LINES_RULE: &dyn SourceRule = &BlankLinesRule;
@@ -68,13 +69,17 @@ pub struct DylintRule {
 
 impl DylintRule {
     pub fn checks_all_owners(self) -> bool {
-        self.id == EARLY_RETURN_RULE.id
+        self.id == EARLY_RETURN_RULE.id || self.requires_known_placements()
+    }
+
+    pub fn requires_known_placements(self) -> bool {
+        self.id == PATH_ANCHORING_RULE.id
     }
 }
 
 // Compiler rules run in this order on each file. Qualifying calls can remove aliases.
 static RULES: &[Rule] = &[
-    Rule::Source(&PathAnchoringRule),
+    Rule::Dylint(PATH_ANCHORING_RULE),
     CALL_QUALIFICATION_RULE,
     IMPORT_ALIASING_RULE,
     ITEM_QUALIFICATION_RULE,
@@ -91,12 +96,6 @@ pub trait SourceRule: Send + Sync {
 
     fn documentation(&self) -> &'static str;
 
-    fn needs_module_context(&self) -> bool {
-        false
-    }
-
-    // All rules share a mutable context so the first module lookup can load the graph
-    // without restarting analysis. The source and syntax tree stay read-only.
     fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>>;
 }
 

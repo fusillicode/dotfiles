@@ -1,7 +1,12 @@
-//! Source rewrites and conservative skips for path-anchoring.
+//! Written paths and conservative skips for path-anchoring.
+
+pub struct Root;
+pub struct Other;
 
 pub mod multiple_parent_levels {
+    struct Thing;
     mod a {
+        struct Other;
         mod b {
             use {super::super::Thing, super::Other};
         }
@@ -9,7 +14,10 @@ pub mod multiple_parent_levels {
 }
 
 pub mod nested_relative_groups {
+    struct Other;
     mod a {
+        struct Thing;
+        struct Third;
         mod b {
             use {
                 super::Thing,
@@ -21,6 +29,8 @@ pub mod nested_relative_groups {
 
 pub mod relative_import_and_type {
     mod a {
+        struct Thing;
+        fn run() {}
         mod b {
             use super::Thing;
             fn run(_: super::Thing) {
@@ -28,6 +38,14 @@ pub mod relative_import_and_type {
             }
         }
     }
+}
+
+pub mod aliases {
+    use super as root;
+    #[rustfmt::skip]
+    use self::{super as parent, super::Root};
+
+    fn run(_: root::Root, _: parent::Root, _: Root, _: self::super::Other) {}
 }
 
 pub mod test_glob {
@@ -38,10 +56,6 @@ pub mod test_glob {
             use super::*;
         }
     }
-}
-
-pub mod unresolved_parent {
-    use super::Thing;
 }
 
 pub mod self_paths {
@@ -64,7 +78,8 @@ pub mod self_paths {
 pub mod local_module {
     fn run() {
         mod local {
-            use super::Thing;
+            struct Thing;
+            fn run(_: self::Thing, _: super::super::Root) {}
         }
     }
 }
@@ -72,25 +87,64 @@ pub mod local_module {
 pub mod visibility_context {
     mod parent {
         pub(in super::super::visibility_context) mod child {}
+        #[rustfmt::skip]
+        pub(in super) fn visible() {}
+        pub(super) fn shorthand() {}
     }
 }
 
 pub mod nested_type_arguments {
+    struct Thing;
     mod inner {
+        struct Container<T>(T);
         fn run(_: self::Container<super::Thing>) {}
     }
 }
 
-use super::OutsideCrate;
+pub mod r#type {
+    struct Thing;
+    trait Trait {
+        type Item;
+    }
+    impl self::Trait for self::Thing {
+        type Item = self::Thing;
+    }
+    type Item = <self::Thing as self::Trait>::Item;
+}
 
-#[custom_attribute]
 pub mod source_visible_macros {
-    declare_modules!();
+    macro_rules! declare_items {
+        () => {
+            struct Generated;
+            fn generated(_: self::Generated) {}
+        };
+    }
+
+    macro_rules! resolve {
+        (self::local) => { self::local };
+        ($p:path) => { $p };
+    }
+
+    declare_items!();
 
     use self::inner::Thing;
     use super::Other;
 
     mod inner {
         pub struct Thing;
+    }
+
+    fn local() {}
+    fn another() {}
+    fn run() {
+        resolve!(self::local)();
+        resolve!(self::another)();
+    }
+}
+
+pub mod commented {
+    mod nested {
+        #[rustfmt::skip]
+        use super /* keep */ ::super::Root;
     }
 }

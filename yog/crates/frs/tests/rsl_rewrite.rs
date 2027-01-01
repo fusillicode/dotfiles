@@ -21,7 +21,6 @@ enum Pipeline {
 #[case::log_message_case("log-message-case", "log_message_case")]
 #[case::blank_lines("blank-lines", "blank_lines")]
 #[case::item_ordering("item-ordering", "item_ordering")]
-#[case::path_anchoring("path-anchoring", "path_anchoring")]
 #[case::visibility("visibility", "visibility")]
 fn test_rsl_when_repeated_keeps_the_first_output(
     #[case] rule: &str,
@@ -40,24 +39,6 @@ fn test_rsl_when_repeated_keeps_the_first_output(
     };
 
     fs::write(directory.path().join("rustfmt.toml"), config).unwrap();
-
-    if rule == "path-anchoring" {
-        fs::write(
-            directory.path().join("Cargo.toml"),
-            format!(
-                r#"
-                    [package]
-                    name = "rsl-fixture"
-                    version = "0.1.0"
-                    edition = "2024"
-                    [lib]
-                    path = "{name}.rs"
-                    [workspace]
-                "#
-            ),
-        )
-        .unwrap();
-    }
 
     let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
     command.arg("rsl");
@@ -177,7 +158,6 @@ fn test_rsl_when_rewriting_applies_edits_then_formats_and_spaces_once(#[case] op
 #[case::log_message_case("log-message-case")]
 #[case::blank_lines("blank-lines")]
 #[case::item_ordering("item-ordering")]
-#[case::path_anchoring("path-anchoring")]
 #[case::visibility("visibility")]
 fn test_rsl_when_reporting_each_rule_preserves_the_source(#[case] rule: &str) {
     let directory = tempfile::tempdir().unwrap();
@@ -406,209 +386,6 @@ fn test_rsl_when_outside_cargo_uses_configured_edition_and_line_endings(#[case] 
     );
 }
 
-#[rstest::rstest]
-#[case::parent_alias("use super as parent;", "parent::Thing", "use crate as parent;", "parent::Thing")]
-#[case::root_alias("use crate as root;", "root::Thing", "use crate as root;", "root::Thing")]
-#[case::relative_import("use self::super::Thing;", "Thing", "use crate::Thing;", "Thing")]
-#[case::rustfmt_ungroups_parent("use self::{super::Thing};", "Thing", "use crate::Thing;", "Thing")]
-#[case::relative_path(
-    "use self::super as root;",
-    "self::super::Thing",
-    "use crate as root;",
-    "crate::Thing"
-)]
-#[case::grouped_parents(
-    "use self::{super as parent, super::Thing};",
-    "Thing",
-    "use self::{super as parent, super::Thing};",
-    "Thing"
-)]
-fn test_rsl_when_paths_reach_the_crate_root_preserves_required_aliases_and_anchors_paths(
-    #[case] import: &str,
-    #[case] ty: &str,
-    #[case] expected_import: &str,
-    #[case] expected_type: &str,
-) {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("lib.rs");
-
-    fs::write(
-        directory.path().join("Cargo.toml"),
-        "[package]\nname='sample'\nversion='0.1.0'\nedition='2024'\n[lib]\npath='lib.rs'\n[workspace]\n",
-    )
-    .unwrap();
-
-    fs::write(
-        &path,
-        format!("struct Thing; mod inner {{ {import} fn run(_: {ty}) {{}} }}"),
-    )
-    .unwrap();
-
-    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
-        .args(["rsl", "--rules", "path-anchoring"])
-        .arg(&path)
-        .output()
-        .unwrap();
-
-    assert!(output.status.success(), "{output:?}");
-
-    let expected =
-        format!("struct Thing;\nmod inner {{\n    {expected_import}\n    fn run(_: {expected_type}) {{}}\n}}\n");
-
-    assert_eq!(fs::read_to_string(path).unwrap(), expected);
-}
-
-#[rstest::rstest]
-#[case::paths("path-anchoring", "use self::Child;")]
-fn test_rsl_when_an_unrelated_module_is_unreadable_only_fails_on_lookup(
-    #[case] rule: &str,
-    #[case] lookup: &str,
-    #[values("report", "write")] mode: &str,
-) {
-    let directory = tempfile::tempdir().unwrap();
-    let root = directory.path();
-    let lib = root.join("lib.rs");
-
-    fs::write(
-        root.join("Cargo.toml"),
-        "[package]\nname='sample'\nversion='0.1.0'\nedition='2024'\n[lib]\npath='lib.rs'\n[workspace]\n",
-    )
-    .unwrap();
-
-    // A directory in place of a module fails even when the test runs as root.
-    fs::create_dir(root.join("broken.rs")).unwrap();
-    fs::write(&lib, "mod broken;\n").unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
-    command.args(["rsl", "--mode", mode, "--rules", rule]).arg(&lib);
-
-    let without_lookup = command.output().unwrap();
-    let source = format!("mod broken;\n{lookup}\n");
-    fs::write(&lib, &source).unwrap();
-    let with_lookup = command.output().unwrap();
-
-    assert!(without_lookup.status.success(), "{without_lookup:?}");
-    assert!(!with_lookup.status.success(), "{with_lookup:?}");
-    assert!(String::from_utf8_lossy(&with_lookup.stderr).contains("Could not discover Rust modules"));
-    assert_eq!(fs::read_to_string(lib).unwrap(), source);
-}
-
-#[test]
-fn test_rsl_when_packages_share_a_source_preserves_conflicting_paths() {
-    let directory = tempfile::tempdir().unwrap();
-    let root = directory.path();
-
-    fs::write(
-        root.join("Cargo.toml"),
-        "[workspace]\nmembers=['a','b']\nresolver='3'\n",
-    )
-    .unwrap();
-
-    for package in ["a", "b"] {
-        let dir = root.join(package);
-        fs::create_dir(&dir).unwrap();
-
-        fs::write(
-            dir.join("Cargo.toml"),
-            format!("[package]\nname='{package}'\nversion='0.1.0'\nedition='2024'\n[lib]\npath='lib.rs'\n"),
-        )
-        .unwrap();
-    }
-
-    fs::write(root.join("a/lib.rs"), "#[path = \"shared.rs\"] mod first;").unwrap();
-    fs::write(root.join("b/lib.rs"), "#[path = \"../a/shared.rs\"] mod second;").unwrap();
-    let shared = root.join("a/shared.rs");
-    let source = "pub struct Child;\npub fn run(_: self::Child) {}\n";
-    fs::write(&shared, source).unwrap();
-
-    for mode in ["report", "write"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_frs"))
-            .args(["rsl", "--verbose", "--mode", mode, "--rules", "path-anchoring"])
-            .arg(&shared)
-            .output()
-            .unwrap();
-
-        assert!(output.status.success(), "{output:?}");
-        assert!(String::from_utf8_lossy(&output.stdout).contains("path-anchoring/conflicting-module-contexts"));
-        assert_eq!(fs::read_to_string(&shared).unwrap(), source);
-    }
-}
-
-#[test]
-fn test_rsl_when_a_file_has_multiple_modules_only_anchors_agreed_paths() {
-    let directory = tempfile::tempdir().unwrap();
-
-    fs::write(
-        directory.path().join("Cargo.toml"),
-        r#"
-            [package]
-            name = "shared-module-fixture"
-            version = "0.1.0"
-            edition = "2024"
-            [lib]
-            path = "lib.rs"
-            [workspace]
-        "#,
-    )
-    .unwrap();
-
-    let root = directory.path().join("lib.rs");
-
-    let root_source = r#"
-            #[path = "shared.rs"]
-            mod first;
-            #[path = "shared.rs"]
-            mod second;
-        "#;
-
-    fs::write(&root, root_source).unwrap();
-
-    let path = directory.path().join("shared.rs");
-
-    let original = r"
-            use super::Root;
-            use self::Child;
-
-            mod nested {
-                use super::Child;
-            }
-        ";
-
-    fs::write(&path, original).unwrap();
-
-    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
-
-    command
-        .args(["rsl", "--verbose", "--rules", "path-anchoring"])
-        .arg(&path);
-
-    let report = command.args(["--mode", "report"]).output().unwrap();
-
-    assert!(report.status.success(), "{report:?}");
-    assert_eq!(fs::read_to_string(&path).unwrap(), original);
-
-    let findings = String::from_utf8(report.stdout).unwrap();
-
-    assert_eq!(findings.matches("available [path-anchoring]").count(), 1);
-
-    assert_eq!(
-        findings.matches("path-anchoring/conflicting-module-contexts").count(),
-        2
-    );
-
-    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
-        .args(["rsl", "--rules", "path-anchoring"])
-        .arg(&path)
-        .output()
-        .unwrap();
-
-    assert!(output.status.success(), "{output:?}");
-
-    let expected = "\nuse self::Child;\nuse crate::Root;\n\nmod nested {\n    use super::Child;\n}\n";
-
-    assert_eq!(fs::read_to_string(&path).unwrap(), expected);
-    assert_eq!(fs::read_to_string(&root).unwrap(), root_source);
-}
-
 #[test]
 fn test_rsl_when_reporting_an_available_fix_preserves_a_read_only_file() {
     let directory = tempfile::tempdir().unwrap();
@@ -650,7 +427,7 @@ fn test_rsl_when_not_verbose_suppresses_findings_without_changing_the_mode(
     fs::write(&path, original).unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
-        .args(["rsl", "--rules", "path-anchoring,log-message-case"])
+        .args(["rsl", "--rules", "log-message-case"])
         .args(options)
         .arg(&path)
         .output()
@@ -689,65 +466,6 @@ fn test_rsl_when_not_verbose_still_reports_parse_errors() {
 }
 
 #[rstest::rstest]
-#[case::default(&["--verbose"])]
-#[case::explicit(&["--mode", "write", "--verbose"])]
-fn test_rsl_when_writing_reports_only_findings_at_final_locations(#[case] options: &[&str]) {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("input.rs");
-
-    fs::write(
-        &path,
-        "fn hidden() { let _ = super::read(); }\npub fn entry(_: std::path::PathBuf) {}\n",
-    )
-    .unwrap();
-
-    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
-        .args(["rsl", "--rules", "item-ordering,path-anchoring"])
-        .args(options)
-        .arg(&path)
-        .output()
-        .unwrap();
-
-    assert!(output.status.success(), "{output:?}");
-
-    let rewritten = fs::read_to_string(&path).unwrap();
-
-    assert_eq!(
-        rewritten,
-        "pub fn entry(_: std::path::PathBuf) {}\nfn hidden() {\n    let _ = super::read();\n}\n"
-    );
-
-    assert_eq!(
-        String::from_utf8(output.stdout.clone()).unwrap(),
-        format!(
-            "{}:3:13: skipped [path-anchoring/parent-module-unknown]: replace parent-module reference `super`\n  \
-                 Reason: The required crate or parent-module context is outside this file.\n  \
-                 Help: Use the correct crate:: path after checking the surrounding modules.\n",
-            path.display(),
-        ),
-    );
-
-    let report = Command::new(env!("CARGO_BIN_EXE_frs"))
-        .args([
-            "rsl",
-            "--mode",
-            "report",
-            "--verbose",
-            "--rules",
-            "item-ordering,path-anchoring",
-        ])
-        .arg(&path)
-        .output()
-        .unwrap();
-
-    assert!(report.status.success(), "{report:?}");
-    assert_eq!(report.stdout, output.stdout);
-    assert_eq!(fs::read_to_string(&path).unwrap(), rewritten);
-    assert_eq!(output.stderr, Vec::<u8>::new());
-    assert_eq!(report.stderr, Vec::<u8>::new());
-}
-
-#[rstest::rstest]
 #[case::unknown(&["--mode", "unknown"])]
 #[case::new_with_paths(&["--new"])]
 #[case::missing(&["--mode"])]
@@ -769,38 +487,4 @@ fn test_rsl_when_the_mode_is_invalid_rejects_it_without_writing(#[case] options:
     assert_eq!(fs::read_to_string(path).unwrap(), original);
     assert_eq!(output.stdout, Vec::<u8>::new());
     assert_ne!(output.stderr, Vec::<u8>::new());
-}
-
-#[rstest::rstest]
-#[case::path_comments(
-    "path-anchoring",
-    "use super /* keep */ ::super::Thing;\n",
-    "<file>:1:5: skipped [path-anchoring/comments]: replace parent-module reference `super /* keep */ ::super`\n  \
-         Reason: The change could remove comments inside the affected code.\n  \
-         Help: Move or preserve the comments before making this change manually.\n"
-)]
-fn test_rsl_when_a_change_is_blocked_reports_its_exact_cause(
-    #[case] rule: &str,
-    #[case] source: &str,
-    #[case] expected: &str,
-) {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("input.rs");
-    fs::write(&path, source).unwrap();
-
-    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
-        .args(["rsl", "--mode", "report", "--verbose", "--rules", rule])
-        .arg(&path)
-        .output()
-        .unwrap();
-
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(fs::read_to_string(&path).unwrap(), source);
-
-    let reported = String::from_utf8(output.stdout)
-        .unwrap()
-        .replace(path.to_str().unwrap(), "<file>");
-
-    assert_eq!(reported, expected);
-    assert_eq!(output.stderr, Vec::<u8>::new());
 }

@@ -75,21 +75,15 @@ pub enum ModuleResolution {
 pub struct ModuleDescription {
     pub placement: ModulePlacement,
     pub file: PathBuf,
-    pub inline_modules: Vec<String>,
+    pub inline: bool,
 }
 
 impl ModuleDescription {
     fn inline(&self, placement: ModulePlacement) -> Self {
-        let mut inline_modules = self.inline_modules.clone();
-
-        if let ModulePlacement::Declared { name, .. } = &placement {
-            inline_modules.push(name.clone());
-        }
-
         Self {
             placement,
             file: self.file.clone(),
-            inline_modules,
+            inline: true,
         }
     }
 }
@@ -98,7 +92,7 @@ impl ModuleDescription {
 #[cfg_attr(test, derive(Debug, Eq, PartialEq))]
 pub enum ModulePlacement {
     CrateRoot,
-    Declared { name: String, addressable: bool },
+    Declared { addressable: bool },
     Included,
 }
 
@@ -141,7 +135,7 @@ fn resolve_file(
     let description = ModuleDescription {
         placement: placement.clone(),
         file: path.clone(),
-        inline_modules: Vec::new(),
+        inline: false,
     };
 
     let ancestors: Vec<_> = ancestors.iter().cloned().chain(iter::once(path.clone())).collect();
@@ -179,7 +173,6 @@ fn resolve_module(
     let attributes_supported = AttributePaths::collect(module).supported;
 
     let placement = ModulePlacement::Declared {
-        name: module.ident.to_string(),
         addressable: parent.placement.is_addressable() && !local && attributes_supported,
     };
 
@@ -239,8 +232,7 @@ fn resolve_candidates(
         .count();
 
     let placement = match placement {
-        ModulePlacement::Declared { name, addressable } => ModulePlacement::Declared {
-            name: name.clone(),
+        ModulePlacement::Declared { addressable } => ModulePlacement::Declared {
             addressable: *addressable && valid_count <= 1,
         },
         ModulePlacement::CrateRoot => ModulePlacement::CrateRoot,

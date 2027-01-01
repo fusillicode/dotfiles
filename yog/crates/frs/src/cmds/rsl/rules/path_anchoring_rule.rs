@@ -1,281 +1,396 @@
-use proc_macro2::Span;
-use syn::Attribute;
-use syn::ItemMod;
-use syn::ItemUse;
-use syn::Macro;
-use syn::Path;
-use syn::UseTree;
-use syn::Visibility;
-use syn::visit;
-use syn::visit::Visit;
+//! Compare written paths with the active AST so macro arguments never become edits.
 
-use crate::cmds::rsl::analysis::FixBlockReason;
-use crate::cmds::rsl::analysis::RuleChange;
-use crate::cmds::rsl::analysis::RulePlan;
-use crate::cmds::rsl::ast;
-use crate::cmds::rsl::engine::FileContext;
-use crate::cmds::rsl::mod_resolution::ResolutionError;
-use crate::cmds::rsl::rules::SourceRule;
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::PoisonError;
 
-pub struct PathAnchoringRule;
+use rustc_ast::Attribute;
+use rustc_ast::Block;
+use rustc_ast::Crate;
+use rustc_ast::Inline;
+use rustc_ast::Item;
+use rustc_ast::ItemKind;
+use rustc_ast::MacCall;
+use rustc_ast::ModKind;
+use rustc_ast::NodeId;
+use rustc_ast::Path;
+use rustc_ast::UseTree;
+use rustc_ast::UseTreeKind;
+use rustc_ast::Visibility;
+use rustc_ast::VisibilityKind;
+use rustc_ast::visit;
+use rustc_ast::visit::Visitor;
+use rustc_errors::Applicability;
+use rustc_errors::DiagDecorator;
+use rustc_lint::EarlyContext;
+use rustc_lint::EarlyLintPass;
+use rustc_lint::LintContext;
+use rustc_lint::LintStore;
+use rustc_span::BytePos;
+use rustc_span::Ident;
+use rustc_span::Span;
+use rustc_span::kw;
 
-impl SourceRule for PathAnchoringRule {
-    fn id(&self) -> &'static str {
-        "path-anchoring"
-    }
+use crate::local_span;
 
-    fn documentation(&self) -> &'static str {
-        include_str!("path_anchoring_rule.md")
-    }
+rustc_lint::declare_lint! {
+    pub RSL_PATH_ANCHORING,
+    Warn,
+    "anchor relative paths at the crate root",
+}
 
-    fn needs_module_context(&self) -> bool {
-        true
-    }
+type WrittenPaths = HashSet<(BytePos, BytePos)>;
+type SharedPaths = Arc<Mutex<WrittenPaths>>;
 
-    fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {
-        let mut plan = RulePlan::new(ctx.source);
+struct Written {
+    paths: SharedPaths,
+    in_item: usize,
+}
 
-        let mut visitor = RelativeModuleReferences {
-            test_module: false,
-            prefixes: Vec::new(),
-            inline_modules: Vec::new(),
-        };
+struct Active(SharedPaths);
 
-        visitor.visit_file(ctx.file);
+rustc_lint::impl_lint_pass!(Written => []);
+rustc_lint::impl_lint_pass!(Active => [RSL_PATH_ANCHORING]);
 
-        for prefix in visitor.prefixes {
-            let text = plan.edits.source_range(plan.edits.span_range(prefix.span));
+pub fn register(store: &mut LintStore) {
+    let paths = SharedPaths::default();
+    let written = Arc::clone(&paths);
+    store.register_lints(&[RSL_PATH_ANCHORING]);
 
-            let change = Change {
-                span: prefix.span,
-                path: text,
-            };
+    store.register_pre_expansion_lint_pass(Box::new(move || {
+        Box::new(Written {
+            paths: Arc::clone(&written),
+            in_item: 0,
+        })
+    }));
 
-            if text.contains("/*") || text.contains("//") {
-                let reason = FixBlockReason {
-                    code: "comments",
-                    message: "The change could remove comments inside the affected code.".to_owned(),
-                    help: "Move or preserve the comments before making this change manually.",
-                };
+    store.register_early_lint_pass(Box::new(move || Box::new(Active(Arc::clone(&paths)))));
+}
 
-                plan.record_blocked(&change, reason);
-                continue;
-            }
-
-            let path = ctx.path;
-
-            match ctx.modules()?.anchor(path, &prefix.inline_modules, prefix.parents) {
-                Ok(replacement) => plan.replace(&change, replacement)?,
-                Err(reason) => plan.record_blocked(&change, module_context_reason(&reason)),
-            }
+impl EarlyLintPass for Written {
+    fn check_item(&mut self, cx: &EarlyContext<'_>, item: &Item) {
+        // External modules are linted separately when rustc loads their source.
+        if self.in_item == 0 && !cx.get_lint_level_spec(RSL_PATH_ANCHORING).is_allow() {
+            let mut paths = self.paths.lock().unwrap_or_else(PoisonError::into_inner);
+            Paths::new(Phase::Written(&mut paths), item.id, item.span).visit_item(item);
         }
 
-        Ok(plan)
+        self.in_item = self.in_item.saturating_add(1);
+    }
+
+    fn check_item_post(&mut self, _: &EarlyContext<'_>, _: &Item) {
+        self.in_item = self.in_item.saturating_sub(1);
     }
 }
 
-struct Change<'path> {
-    span: Span,
-    path: &'path str,
+impl EarlyLintPass for Active {
+    // ACK:A A rewrite can change a binding in a macro-hidden placement under an inactive feature.
+    // WHY: This is uncommon and the rule is scoped to active builds. Building alternate
+    // feature combinations costs more than covering this case is worth.
+    fn check_crate(&mut self, cx: &EarlyContext<'_>, krate: &Crate) {
+        if cx.get_lint_level_spec(RSL_PATH_ANCHORING).is_allow() {
+            return;
+        }
+
+        let written = std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner));
+        let body = krate.spans.inner_span;
+        let mut paths = Paths::new(Phase::Active { cx, written: &written }, krate.id, body);
+
+        paths.cover(body, krate.id);
+        visit::walk_crate(&mut paths, krate);
+    }
 }
 
-impl RuleChange for Change<'_> {
-    fn span(&self) -> Span {
-        self.span
-    }
+enum Phase<'a, 'cx> {
+    Written(&'a mut WrittenPaths),
+    Active {
+        cx: &'a EarlyContext<'cx>,
+        written: &'a WrittenPaths,
+    },
+}
 
-    fn description(&self) -> String {
-        if self.path == "self" {
-            format!("replace current-module reference `{}`", self.path)
-        } else {
-            format!("replace parent-module reference `{}`", self.path)
+struct Paths<'a, 'cx> {
+    phase: Phase<'a, 'cx>,
+    modules: Vec<Ident>,
+    placement: NodeId,
+    file_body: Span,
+    included_files: HashSet<usize>,
+    in_block: bool,
+    in_expanded_item: bool,
+    addressable_depth: Option<usize>,
+    in_tests: bool,
+}
+
+impl<'a, 'cx> Paths<'a, 'cx> {
+    fn new(phase: Phase<'a, 'cx>, placement: NodeId, file_body: Span) -> Self {
+        Self {
+            phase,
+            modules: Vec::new(),
+            placement,
+            file_body,
+            included_files: HashSet::new(),
+            in_block: false,
+            in_expanded_item: false,
+            addressable_depth: None,
+            in_tests: false,
         }
     }
-}
 
-fn module_context_reason(reason: &ResolutionError) -> FixBlockReason {
-    match reason {
-        ResolutionError::UnknownModule => FixBlockReason {
-            code: "parent-module-unknown",
-            message: "The required crate or parent-module context is outside this file.".to_owned(),
-            help: "Use the correct crate:: path after checking the surrounding modules.",
-        },
-        ResolutionError::ConflictingContexts => FixBlockReason {
-            code: "conflicting-module-contexts",
-            message: "This source belongs to modules requiring different crate-root paths.".to_owned(),
-            help: "Keep the relative path, or stop sharing the source between different modules.",
-        },
-        ResolutionError::UnsupportedContext => FixBlockReason {
-            code: "unsupported-module-context",
-            message: "This module has no unambiguous path from the crate root.".to_owned(),
-            help: "Keep the relative path in local, circular, or ambiguous modules.",
-        },
-        ResolutionError::AboveCrateRoot => FixBlockReason {
-            code: "above-crate-root",
-            message: "The reference goes beyond the crate's root module.".to_owned(),
-            help: "Correct the number of super:: segments.",
-        },
-        ResolutionError::UnexpandedModules => FixBlockReason {
-            code: "unexpanded-modules",
-            message: "A module path or included source cannot be resolved in this crate.".to_owned(),
-            help: "Use valid literal module and include paths before anchoring relative references.",
-        },
+    fn cover(&self, span: Span, placement: NodeId) {
+        if let Phase::Active { cx, .. } = self.phase
+            && local_span(cx, span)
+        {
+            cx.emit_span_lint(
+                RSL_PATH_ANCHORING,
+                span,
+                DiagDecorator(|diag| {
+                    diag.primary_message("rsl source coverage");
+                    diag.note(format!("rsl module {}", placement.as_u32()));
+                }),
+            );
+        }
     }
-}
 
-struct RelativePrefix {
-    span: Span,
-    parents: usize,
-    inline_modules: Vec<String>,
-}
-
-struct RelativeModuleReferences {
-    test_module: bool,
-    prefixes: Vec<RelativePrefix>,
-    inline_modules: Vec<String>,
-}
-
-impl RelativeModuleReferences {
-    fn prefix(&mut self, spans: &[Span], parents: usize) {
-        let (Some(first), Some(last)) = (spans.first(), spans.last()) else {
+    fn cover_included_source(&mut self, span: Span, id: NodeId) {
+        let Phase::Active { cx, .. } = self.phase else {
             return;
         };
 
-        let Some(span) = first.join(*last) else {
+        // ACK:A A macro-hidden self-include can make anchoring change the nested module's binding.
+        // WHY: Deliberate nested self-inclusion has no known production use in yog. Tracking
+        // repeated occurrences of the same source span adds complexity for this rare case.
+        if self.file_body.contains(span) || span.is_dummy() || span.from_expansion() {
+            return;
+        }
+
+        let map = cx.sess().source_map();
+        let file = map.lookup_source_file_idx(span.lo());
+
+        // An include can place real source in this scope without loading a
+        // module. Give that file a coverage-only vote to veto rewrites.
+        if file != map.lookup_source_file_idx(self.file_body.lo()) && self.included_files.insert(file) {
+            self.cover(span, id);
+        }
+    }
+
+    fn prefix(&mut self, path: &Path) {
+        if self.in_expanded_item {
+            return;
+        }
+
+        let mut segments = path.segments.iter().peekable();
+
+        let Some(first) = segments.peek().map(|segment| segment.ident) else {
             return;
         };
 
-        self.prefixes.push(RelativePrefix {
-            span,
-            parents,
-            inline_modules: self.inline_modules.clone(),
-        });
-    }
+        let current = first.name == kw::SelfLower;
 
-    fn use_tree(&mut self, tree: &UseTree) {
-        let mut pending = vec![tree];
+        if current {
+            segments.next();
+        }
 
-        while let Some(tree) = pending.pop() {
-            let mut current = tree;
-            let mut spans = Vec::new();
-            let mut parents = 0_usize;
+        let mut last = first;
+        let mut parents = 0_usize;
 
-            if let UseTree::Path(path) = current
-                && path.ident == "self"
-            {
-                spans.push(path.ident.span());
-                current = &path.tree;
+        for segment in segments.take_while(|segment| segment.ident.name == kw::Super) {
+            last = segment.ident;
+            parents = parents.saturating_add(1);
+        }
+
+        if (!current && parents == 0)
+            || path.span.from_expansion()
+            || first.span.from_expansion()
+            || last.span.from_expansion()
+        {
+            return;
+        }
+
+        let span = first.span.to(last.span);
+        let key = (span.lo(), span.hi());
+
+        match &mut self.phase {
+            Phase::Written(paths) => {
+                paths.insert(key);
             }
-
-            while let UseTree::Path(path) = current
-                && path.ident == "super"
-            {
-                spans.push(path.ident.span());
-                parents = parents.saturating_add(1);
-                current = &path.tree;
-            }
-
-            match current {
-                // Anchoring the shared prefix would strand a `super` after an absolute path.
-                UseTree::Group(group) if !spans.is_empty() && group.items.iter().any(starts_with_super) => continue,
-                UseTree::Name(name) if name.ident == "super" => {
-                    spans.push(name.ident.span());
-                    parents = parents.saturating_add(1);
+            Phase::Active { cx, written } if written.contains(&key) => {
+                if let Some(depth) = self.modules.len().checked_sub(parents)
+                    && self.addressable_depth.is_none_or(|limit| depth <= limit)
+                {
+                    suggest(cx, span, self.placement, self.modules.iter().take(depth));
                 }
-                UseTree::Rename(rename) if rename.ident == "super" => {
-                    spans.push(rename.ident.span());
-                    parents = parents.saturating_add(1);
-                }
-                UseTree::Name(_) | UseTree::Rename(_) | UseTree::Path(_) | UseTree::Group(_) | UseTree::Glob(_) => {}
+            }
+            Phase::Active { .. } => {}
+        }
+    }
+
+    fn visit_item_contents(&mut self, item: &Item) {
+        if let ItemKind::Mod(_, name, ModKind::Loaded(items, inline, spans)) = &item.kind {
+            self.visit_vis(&item.vis);
+
+            let (previous_placement, previous_body) = (self.placement, self.file_body);
+
+            if matches!(inline, Inline::No { .. }) {
+                self.placement = item.id;
+                self.file_body = spans.inner_span;
+                self.cover(self.file_body, self.placement);
             }
 
-            if !spans.is_empty() {
-                self.prefix(&spans, parents);
-                continue;
+            let previous_depth = self.addressable_depth;
+
+            if self.in_block {
+                self.addressable_depth.get_or_insert(self.modules.len());
             }
 
-            if let UseTree::Group(group) = tree {
-                pending.extend(group.items.iter().rev());
+            let previous_tests = self.in_tests;
+            self.in_tests |= name.name.as_str() == "tests";
+            self.modules.push(*name);
+
+            for child in items {
+                self.visit_item(child);
+            }
+
+            self.modules.pop();
+            self.in_tests = previous_tests;
+            self.addressable_depth = previous_depth;
+            self.placement = previous_placement;
+            self.file_body = previous_body;
+
+            return;
+        }
+
+        if let ItemKind::Use(tree) = &item.kind {
+            // Expansion removes cfg attributes. Preserve this import convention
+            // in test targets even when the module's cfg is no longer visible.
+            let test_glob = matches!(self.phase, Phase::Active { cx, .. } if cx.sess().opts.test)
+                && self.in_tests
+                && matches!(item.vis.kind, VisibilityKind::Inherited)
+                && matches!(tree.kind, UseTreeKind::Glob(_))
+                && matches!(tree.prefix.segments.as_slice(), [seg] if seg.ident.name == kw::Super);
+
+            if test_glob {
+                return;
             }
         }
+
+        visit::walk_item(self, item);
     }
 }
 
-impl<'ast> Visit<'ast> for RelativeModuleReferences {
-    fn visit_item_mod(&mut self, module: &'ast ItemMod) {
-        self.visit_visibility(&module.vis);
+impl<'ast> Visitor<'ast> for Paths<'_, '_> {
+    fn visit_item(&mut self, item: &'ast Item) {
+        self.cover_included_source(item.span, item.id);
 
-        let Some((_, items)) = &module.content else {
-            return;
-        };
-
-        let previous = self.test_module;
-        self.test_module |= ast::is_test_module_declaration(module);
-        self.inline_modules.push(module.ident.to_string());
-
-        for item in items {
-            self.visit_item(item);
-        }
-
-        self.inline_modules.pop();
-        self.test_module = previous;
+        // Expanded items can load real source files. Count their placements
+        // so an unexpanded placement cannot authorize a conflicting edit.
+        let previous = self.in_expanded_item;
+        self.in_expanded_item |= item.span.from_expansion();
+        self.visit_item_contents(item);
+        self.in_expanded_item = previous;
     }
 
-    fn visit_item_use(&mut self, item: &'ast ItemUse) {
-        self.visit_visibility(&item.vis);
+    fn visit_block(&mut self, block: &'ast Block) {
+        self.cover_included_source(block.span, block.id);
 
-        let allowed = self.test_module
-            && matches!(item.vis, Visibility::Inherited)
-            && matches!(&item.tree, UseTree::Path(path) if path.ident == "super" && matches!(path.tree.as_ref(), UseTree::Glob(_)));
+        let previous = std::mem::replace(&mut self.in_block, true);
+        visit::walk_block(self, block);
+        self.in_block = previous;
+    }
 
-        if !allowed && item.leading_colon.is_none() {
-            self.use_tree(&item.tree);
+    fn visit_use_tree(&mut self, tree: &'ast UseTree) {
+        if let UseTreeKind::Nested { items, .. } = &tree.kind {
+            if tree.prefix.segments.is_empty() {
+                for child in items {
+                    self.visit_use_tree(&child.inner);
+                }
+
+                return;
+            }
+
+            // Anchoring the common prefix would strand a `super` in the group.
+            if items.iter().any(|child| starts_with_super(&child.inner)) {
+                return;
+            }
         }
+
+        self.prefix(&tree.prefix);
     }
 
     fn visit_path(&mut self, path: &'ast Path) {
-        if path.leading_colon.is_none() {
-            let mut segments = path.segments.iter().peekable();
-            let mut spans = Vec::new();
-
-            if path.segments.len() > 1
-                && let Some(segment) = segments.next_if(|segment| segment.ident == "self")
-            {
-                spans.push(segment.ident.span());
-            }
-
-            let mut parents = 0_usize;
-
-            for segment in segments.take_while(|segment| segment.ident == "super") {
-                spans.push(segment.ident.span());
-                parents = parents.saturating_add(1);
-            }
-
-            self.prefix(&spans, parents);
+        // A single lowercase `self` in an expression is the receiver value.
+        if path.segments.len() > 1 {
+            self.prefix(path);
         }
 
-        visit::visit_path(self, path);
+        visit::walk_path(self, path);
     }
 
-    fn visit_visibility(&mut self, visibility: &'ast Visibility) {
-        if let Visibility::Restricted(restricted) = visibility
-            && restricted.in_token.is_some()
+    fn visit_vis(&mut self, visibility: &'ast Visibility) {
+        if let VisibilityKind::Restricted {
+            path, shorthand: false, ..
+        } = &visibility.kind
         {
-            self.visit_path(&restricted.path);
+            self.prefix(path);
         }
     }
 
-    fn visit_attribute(&mut self, _attribute: &'ast Attribute) {}
+    fn visit_attribute(&mut self, _: &'ast Attribute) {}
 
-    fn visit_macro(&mut self, _mac: &'ast Macro) {}
+    fn visit_mac_call(&mut self, _: &'ast MacCall) {}
 }
 
 fn starts_with_super(tree: &UseTree) -> bool {
-    match tree {
-        UseTree::Path(path) => path.ident == "super",
-        UseTree::Name(name) => name.ident == "super",
-        UseTree::Rename(rename) => rename.ident == "super",
-        UseTree::Group(group) => group.items.iter().any(starts_with_super),
-        UseTree::Glob(_) => false,
+    if let Some(first) = tree.prefix.segments.first() {
+        return first.ident.name == kw::Super;
     }
+
+    matches!(&tree.kind, UseTreeKind::Nested { items, .. } if items.iter().any(|child| starts_with_super(&child.inner)))
+}
+
+fn suggest<'a>(cx: &EarlyContext<'_>, span: Span, placement: NodeId, modules: impl Iterator<Item = &'a Ident>) {
+    if !local_span(cx, span) {
+        return;
+    }
+
+    let map = cx.sess().source_map();
+
+    let Ok(source) = map.span_to_snippet(span) else {
+        return;
+    };
+
+    let mut replacement = String::from("crate");
+
+    for name in modules {
+        let Ok(written) = map.span_to_snippet(name.span) else {
+            return;
+        };
+
+        replacement.push_str("::");
+        replacement.push_str(&written);
+    }
+
+    // ACK:A Prefix comments suppress the finding in verbose reports.
+    // WHY: The omission only affects report detail and the docs explain the skip.
+    // A separate blocked diagnostic adds reporting code for an uncommon case.
+    if source.contains("/*") || source.contains("//") {
+        return;
+    }
+
+    cx.emit_span_lint(
+        RSL_PATH_ANCHORING,
+        span,
+        DiagDecorator(move |diag| {
+            diag.primary_message("anchor the relative path at the crate root");
+            diag.note(format!("rsl module {}", placement.as_u32()));
+            diag.note("rsl safety ordinary");
+
+            diag.span_suggestion(
+                span,
+                "Use a crate-root path",
+                replacement,
+                Applicability::MachineApplicable,
+            );
+        }),
+    );
 }

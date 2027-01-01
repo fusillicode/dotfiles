@@ -56,21 +56,3 @@ cargo run --bin evoke -- ci
 ```console
 cargo run --bin evoke -- --debug
 ```
-
-## Dylint for `frs rsl`
-
-Both installs put `cargo-dylint` and the release lint library in `frs-rsl/` beside `frs`.
-Rerun `evoke` after changing the lint or the pinned nightly. The target project needs
-the same nightly and a current lockfile. Only use `item-qualification` in trusted
-projects. Even report mode runs Cargo build scripts and procedural macros.
-
-To run the live tests after installation, run this from `yog` with its pinned toolchain.
-The overrides apply only to the test command.
-
-```sh
-bundle="$(dirname "$(command -v frs)")/frs-rsl"
-toolchain=$(rustup show active-toolchain | cut -d' ' -f1)
-lib=$(rustc --crate-name rsl_lints --crate-type cdylib --print=file-names - </dev/null)
-PATH="$bundle/bin:$PATH" FRS_RSL_DYLINT_LIB="$bundle/${lib%.*}@$toolchain.${lib##*.}" \
-  cargo test --locked -p frs --test rsl_dylint -- --include-ignored
-```

@@ -54,6 +54,7 @@ fn assert_complete(output: &Output) {
 }
 
 #[rstest::rstest]
+#[case::anchoring("path-anchoring", "path_anchoring")]
 #[case::returns("early-return", "early_return")]
 #[case::trace("early-return", "early_return_trace")]
 #[case::ordinary_calls("call-qualification", "call_qualification")]
@@ -1618,22 +1619,212 @@ required-features = ['extra']
     let ordinary = root.join("examples/ordinary.rs");
     let guard = "const _: () = assert!(cfg!(feature = \"base\") && !cfg!(feature = \"unused\"));\n";
     let isolated = "const _: () = assert!(!cfg!(feature = \"extra\"));\n";
-    fs::write(&gated, format!("{INPUT}fn main() {{}}\n{guard}")).unwrap();
-    fs::write(&ordinary, format!("{INPUT}fn main() {{}}\n{isolated}")).unwrap();
+    let relative = "pub struct Marker;\npub fn relative(_: self::Marker) {}\n";
+    fs::write(&gated, format!("{INPUT}{relative}fn main() {{}}\n{guard}")).unwrap();
+    fs::write(&ordinary, format!("{INPUT}{relative}fn main() {{}}\n{isolated}")).unwrap();
 
-    let first = live(root, &["--workspace"]).unwrap();
+    let first = live(root, &["--workspace", "--rules", "path-anchoring"]).unwrap();
     let sources = [&gated, &ordinary].map(|path| fs::read_to_string(path).unwrap());
-    let second = live(root, &["--workspace"]).unwrap();
+    let second = live(root, &["--workspace", "--rules", "path-anchoring"]).unwrap();
 
     assert_complete(&first);
     assert_complete(&second);
 
     for source in &sources {
         assert!(source.contains("pub fn input(_: VecDeque<String>)"), "{source}");
+        assert!(source.contains("pub fn relative(_: crate::Marker)"), "{source}");
     }
 
     assert_eq!(
         [&gated, &ordinary].map(|path| fs::read_to_string(path).unwrap()),
         sources
     );
+}
+
+#[rstest::rstest]
+#[case::same_target("", "")]
+#[case::two_targets("fn main() {}\n", "")]
+#[case::inactive_placement("", "#[cfg(any())]\n")]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_path_anchoring_when_source_is_shared_applies_only_agreed_paths(
+    #[case] other_target: &str,
+    #[case] second_cfg: &str,
+) {
+    let second = format!("{second_cfg}#[path = \"shared.rs\"] mod second;\n");
+    let mut first = String::from("pub struct Root;\n#[path = \"shared.rs\"] mod first;\n");
+
+    if other_target.is_empty() {
+        first.push_str(&second);
+    }
+
+    let temp = project(&first).unwrap();
+    let root = temp.path();
+
+    if !other_target.is_empty() {
+        fs::write(
+            root.join("src/main.rs"),
+            format!("{other_target}pub struct Root;\n{second}"),
+        )
+        .unwrap();
+    }
+
+    let shared = root.join("src/shared.rs");
+    let original = "pub struct Child;\npub fn run(_: super::Root, _: self::Child) {}\n";
+    fs::write(&shared, original).unwrap();
+
+    let preview = anchor(root, &["--mode", "report", "--verbose", "src/shared.rs"]).unwrap();
+    let after_preview = fs::read_to_string(&shared).unwrap();
+    let write = anchor(root, &["src/shared.rs"]).unwrap();
+
+    assert_eq!(after_preview, original);
+    assert_eq!(fs::read_to_string(root.join("src/lib.rs")).unwrap(), first);
+
+    if second_cfg.is_empty() {
+        assert_complete(&preview);
+        assert_complete(&write);
+        assert_eq!(
+            String::from_utf8_lossy(&preview.stdout)
+                .matches("available [path-anchoring]")
+                .count(),
+            1
+        );
+        assert_eq!(
+            fs::read_to_string(shared).unwrap(),
+            "pub struct Child;\npub fn run(_: crate::Root, _: self::Child) {}\n"
+        );
+    } else {
+        for output in [preview, write] {
+            assert!(output.status.success(), "{output:?}");
+            assert!(output.stdout.is_empty(), "{output:?}");
+            assert!(String::from_utf8_lossy(&output.stderr).contains("did not confirm every module placement"));
+        }
+
+        assert_eq!(fs::read_to_string(shared).unwrap(), original);
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_path_anchoring_when_target_cannot_compile_leaves_paths_as_written() {
+    let original = "pub struct Item;\npub fn run(_: self::Item) {\n    missing();\n}\n";
+    let temp = project(original).unwrap();
+    let root = temp.path();
+    let loose = tempfile::tempdir().unwrap();
+    let standalone = loose.path().join("loose.rs");
+    let valid_source = "pub struct Item;\npub fn run(_: self::Item) {}\n";
+    fs::write(&standalone, valid_source).unwrap();
+
+    let output = anchor(root, &["src/lib.rs", standalone.to_str().unwrap()]).unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert!(stderr.contains("cannot find function"), "{stderr}");
+    assert!(stderr.contains("No owning Cargo target"), "{stderr}");
+    assert_eq!(fs::read_to_string(root.join("src/lib.rs")).unwrap(), original);
+    assert_eq!(fs::read_to_string(standalone).unwrap(), valid_source);
+}
+
+#[rstest::rstest]
+#[case::external_module(r#"#[path = "shared.rs"] pub mod second;"#, "declare_second!();")]
+#[case::nested_external_module(
+    r#"pub mod nested { #[path = "../shared.rs"] pub mod second; }"#,
+    "declare_second!();"
+)]
+#[case::inline_include(r#"pub mod second { include!("shared.rs"); }"#, "declare_second!();")]
+#[case::local_include(r#"include!("shared.rs");"#, "pub fn check() { mod second { declare_second!(); } }")]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_path_anchoring_when_a_macro_loads_a_shared_module_preserves_its_binding(
+    #[case] expansion: &str,
+    #[case] invocation: &str,
+) {
+    let temp = project(&format!(
+        r#"
+#[path = "shared.rs"]
+pub mod first;
+
+macro_rules! declare_second {{
+    () => {{ {expansion} }};
+}}
+
+{invocation}
+"#
+    ))
+    .unwrap();
+
+    let root = temp.path();
+    fs::create_dir(root.join("src/nested")).unwrap();
+    let path = root.join("src/shared.rs");
+    let original = "pub struct Item;\npub fn get() -> self::Item {\n    self::Item\n}\n";
+    fs::write(&path, original).unwrap();
+
+    let preview = anchor(root, &["--mode", "report", "--verbose", "src/shared.rs"]).unwrap();
+    let write = anchor(root, &["src/shared.rs"]).unwrap();
+
+    assert_eq!(fs::read_to_string(path).unwrap(), original);
+
+    for output in [preview, write] {
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+
+        assert!(stderr.contains("did not confirm every module placement"), "{stderr}");
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_path_anchoring_when_tests_are_active_preserves_private_parent_globs() {
+    let temp = project("").unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join("tests")).unwrap();
+    let path = root.join("tests/globs.rs");
+
+    fs::write(
+        &path,
+        r"
+pub struct Root;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    mod nested {
+        use super::*;
+        fn run(_: super::Root) {}
+    }
+}
+",
+    )
+    .unwrap();
+
+    let output = anchor(root, &["tests/globs.rs"]).unwrap();
+
+    assert_complete(&output);
+    insta::assert_snapshot!(fs::read_to_string(path).unwrap(), @r"
+    pub struct Root;
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        mod nested {
+            use super::*;
+            fn run(_: crate::tests::Root) {}
+        }
+    }
+    ");
+}
+
+fn anchor(root: &Path, args: &[&str]) -> std::io::Result<Output> {
+    if std::env::var_os("FRS_RSL_DYLINT_LIB").is_none() {
+        return Err(std::io::Error::other("Set FRS_RSL_DYLINT_LIB before running this test"));
+    }
+
+    Command::new(env!("CARGO_BIN_EXE_frs"))
+        .current_dir(root)
+        .env("RUSTUP_TOOLCHAIN", NIGHTLY)
+        .args(["rsl", "--rules", "path-anchoring"])
+        .args(args)
+        .output()
 }

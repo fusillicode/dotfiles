@@ -1,31 +1,41 @@
 ---
-source: crates/frs/tests/rsl_rewrite.rs
-expression: "&rewritten"
+source: crates/frs/tests/rsl_dylint.rs
+expression: rewritten
 input_file: crates/frs/tests/snapshots/path_anchoring.rs.in
 ---
-//! Source rewrites and conservative skips for path-anchoring.
+//! Written paths and conservative skips for path-anchoring.
+
+pub struct Root;
+pub struct Other;
 
 pub mod multiple_parent_levels {
+    struct Thing;
     mod a {
+        struct Other;
         mod b {
-            use {crate::multiple_parent_levels::Thing, crate::multiple_parent_levels::a::Other};
+            use crate::multiple_parent_levels::Thing;
+            use crate::multiple_parent_levels::a::Other;
         }
     }
 }
 
 pub mod nested_relative_groups {
+    struct Other;
     mod a {
+        struct Thing;
+        struct Third;
         mod b {
-            use {
-                crate::nested_relative_groups::a::Thing,
-                {crate::nested_relative_groups::Other, crate::nested_relative_groups::a::Third},
-            };
+            use crate::nested_relative_groups::Other;
+            use crate::nested_relative_groups::a::Thing;
+            use crate::nested_relative_groups::a::Third;
         }
     }
 }
 
 pub mod relative_import_and_type {
     mod a {
+        struct Thing;
+        fn run() {}
         mod b {
             use crate::relative_import_and_type::a::Thing;
             fn run(_: crate::relative_import_and_type::a::Thing) {
@@ -33,6 +43,14 @@ pub mod relative_import_and_type {
             }
         }
     }
+}
+
+pub mod aliases {
+    use crate as root;
+    #[rustfmt::skip]
+    use self::{super as parent, super::Root};
+
+    fn run(_: root::Root, _: parent::Root, _: Root, _: crate::Other) {}
 }
 
 pub mod test_glob {
@@ -44,10 +62,6 @@ pub mod test_glob {
             use super::*;
         }
     }
-}
-
-pub mod unresolved_parent {
-    use crate::Thing;
 }
 
 pub mod self_paths {
@@ -70,7 +84,8 @@ pub mod self_paths {
 pub mod local_module {
     fn run() {
         mod local {
-            use super::Thing;
+            struct Thing;
+            fn run(_: self::Thing, _: crate::Root) {}
         }
     }
 }
@@ -78,28 +93,68 @@ pub mod local_module {
 pub mod visibility_context {
     mod parent {
         pub(in crate::visibility_context) mod child {}
+        #[rustfmt::skip]
+        pub(in crate::visibility_context) fn visible() {}
+        pub(super) fn shorthand() {}
     }
 }
 
 pub mod nested_type_arguments {
+    struct Thing;
     mod inner {
-        fn run(
-            _: crate::nested_type_arguments::inner::Container<crate::nested_type_arguments::Thing>,
-        ) {
-        }
+        struct Container<T>(T);
+        fn run(_: crate::nested_type_arguments::inner::Container<crate::nested_type_arguments::Thing>) {}
     }
 }
 
-use super::OutsideCrate;
+pub mod r#type {
+    struct Thing;
+    trait Trait {
+        type Item;
+    }
+    impl crate::r#type::Trait for crate::r#type::Thing {
+        type Item = crate::r#type::Thing;
+    }
+    type Item = <crate::r#type::Thing as crate::r#type::Trait>::Item;
+}
 
-#[custom_attribute]
 pub mod source_visible_macros {
-    declare_modules!();
+    macro_rules! declare_items {
+        () => {
+            struct Generated;
+            fn generated(_: self::Generated) {}
+        };
+    }
+
+    macro_rules! resolve {
+        (self::local) => {
+            self::local
+        };
+        ($p:path) => {
+            $p
+        };
+    }
+
+    declare_items!();
 
     use crate::Other;
     use crate::source_visible_macros::inner::Thing;
 
     mod inner {
         pub struct Thing;
+    }
+
+    fn local() {}
+    fn another() {}
+    fn run() {
+        resolve!(self::local)();
+        resolve!(self::another)();
+    }
+}
+
+pub mod commented {
+    mod nested {
+        #[rustfmt::skip]
+        use super /* keep */ ::super::Root;
     }
 }

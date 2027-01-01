@@ -50,13 +50,6 @@ pub struct FileContext<'ast> {
     pub path: &'ast Path,
     pub source: &'ast str,
     pub file: &'ast File,
-    project: &'ast mut ProjectContext,
-}
-
-impl FileContext<'_> {
-    pub fn modules(&mut self) -> rootcause::Result<&ModuleGraph> {
-        self.project.modules()
-    }
 }
 
 const MAX_PASSES: usize = 3;
@@ -106,10 +99,7 @@ pub fn process_files(
 
     let driver = inputs.iter().any(|input| input.rules.has_dylint()).then(Driver::load);
 
-    let needs_modules = driver.as_ref().is_some_and(Result::is_ok)
-        || inputs
-            .iter()
-            .any(|input| input.rules.source().any(SourceRule::needs_module_context));
+    let needs_modules = driver.as_ref().is_some_and(Result::is_ok);
 
     let mut project = match project {
         Some(project) => project,
@@ -175,7 +165,7 @@ pub fn process_files(
     let mut reports = Vec::new();
 
     for file in processed {
-        let mut findings = collect_findings(&file.canonical, &file.source, file.rules, &mut project)?;
+        let mut findings = collect_findings(&file.canonical, &file.source, file.rules)?;
 
         if let Some(checked) = compiler.checked.remove(&file.canonical) {
             findings.extend(
@@ -275,7 +265,6 @@ fn compiler_pass(
             .filter_map(|(index, file)| changes.contains_key(&index).then_some(file))
             .collect();
 
-        // Removing a grouped import can expose a relative path to a source rule.
         if let Err(error) = rewrite(&mut pending, project) {
             // None of the compiler edits have been validated yet.
             restore_unchecked(files, project, &pass, &mut CompilerPass::default(), changes)
@@ -349,6 +338,7 @@ fn check_targets(files: &[ProcessedFile<'_>], project: &mut ProjectContext, driv
     let mut result = CompilerPass::default();
     let mut expected = Vec::new();
     let mut targets = BTreeMap::<CargoTarget, BTreeMap<_, _>>::new();
+
     for file in files.iter().filter(|file| file.rules.has_dylint()) {
         let owners = match project.owners(&file.canonical) {
             Ok(owners) => owners,
@@ -359,32 +349,42 @@ fn check_targets(files: &[ProcessedFile<'_>], project: &mut ProjectContext, driv
                     file.rules.dylint(),
                     &error.to_string(),
                 );
+
                 continue;
             }
         };
-        let (rules, unsupported): (Vec<_>, Vec<_>) = file
-            .rules
-            .dylint()
-            .partition(|rule| owners.len() == 1 || rule.checks_all_owners());
-        record_incomplete(
-            &mut result.incomplete,
-            &file.path,
-            unsupported.into_iter(),
-            "More than one Cargo target owns the file",
-        );
+
+        let mut rules = Vec::new();
+
+        for rule in file.rules.dylint() {
+            let reason = if owners.len() > 1 && !rule.checks_all_owners() {
+                "More than one Cargo target owns the file"
+            } else if rule.requires_known_placements() && !project.placements_known(&file.canonical) {
+                "The module graph could not establish every placement of the file"
+            } else {
+                rules.push(rule);
+                continue;
+            };
+
+            record_incomplete(&mut result.incomplete, &file.path, std::iter::once(rule), reason);
+        }
+
         if rules.is_empty() {
             continue;
         }
+
         for owner in owners.keys() {
             targets
                 .entry(owner.clone())
                 .or_default()
                 .insert(file.canonical.as_path(), rules.clone());
         }
+
         expected.push((file, owners, rules));
     }
 
     let (mut checked, errors) = check_batches(driver, &targets, &project.targets);
+
     for (file, owners, rules) in expected {
         if let Some(failure) = owners.keys().find_map(|owner| errors.get(owner)) {
             result.incomplete.extend(rules.into_iter().map(|rule| {
@@ -393,36 +393,54 @@ fn check_targets(files: &[ProcessedFile<'_>], project: &mut ProjectContext, driv
                     IncompleteReason::Target(Rc::clone(failure)),
                 )
             }));
+
             continue;
         }
+
         let visits = owners.keys().map(|owner| {
             checked
                 .get_mut(owner)
                 .and_then(|files| files.remove(&file.canonical))
                 .unwrap_or_default()
         });
+
         let Some(mut check) = visits.reduce(|mut agreement, visit| {
             agreement.intersect(visit);
+
             agreement
         }) else {
             continue;
         };
 
         let shared = owners.len() > 1 || owners.values().any(|count| *count > 1);
-        if check.placements != owners {
-            let rejected = rules.iter().copied().filter(|rule| shared || rule.checks_all_owners());
-            for rule in rejected {
-                check.covered.remove(rule.id);
+
+        check.covered.retain(|rule| {
+            if !shared
+                && !rules
+                    .iter()
+                    .any(|selected| selected.id == *rule && selected.checks_all_owners())
+            {
+                return true;
             }
-        }
+
+            let visits = check
+                .placements
+                .iter()
+                .filter_map(|((id, target), count)| (*id == *rule).then_some((target, count)));
+
+            visits.eq(owners.iter())
+        });
 
         let missing = rules.into_iter().filter(|rule| !check.covered.contains(rule.id));
-        let reason = if shared {
+
+        let reason = if shared || check.placements.values().any(|count| *count > 1) {
             "The compiler did not confirm every module placement of the shared file"
         } else {
             "The compiler did not visit the file under the selected target"
         };
+
         record_incomplete(&mut result.incomplete, &file.path, missing, reason);
+
         if check.covered.is_empty() {
             continue;
         }
@@ -430,6 +448,7 @@ fn check_targets(files: &[ProcessedFile<'_>], project: &mut ProjectContext, driv
         check.validate(&file.source, project.uniform_2024(&file.canonical));
         result.checked.insert(file.canonical.clone(), check);
     }
+
     result
 }
 
@@ -564,7 +583,6 @@ impl ProcessedFile<'_> {
                 path: &self.canonical,
                 source: &self.source,
                 file: &parsed,
-                project,
             };
 
             let next = rule.analyze(&mut ctx)?.apply_edits()?;
@@ -786,6 +804,10 @@ impl ProjectContext {
         Ok(owners)
     }
 
+    fn placements_known(&self, path: &Path) -> bool {
+        self.modules.as_ref().is_some_and(|graph| graph.placements_known(path))
+    }
+
     // ACK: Undiscovered workspaces, aliases of include! or its module, and
     // indirect macro invocations can hide older consumers. Lifting a call
     // can silently change temporary drop order for those consumers.
@@ -911,19 +933,13 @@ fn discover_modules(
     .map_err(|error| report!("Could not discover Rust modules").attach(error))
 }
 
-fn collect_findings(
-    path: &Path,
-    source: &str,
-    rules: &SelectedRules,
-    project: &mut ProjectContext,
-) -> rootcause::Result<Vec<RuleFinding>> {
+fn collect_findings(path: &Path, source: &str, rules: &SelectedRules) -> rootcause::Result<Vec<RuleFinding>> {
     let file = parse_source(path, source)?;
 
     let mut ctx = FileContext {
         path,
         source,
         file: &file,
-        project,
     };
 
     let mut findings = Vec::new();
@@ -951,46 +967,20 @@ fn parse_source(path: &Path, source: &str) -> rootcause::Result<File> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cmds::rsl::mod_resolution::ResolutionError;
-
-    #[test]
-    fn test_path_anchoring_when_graph_is_deferred_resolves_on_the_first_analysis() {
-        let (_directory, root, mut project) = project();
-        let rules = SelectedRules::try_from(vec!["path-anchoring".to_owned()]).unwrap();
-        let rule = rules.source().next().unwrap();
-        let source = "mod child; use self::child::Item;";
-        let file = syn::parse_file(source).unwrap();
-        project.update(&root, source, &file).unwrap();
-
-        assert!(project.modules.is_none());
-
-        let mut ctx = FileContext {
-            path: &root,
-            source,
-            file: &file,
-            project: &mut project,
-        };
-
-        let rewritten = rule.analyze(&mut ctx).unwrap().apply_edits().unwrap();
-
-        assert_eq!(rewritten, "mod child; use crate::child::Item;");
-    }
-
     #[test]
     fn test_project_context_when_lookup_is_unknown_reuses_the_loaded_graph() {
         let (_directory, root, mut project) = project();
         let missing = root.with_file_name("unknown.rs");
 
-        let first = project.modules().unwrap().anchor(&missing, &[], 0);
-        // A fresh discovery would now see conflicting child candidates.
+        let first = project.modules().unwrap().crate_roots(&missing).count();
         let child = root.with_file_name("child.rs");
         let alternative = root.with_file_name("child").join("mod.rs");
         fs::create_dir(alternative.parent().unwrap()).unwrap();
         fs::write(alternative, "").unwrap();
-        let second = project.modules().unwrap().anchor(&child, &[], 0);
+        let second = project.modules().unwrap().placements_known(&child);
 
-        assert_eq!(first, Err(ResolutionError::UnknownModule));
-        assert_eq!(second, Ok("crate::child".to_owned()));
+        assert_eq!(first, 0);
+        assert!(second);
     }
 
     #[rstest::rstest]
@@ -1001,21 +991,23 @@ mod tests {
         let child = root.with_file_name("child.rs");
 
         if load_first {
-            let original = project.modules().unwrap().anchor(&child, &[], 0);
+            let original = project.modules().unwrap().crate_roots(&child).count();
 
-            assert_eq!(original, Ok("crate::child".to_owned()));
+            assert_eq!(original, 1);
         }
 
         let source = r#"
             #[path = "child.rs"]
             mod renamed;
+            #[path = "child.rs"]
+            mod second;
         "#;
 
         let parsed = syn::parse_file(source).unwrap();
         project.update(&root, source, &parsed).unwrap();
-        let renamed = project.modules().unwrap().anchor(&child, &[], 0);
+        let placements = project.modules().unwrap().crate_roots(&child).count();
 
-        assert_eq!(renamed, Ok("crate::renamed".to_owned()));
+        assert_eq!(placements, 2);
 
         project.ensure_unchanged().unwrap();
     }
