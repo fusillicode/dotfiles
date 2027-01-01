@@ -311,6 +311,7 @@ enum Safety {
     Ordinary,
     TailCall,
     Unsupported(String),
+    OrderingConflict(String),
     Edition,
 }
 
@@ -343,6 +344,11 @@ impl Diagnostic {
                 code: "unsupported",
                 message,
                 help: "Keep the original conditional or simplify the branches manually.",
+            }),
+            Safety::OrderingConflict(conflict) => FixStatus::Blocked(FixBlockReason {
+                code: "ordering-conflict",
+                message: format!("The declarations have incompatible ordering requirements: {conflict}."),
+                help: "Review the conflicting declarations and their required order manually.",
             }),
             Safety::Ordinary | Safety::TailCall if exhausted || self.edits.is_empty() => FixStatus::Violation,
             Safety::Ordinary | Safety::TailCall => FixStatus::Fixable,
@@ -610,7 +616,11 @@ impl Message {
                 {
                     return None;
                 }
-                Safety::Unsupported(reason.strip_prefix("unsupported ")?.to_owned())
+                if rule.lint == "rsl_item_ordering" {
+                    Safety::OrderingConflict(reason.strip_prefix("ordering-conflict ")?.to_owned())
+                } else {
+                    Safety::Unsupported(reason.strip_prefix("unsupported ")?.to_owned())
+                }
             }
         };
         safety.next().is_none().then_some((module, requirement))

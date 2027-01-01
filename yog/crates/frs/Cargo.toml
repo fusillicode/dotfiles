@@ -18,9 +18,7 @@ rustc_private = true
 rsl-dylint = []
 
 [dependencies]
-bbtree = { workspace = true }
 git2 = { workspace = true }
-lazy-regex = { workspace = true }
 nutype = { workspace = true }
 owo-colors = { workspace = true }
 proc-macro2 = { version = "1", features = ["span-locations"] }

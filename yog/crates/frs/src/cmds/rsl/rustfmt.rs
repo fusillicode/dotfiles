@@ -61,6 +61,11 @@ pub fn format<'a>(mut paths: impl Iterator<Item = &'a Path>, edition: Option<&st
 
     let directory = path.parent().ok_or_else(|| report!("Missing Rust source directory"))?;
     let mut command = Command::new("rustfmt");
+
+    // ACK:A Rustfmt can silently rebind a macro by sorting modules that use inner `macro_use`.
+    // WHY: Yog has no such inner attributes. A direct `#[macro_use]` protects the tested ordering,
+    // and disabling rustfmt's module sorting would disrupt ordinary formatting.
+    // IF: Yog needs an inner `macro_use` in a sorted group of module declarations.
     command.current_dir(directory).args(["--config", "skip_children=true"]);
 
     if let Some(edition) = edition {

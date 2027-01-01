@@ -49,10 +49,6 @@ impl<'source> RulePlan<'source> {
         self.record(change, FixStatus::Fixable);
     }
 
-    pub fn record_blocked(&mut self, change: &impl RuleChange, reason: impl Into<FixBlockReason>) {
-        self.record(change, FixStatus::Blocked(reason.into()));
-    }
-
     pub fn apply_edits(self) -> rootcause::Result<String> {
         self.edits.finish()
     }
@@ -135,7 +131,7 @@ mod tests {
 
         let mut plan = RulePlan::new("old");
 
-        plan.record_blocked(&change, CustomReason);
+        plan.record(&change, FixStatus::Blocked(CustomReason.into()));
 
         let output = RslOutput {
             reports: vec![FileReport {

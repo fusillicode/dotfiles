@@ -700,44 +700,65 @@ fn test_visibility_when_import_is_grouped_makes_the_whole_group_public() {
 
 #[rstest::rstest]
 #[case::defaults(&[], false)]
-#[case::selected(&["--rules", "early-return"], true)]
+#[case::selected(&["--rules"], true)]
 #[case::other(&["--rules", "blank-lines"], false)]
 #[case::explicit(&["lib.rs"], true)]
 #[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
-fn test_early_return_when_file_is_modified_respects_selection(#[case] args: &[&str], #[case] enabled: bool) {
+fn test_compiler_rule_when_file_is_modified_respects_selection(
+    #[case] args: &[&str],
+    #[case] enabled: bool,
+    #[values("early-return", "item-ordering")] rule: &str,
+) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let _repo = repository_with_files(root, &[("lib.rs", "fn run() {}")]).unwrap();
     let path = root.join("lib.rs");
+
     fs::write(
         root.join("Cargo.toml"),
         "[workspace]\n[package]\nname='fixture'\nversion='0.1.0'\nedition='2024'\n[lib]\npath='lib.rs'",
     )
     .unwrap();
+
     fs::write(
         root.join("Cargo.lock"),
         "version = 4\n[[package]]\nname='fixture'\nversion='0.1.0'",
     )
     .unwrap();
-    let input = "fn f() {} fn g() {} fn run(a:bool) { if a { f(); } else { g(); } }";
+
+    let input = if rule == "early-return" {
+        "fn f() {} fn g() {} fn run(a:bool) { if a { f(); } else { g(); } }"
+    } else {
+        "fn helper() {}\npub fn run() { helper(); }\n"
+    };
+
     fs::write(&path, format!("mod added; {input}")).unwrap();
     let added = root.join("added.rs");
     fs::write(&added, input).unwrap();
 
-    let result = Command::new(env!("CARGO_BIN_EXE_frs"))
-        .current_dir(root)
-        .arg("rsl")
-        .args(args)
-        .output()
-        .unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
+    command.current_dir(root).arg("rsl").args(args);
+
+    if args == ["--rules"] {
+        command.arg(rule);
+    }
+
+    let result = command.output().unwrap();
 
     let modified = fs::read_to_string(path).unwrap();
     let new_file = fs::read_to_string(added).unwrap();
 
     assert!(result.status.success(), "{result:?}");
-    assert_eq!(modified.contains("return;"), enabled);
-    assert_eq!(
-        new_file.contains("return;"),
-        args.is_empty() || args.contains(&"early-return")
-    );
+    assert!(result.stderr.is_empty(), "{}", String::from_utf8_lossy(&result.stderr));
+
+    let rewritten = |source: &str| {
+        if rule == "early-return" {
+            source.contains("return;")
+        } else {
+            source.find("fn run").unwrap() < source.find("fn helper").unwrap()
+        }
+    };
+
+    assert_eq!(rewritten(&modified), enabled);
+    assert_eq!(rewritten(&new_file), args.is_empty() || args == ["--rules"]);
 }

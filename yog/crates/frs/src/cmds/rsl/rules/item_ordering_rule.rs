@@ -1,577 +1,270 @@
+//! Order declarations from their written syntax, including inactive macro bindings.
+
+use std::collections::BTreeMap;
+use std::collections::HashSet;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::PoisonError;
 
-use proc_macro2::Ident;
-use proc_macro2::LineColumn;
-use proc_macro2::Span;
-use syn::Attribute;
-use syn::ImplItem;
-use syn::Item;
-use syn::ItemMod;
-use syn::Meta;
-use syn::spanned::Spanned;
+use rustc_ast::Block;
+use rustc_ast::Crate;
+use rustc_ast::Inline;
+use rustc_ast::Item;
+use rustc_ast::ItemKind;
+use rustc_ast::ModKind;
+use rustc_ast::NodeId;
+use rustc_ast::visit;
+use rustc_ast::visit::Visitor;
+use rustc_errors::DiagDecorator;
+use rustc_lint::EarlyContext;
+use rustc_lint::EarlyLintPass;
+use rustc_lint::LintContext;
+use rustc_lint::LintStore;
+use rustc_span::BytePos;
+use rustc_span::Span;
+use syntax::ItemGroup;
+use syntax::OrderingItem;
+use syntax::OrderingSection;
+use syntax::VisibilityClass;
 
-use crate::cmds::rsl::analysis::FixBlockReason;
-use crate::cmds::rsl::analysis::RuleChange;
-use crate::cmds::rsl::analysis::RulePlan;
-use crate::cmds::rsl::ast;
-use crate::cmds::rsl::ast::ItemGroup;
-use crate::cmds::rsl::ast::ItemKind;
-use crate::cmds::rsl::ast::VisibilityClass;
-use crate::cmds::rsl::engine::FileContext;
-use crate::cmds::rsl::rules::SourceRule;
-use crate::cmds::rsl::source::SourceEditor;
-use crate::cmds::rsl::source::SourceRange;
-use crate::cmds::rsl::source::item_ranges_with_attached_comments;
+use crate::local_span;
 
+#[path = "item_ordering_rule/fn_references.rs"]
 mod fn_references;
+#[path = "item_ordering_rule/item_ordering.rs"]
 mod item_ordering;
+#[path = "item_ordering_rule/layout.rs"]
+mod layout;
+#[path = "item_ordering_rule/syntax.rs"]
+mod syntax;
 
-impl From<ItemOrderingConflict> for FixBlockReason {
-    fn from(conflict: ItemOrderingConflict) -> Self {
-        Self {
-            code: "ordering-conflict",
-            message: format!(
-                "The declarations have incompatible ordering requirements: {}.",
-                conflict.0
-            ),
-            help: "Review the conflicting declarations and their required order manually.",
+type Files = BTreeMap<BytePos, BTreeMap<BytePos, OrderingItem>>;
+
+type SharedFiles = Arc<Mutex<Files>>;
+rustc_lint::declare_lint! {
+    pub RSL_ITEM_ORDERING,
+    Warn,
+    "order written declarations",
+}
+
+rustc_lint::impl_lint_pass!(Written => []);
+
+rustc_lint::impl_lint_pass!(Active => [RSL_ITEM_ORDERING]);
+
+pub fn register(store: &mut LintStore) {
+    let files = SharedFiles::default();
+    let written = Arc::clone(&files);
+    store.register_lints(&[RSL_ITEM_ORDERING]);
+
+    store.register_pre_expansion_lint_pass(Box::new(move || {
+        Box::new(Written {
+            files: Arc::clone(&written),
+            depth: 0,
+        })
+    }));
+
+    store.register_early_lint_pass(Box::new(move || Box::new(Active(Arc::clone(&files)))));
+}
+struct Written {
+    files: SharedFiles,
+    depth: usize,
+}
+
+impl EarlyLintPass for Written {
+    fn check_item(&mut self, cx: &EarlyContext<'_>, item: &Item) {
+        if self.depth == 0 && !cx.get_lint_level_spec(RSL_ITEM_ORDERING).is_allow() && local_span(cx, item.span) {
+            // External module callbacks supply individual items instead of a crate node.
+            let file = cx.sess().source_map().lookup_source_file(item.span.lo());
+
+            self.files
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(file.start_pos)
+                .or_default()
+                .entry(item.span.lo())
+                .or_insert_with(|| OrderingItem::module(item));
+        }
+
+        self.depth = self.depth.saturating_add(1);
+    }
+
+    fn check_item_post(&mut self, _: &EarlyContext<'_>, _: &Item) {
+        self.depth = self.depth.saturating_sub(1);
+    }
+}
+
+struct Active(SharedFiles);
+
+impl EarlyLintPass for Active {
+    fn check_crate(&mut self, cx: &EarlyContext<'_>, krate: &Crate) {
+        if cx.get_lint_level_spec(RSL_ITEM_ORDERING).is_allow() {
+            return;
+        }
+
+        let files = std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner));
+
+        let mut placements = Placements {
+            cx,
+            files: &files,
+            body: krate.spans.inner_span,
+            expanded: false,
+            includes: HashSet::new(),
+        };
+
+        placements.module(krate.spans.inner_span, krate.id);
+        visit::walk_crate(&mut placements, krate);
+    }
+}
+
+struct Placements<'a, 'cx> {
+    cx: &'a EarlyContext<'cx>,
+    files: &'a Files,
+    body: Span,
+    expanded: bool,
+    includes: HashSet<(BytePos, BytePos)>,
+}
+
+impl Placements<'_, '_> {
+    fn module(&self, body: Span, id: NodeId) {
+        if !local_span(self.cx, body) {
+            return;
+        }
+
+        self.cover(body, id);
+
+        if self.expanded {
+            return;
+        }
+
+        let file = self.cx.sess().source_map().lookup_source_file(body.lo());
+
+        let Some(items) = self.files.get(&file.start_pos) else {
+            return;
+        };
+
+        let name = file.name.prefer_local_unconditionally().to_string();
+        layout::inspect(self.cx, id, &file, items.values(), test_file(Path::new(&name)));
+    }
+
+    fn cover(&self, span: Span, id: NodeId) {
+        self.cx.emit_span_lint(
+            RSL_ITEM_ORDERING,
+            span,
+            DiagDecorator(|diag| {
+                diag.primary_message("rsl source coverage");
+                diag.note(format!("rsl module {}", id.as_u32()));
+            }),
+        );
+    }
+
+    fn include(&mut self, span: Span, id: NodeId) {
+        if self.body.contains(span) || !local_span(self.cx, span) {
+            return;
+        }
+
+        let file = self.cx.sess().source_map().lookup_source_file(span.lo());
+
+        // An include is a coverage-only vote. Its sibling set may differ from
+        // an ordinary module that loads the same file.
+        if self.includes.insert((self.body.lo(), file.start_pos)) {
+            self.cover(span, id);
         }
     }
 }
 
-#[derive(Debug)]
-pub struct ItemOrderingMetadata {
-    pub range: SourceRange,
-    pub label: String,
-    pub kind: Option<ItemKind>,
-    pub visibility: Option<VisibilityClass>,
-}
+impl<'ast> Visitor<'ast> for Placements<'_, '_> {
+    fn visit_item(&mut self, item: &'ast Item) {
+        self.include(item.span, item.id);
 
-impl ItemOrderingMetadata {
-    fn group(&self) -> ItemGroup {
-        self.kind.map_or(ItemGroup::Items, ItemKind::group)
+        let previous_expanded = self.expanded;
+        self.expanded |= item.span.from_expansion();
+
+        if let ItemKind::Mod(_, _, ModKind::Loaded(items, Inline::No { .. }, spans)) = &item.kind {
+            let previous_body = std::mem::replace(&mut self.body, spans.inner_span);
+
+            self.module(self.body, item.id);
+
+            for item in items {
+                self.visit_item(item);
+            }
+
+            self.body = previous_body;
+        } else {
+            visit::walk_item(self, item);
+        }
+
+        self.expanded = previous_expanded;
+    }
+
+    fn visit_block(&mut self, block: &'ast Block) {
+        self.include(block.span, block.id);
+        visit::walk_block(self, block);
     }
 }
 
+fn test_file(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| extension == "rs")
+        && path.file_stem().and_then(|name| name.to_str()).is_some_and(|name| {
+            name == "tests" || name.starts_with("test_") || name.ends_with("_test") || name.ends_with("_tests")
+        })
+}
+
 #[derive(Debug)]
-pub struct ItemOrderingConstraint {
-    pub before_item_index: usize,
-    pub after_item_index: usize,
-    pub kind: ItemOrderingConstraintKind,
+struct ItemOrderingConstraint {
+    before_item_index: usize,
+    after_item_index: usize,
+    kind: ItemOrderingConstraintKind,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub enum ItemOrderingConstraintKind {
-    GroupOrSectionOrder,
+enum ItemOrderingConstraintKind {
+    PreferredOrder,
     InlineModuleOrder,
-    VisibilityOrder,
-    TypeImplAdjacency,
-    RecursiveFnAdjacency,
-    CallerBeforeHelper,
+    Adjacency,
     MacroBindingPreservation,
 }
-
-pub struct ItemOrderingRule;
-
-impl SourceRule for ItemOrderingRule {
-    fn id(&self) -> &'static str {
-        "item-ordering"
-    }
-
-    fn documentation(&self) -> &'static str {
-        include_str!("item_ordering_rule.md")
-    }
-
-    fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {
-        let mut plan = RulePlan::new(ctx.source);
-
-        let test_ordering = TestOrdering::from(ctx.path);
-
-        let mut pending = vec![
-            ScopeWork::Analyze {
-                items: ctx.file.items.iter().map(ItemAst::ModuleItem).collect(),
-                scope: OrderingScope {
-                    label: "module crate".to_owned(),
-                    body_start: LineColumn { line: 1, column: 0 },
-                    test_ordering,
-                },
-            },
-            ScopeWork::Discover {
-                items: &ctx.file.items,
-                name: "crate".to_owned(),
-                test_ordering,
-            },
-        ];
-
-        while let Some(work) = pending.pop() {
-            match work {
-                ScopeWork::Discover {
-                    items,
-                    name,
-                    test_ordering,
-                } => {
-                    schedule_nested_scopes(items, &name, test_ordering, &mut pending);
-                }
-                ScopeWork::Analyze { items, scope } => {
-                    analyze_scope(ctx, items.into_iter(), &scope, &mut plan)?;
-                }
-            }
-        }
-
-        Ok(plan)
-    }
-}
-
-struct Change<'scope> {
-    span: Span,
-    scope: &'scope str,
-}
-
-impl Change<'_> {
-    fn add_to_plan(
-        &self,
-        items: &[OrderingItem<'_>],
-        order: &ItemOrder,
-        plan: &mut RulePlan<'_>,
-    ) -> rootcause::Result<()> {
-        reorder_scope(items, &order.0, &mut plan.edits)?;
-        plan.record_fixable(self);
-
-        Ok(())
-    }
-}
-
-impl RuleChange for Change<'_> {
-    fn span(&self) -> Span {
-        self.span
-    }
-
-    fn description(&self) -> String {
-        format!("reorder declarations in {}", self.scope)
-    }
-}
-
-struct ItemOrderingConflict(String);
 
 /// A complete permutation that satisfies every computed ordering constraint.
 struct ItemOrder(Vec<usize>);
 
 impl ItemOrder {
-    fn new(
-        items: &[OrderingItem<'_>],
-        indices: Vec<usize>,
-        constraints: &[ItemOrderingConstraint],
-    ) -> Result<Self, String> {
-        validate_required_item_order(items.len(), &indices, constraints).map_err(str::to_owned)?;
+    fn new(item_count: usize, indices: Vec<usize>, constraints: &[ItemOrderingConstraint]) -> Result<Self, String> {
+        let mut positions = vec![None; item_count];
+
+        for (index, &item) in indices.iter().enumerate() {
+            let position = positions.get_mut(item).ok_or("incomplete item permutation")?;
+
+            if position.replace(index).is_some() {
+                return Err("incomplete item permutation".to_owned());
+            }
+        }
+
+        if positions.iter().any(Option::is_none) {
+            return Err("incomplete item permutation".to_owned());
+        }
+
+        for constraint in constraints {
+            let before = positions.get(constraint.before_item_index).copied().flatten();
+            let after = positions.get(constraint.after_item_index).copied().flatten();
+
+            let valid = match (before, after) {
+                (Some(before), Some(after)) if matches!(constraint.kind, ItemOrderingConstraintKind::Adjacency) => {
+                    before.saturating_add(1) == after
+                }
+                (Some(before), Some(after)) => before < after,
+                _ => false,
+            };
+
+            if !valid {
+                return Err("invalid item identity or ordering constraint".to_owned());
+            }
+        }
 
         Ok(Self(indices))
     }
 
     fn is_identity(&self) -> bool {
         self.0.iter().copied().eq(0..self.0.len())
-    }
-}
-
-fn validate_required_item_order(
-    item_count: usize,
-    required_item_order: &[usize],
-    constraints: &[ItemOrderingConstraint],
-) -> Result<(), &'static str> {
-    let mut permutation = required_item_order.to_vec();
-    permutation.sort_unstable();
-
-    if !permutation.into_iter().eq(0..item_count) {
-        return Err("incomplete item permutation");
-    }
-
-    let valid_constraints = constraints.iter().all(|constraint| {
-        let before_position = required_item_order
-            .iter()
-            .position(|&item_index| item_index == constraint.before_item_index);
-
-        let after_position = required_item_order
-            .iter()
-            .position(|&item_index| item_index == constraint.after_item_index);
-
-        let (Some(before_position), Some(after_position)) = (before_position, after_position) else {
-            return false;
-        };
-
-        match constraint.kind {
-            ItemOrderingConstraintKind::TypeImplAdjacency | ItemOrderingConstraintKind::RecursiveFnAdjacency => {
-                before_position.saturating_add(1) == after_position
-            }
-            ItemOrderingConstraintKind::GroupOrSectionOrder
-            | ItemOrderingConstraintKind::InlineModuleOrder
-            | ItemOrderingConstraintKind::VisibilityOrder
-            | ItemOrderingConstraintKind::CallerBeforeHelper
-            | ItemOrderingConstraintKind::MacroBindingPreservation => before_position < after_position,
-        }
-    });
-
-    if valid_constraints {
-        Ok(())
-    } else {
-        Err("invalid item identity or ordering constraint")
-    }
-}
-
-struct OrderingItem<'ast> {
-    metadata: ItemOrderingMetadata,
-    ast: ItemAst<'ast>,
-    section: OrderingSection,
-}
-
-struct OrderingScope {
-    label: String,
-    body_start: LineColumn,
-    test_ordering: TestOrdering,
-}
-
-enum ScopeWork<'ast> {
-    Discover {
-        items: &'ast [Item],
-        name: String,
-        test_ordering: TestOrdering,
-    },
-    Analyze {
-        items: Vec<ItemAst<'ast>>,
-        scope: OrderingScope,
-    },
-}
-
-#[derive(Clone, Copy)]
-enum TestOrdering {
-    InProdModule,
-    InTestOnlyModule,
-}
-
-impl TestOrdering {
-    fn for_nested_module(self, module: &ItemMod) -> Self {
-        if is_test_only_module(module) {
-            Self::InTestOnlyModule
-        } else {
-            self
-        }
-    }
-
-    fn classify_item_section(self, ast: ItemAst<'_>) -> OrderingSection {
-        if let ItemAst::ModuleItem(Item::Mod(module)) = ast
-            && module.content.is_some()
-        {
-            return if module.ident == "tests" {
-                OrderingSection::TestsModule
-            } else {
-                OrderingSection::InlineModules
-            };
-        }
-
-        let test_attribute_pattern = lazy_regex::regex!(r"(?:^|_)test(?:_|$)|^rstest$");
-
-        let is_test_fn = ast.fn_attributes().is_some_and(|attributes| {
-            attributes.iter().any(|attribute| {
-                attribute
-                    .path()
-                    .segments
-                    .iter()
-                    .any(|segment| test_attribute_pattern.is_match(&segment.ident.to_string()))
-            })
-        });
-
-        match (self, ast.is_fn(), is_test_fn) {
-            (Self::InProdModule, _, true) | (Self::InTestOnlyModule, true, false) => OrderingSection::TrailingFns,
-            (Self::InProdModule, _, false) | (Self::InTestOnlyModule, _, true | false) => OrderingSection::LeadingItems,
-        }
-    }
-}
-
-impl From<&Path> for TestOrdering {
-    fn from(path: &Path) -> Self {
-        if path.extension().is_none_or(|extension| extension != "rs") {
-            return Self::InProdModule;
-        }
-
-        let test_file = path.file_stem().and_then(|name| name.to_str()).is_some_and(|name| {
-            name == "tests" || name.starts_with("test_") || name.ends_with("_test") || name.ends_with("_tests")
-        });
-
-        if test_file {
-            Self::InTestOnlyModule
-        } else {
-            Self::InProdModule
-        }
-    }
-}
-
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
-enum OrderingSection {
-    LeadingItems,
-    TrailingFns,
-    InlineModules,
-    TestsModule,
-}
-
-fn is_test_only_module(module: &ItemMod) -> bool {
-    module.attrs.iter().any(|attribute| {
-        let Meta::List(meta) = &attribute.meta else {
-            return false;
-        };
-
-        meta.path.is_ident("cfg")
-            && syn::parse2::<syn::Path>(meta.tokens.clone()).is_ok_and(|path| path.is_ident("test"))
-    })
-}
-
-#[derive(Clone, Copy)]
-enum ItemAst<'ast> {
-    ModuleItem(&'ast Item),
-    ImplItem(&'ast ImplItem),
-}
-
-impl<'ast> ItemAst<'ast> {
-    fn ordering_metadata(self, range: SourceRange) -> ItemOrderingMetadata {
-        let (kind, label, visibility) = match self {
-            ItemAst::ModuleItem(item) => {
-                let kind = ast::classify_item(item);
-                let label = kind.map_or_else(|| "opaque item".to_owned(), |kind| ast::item_label(item, kind));
-
-                (kind, label, ast::item_visibility(item))
-            }
-            ItemAst::ImplItem(ImplItem::Fn(item)) => (
-                Some(ItemKind::Fn),
-                format!("fn {}", item.sig.ident),
-                Some((&item.vis).into()),
-            ),
-            ItemAst::ImplItem(ImplItem::Const(item)) => (
-                Some(ItemKind::Const),
-                format!("const {}", item.ident),
-                Some((&item.vis).into()),
-            ),
-            ItemAst::ImplItem(ImplItem::Type(item)) => (
-                Some(ItemKind::TypeAlias),
-                format!("type {}", item.ident),
-                Some((&item.vis).into()),
-            ),
-            ItemAst::ImplItem(ImplItem::Macro(_) | ImplItem::Verbatim(_) | _) => (None, "opaque item".to_owned(), None),
-        };
-
-        ItemOrderingMetadata {
-            range,
-            label,
-            kind,
-            visibility,
-        }
-    }
-
-    const fn is_fn(self) -> bool {
-        matches!(self, Self::ModuleItem(Item::Fn(_)) | Self::ImplItem(ImplItem::Fn(_)))
-    }
-
-    const fn allows_visibility_order_with(self, other: Self) -> bool {
-        match (self, other) {
-            (Self::ModuleItem(Item::Use(_) | Item::Mod(ItemMod { content: None, .. })), _)
-            | (_, Self::ModuleItem(Item::Use(_) | Item::Mod(ItemMod { content: None, .. }))) => false,
-            (Self::ModuleItem(_), Self::ModuleItem(_))
-            | (Self::ImplItem(ImplItem::Fn(_)), Self::ImplItem(ImplItem::Fn(_))) => true,
-            (Self::ModuleItem(_) | Self::ImplItem(_), Self::ModuleItem(_) | Self::ImplItem(_)) => false,
-        }
-    }
-
-    fn span(self) -> Span {
-        match self {
-            Self::ModuleItem(item) => item.span(),
-            Self::ImplItem(item) => item.span(),
-        }
-    }
-
-    fn fn_attributes(self) -> Option<&'ast [Attribute]> {
-        match self {
-            Self::ModuleItem(Item::Fn(item)) => Some(&item.attrs),
-            Self::ImplItem(ImplItem::Fn(item)) => Some(&item.attrs),
-            Self::ModuleItem(_) | Self::ImplItem(_) => None,
-        }
-    }
-
-    const fn fn_name(self) -> Option<&'ast Ident> {
-        match self {
-            Self::ModuleItem(Item::Fn(item)) => Some(&item.sig.ident),
-            Self::ImplItem(ImplItem::Fn(item)) => Some(&item.sig.ident),
-            Self::ModuleItem(_) | Self::ImplItem(_) => None,
-        }
-    }
-}
-
-fn schedule_nested_scopes<'ast>(
-    items: &'ast [Item],
-    parent: &str,
-    test_ordering: TestOrdering,
-    pending: &mut Vec<ScopeWork<'ast>>,
-) {
-    // Stack order retains source-order siblings and fixes each parent after its children.
-    for item in items.iter().rev() {
-        match item {
-            Item::Mod(module) => {
-                let Some((brace, items)) = &module.content else {
-                    continue;
-                };
-
-                let test_ordering = test_ordering.for_nested_module(module);
-                let name = format!("{parent}::{}", module.ident);
-
-                pending.push(ScopeWork::Analyze {
-                    items: items.iter().map(ItemAst::ModuleItem).collect(),
-                    scope: OrderingScope {
-                        label: format!("module {name}"),
-                        body_start: brace.span.open().end(),
-                        test_ordering,
-                    },
-                });
-
-                pending.push(ScopeWork::Discover {
-                    items,
-                    name,
-                    test_ordering,
-                });
-            }
-            Item::Impl(item) if item.trait_.is_none() => {
-                pending.push(ScopeWork::Analyze {
-                    items: item.items.iter().map(ItemAst::ImplItem).collect(),
-                    scope: OrderingScope {
-                        label: format!(
-                            "impl {}",
-                            ast::impl_target_name(item).unwrap_or_else(|| "type".to_owned())
-                        ),
-                        body_start: item.brace_token.span.open().end(),
-                        test_ordering,
-                    },
-                });
-            }
-            Item::Const(_)
-            | Item::Enum(_)
-            | Item::ExternCrate(_)
-            | Item::Fn(_)
-            | Item::ForeignMod(_)
-            | Item::Impl(_)
-            | Item::Macro(_)
-            | Item::Static(_)
-            | Item::Struct(_)
-            | Item::Trait(_)
-            | Item::TraitAlias(_)
-            | Item::Type(_)
-            | Item::Union(_)
-            | Item::Use(_)
-            | Item::Verbatim(_)
-            | _ => {}
-        }
-    }
-}
-
-fn analyze_scope<'ast>(
-    ctx: &FileContext<'_>,
-    ast_items: impl Iterator<Item = ItemAst<'ast>>,
-    scope: &OrderingScope,
-    plan: &mut RulePlan<'_>,
-) -> rootcause::Result<()> {
-    let ast_items: Vec<_> = ast_items.collect();
-
-    if ast_items.len() < 2 {
-        return Ok(());
-    }
-
-    let spans: Vec<_> = ast_items.iter().map(|item| item.span()).collect();
-
-    let Some(&location) = spans.first() else {
-        return Ok(());
-    };
-
-    let ranges = item_ranges_with_attached_comments(ctx.source, &spans, scope.body_start);
-
-    let items: Vec<_> = ast_items
-        .into_iter()
-        .zip(ranges)
-        .map(|(ast, range)| OrderingItem {
-            metadata: ast.ordering_metadata(range),
-            ast,
-            section: scope.test_ordering.classify_item_section(ast),
-        })
-        .collect();
-
-    let change = Change {
-        span: location,
-        scope: &scope.label,
-    };
-
-    match item_ordering::compute_required_item_order(&items) {
-        Ok(order) if !order.is_identity() => {
-            change.add_to_plan(&items, &order, plan)?;
-        }
-        Ok(_) => {}
-        Err(message) => plan.record_blocked(&change, ItemOrderingConflict(message)),
-    }
-
-    Ok(())
-}
-
-fn reorder_scope(items: &[OrderingItem<'_>], order: &[usize], editor: &mut SourceEditor<'_>) -> rootcause::Result<()> {
-    let mut replacement = String::new();
-
-    for (slot, &index) in order.iter().enumerate() {
-        let item = items
-            .get(index)
-            .ok_or_else(|| rootcause::report!("Invalid ordering permutation"))?;
-
-        replacement.push_str(&editor.render_range(item.metadata.range.byte_range.clone())?);
-
-        if let (Some(current), Some(next)) = (items.get(slot), items.get(slot.saturating_add(1))) {
-            let gap = current.metadata.range.byte_range.end..next.metadata.range.byte_range.start;
-            replacement.push_str(&editor.render_range(gap)?);
-        }
-    }
-
-    if let (Some(first), Some(last)) = (items.first(), items.last()) {
-        editor.replace(
-            first.metadata.range.byte_range.start..last.metadata.range.byte_range.end,
-            replacement,
-        )?;
-    }
-
-    Ok(())
-}
-
-#[cfg(test)]
-mod test {
-    use crate::cmds::rsl::rules::item_ordering_rule::*;
-
-    #[rstest::rstest]
-    #[case(vec![0, 1], Vec::new(), Ok(()))]
-    #[case(vec![0], Vec::new(), Err("incomplete item permutation"))]
-    #[case(vec![0, 0], Vec::new(), Err("incomplete item permutation"))]
-    #[case(
-        vec![0, 1],
-        vec![ItemOrderingConstraint {
-            before_item_index: 0,
-            after_item_index: 1,
-            kind: ItemOrderingConstraintKind::CallerBeforeHelper,
-        }],
-        Ok(()),
-    )]
-    #[case(
-        vec![1, 0],
-        vec![ItemOrderingConstraint {
-            before_item_index: 0,
-            after_item_index: 1,
-            kind: ItemOrderingConstraintKind::CallerBeforeHelper,
-        }],
-        Err("invalid item identity or ordering constraint"),
-    )]
-    fn test_item_ordering_when_required_item_order_is_validated_reports_invalid_item_order(
-        #[case] required_item_order: Vec<usize>,
-        #[case] constraints: Vec<ItemOrderingConstraint>,
-        #[case] expected: Result<(), &'static str>,
-    ) {
-        assert_eq!(
-            validate_required_item_order(2, &required_item_order, &constraints),
-            expected
-        );
     }
 }

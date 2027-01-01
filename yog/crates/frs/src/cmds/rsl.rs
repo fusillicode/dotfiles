@@ -19,7 +19,6 @@ pub use crate::cmds::rsl::output::RslOutput;
 use crate::cmds::rsl::rules::SelectedRules;
 
 mod analysis;
-mod ast;
 mod compiler;
 mod crate_roots;
 mod engine;

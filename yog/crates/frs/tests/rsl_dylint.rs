@@ -53,8 +53,52 @@ fn assert_complete(output: &Output) {
     assert!(output.stderr.is_empty(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
+fn prepare_ordering_snapshot(root: &Path) -> std::io::Result<()> {
+    let manifest = root.join("Cargo.toml");
+    let mut cargo = fs::read_to_string(&manifest)?;
+    cargo.push_str("\n[features]\nfirst = []\n\n[dev-dependencies]\nrstest = '0.29.1'\n");
+    fs::write(manifest, cargo)?;
+
+    for path in [
+        "exceptions/conditional_macro_imports/after",
+        "exceptions/conditional_macro_imports/before",
+        "exceptions/conditional_macro_imports/between",
+        "exceptions/conditional_macro_imports/first",
+        "exceptions/conditional_macro_imports/second",
+        "exceptions/imported_macros/macros",
+        "exceptions/imported_then_local_macro/macros",
+        "inline_module_placement/external",
+        "production/declarations/child",
+        "production/declarations/tests",
+        "production/private_external",
+        "production/public_external",
+        "test_module_placement/external_declarations/checks",
+        "test_module_placement/external_declarations/test",
+        "test_module_placement/external_declarations/tests",
+    ] {
+        let file = root.join("src").join(path).with_extension("rs");
+
+        let directory = file
+            .parent()
+            .ok_or_else(|| std::io::Error::other("Missing fixture directory"))?;
+
+        fs::create_dir_all(directory)?;
+
+        let source = if path.ends_with("/macros") {
+            "macro_rules! m { () => {} }"
+        } else {
+            ""
+        };
+
+        fs::write(file, source)?;
+    }
+
+    fixture_cargo(root, &["generate-lockfile", "--offline"])
+}
+
 #[rstest::rstest]
 #[case::anchoring("path-anchoring", "path_anchoring")]
+#[case::ordering("item-ordering", "item_ordering")]
 #[case::returns("early-return", "early_return")]
 #[case::trace("early-return", "early_return_trace")]
 #[case::ordinary_calls("call-qualification", "call_qualification")]
@@ -74,6 +118,10 @@ fn test_rsl_when_using_compiler_rules_only_rewrites_selected_rules(#[case] rules
     let path = root.join("src/lib.rs");
     fs::write(root.join("rustfmt.toml"), include_str!("../../../.rustfmt.toml")).unwrap();
     fs::write(root.join("src/child.rs"), "pub fn unrelated() {}\n").unwrap();
+
+    if name == "item_ordering" {
+        prepare_ordering_snapshot(root).unwrap();
+    }
 
     let run = |mode: &str| {
         Command::new(env!("CARGO_BIN_EXE_frs"))
@@ -101,10 +149,33 @@ fn test_rsl_when_using_compiler_rules_only_rewrites_selected_rules(#[case] rules
 
     assert_complete(&run("write"));
     assert_eq!(fs::read_to_string(&path).unwrap(), rewritten);
+    assert_eq!(
+        fs::read_to_string(root.join("src/child.rs")).unwrap(),
+        "pub fn unrelated() {}\n"
+    );
+
+    if name == "item_ordering" {
+        fixture_cargo(root, &["check", "--locked", "--tests", "--features", "first"]).unwrap();
+    }
 
     insta::with_settings!({ prepend_module_to_snapshot => false, input_file => input }, {
         insta::assert_snapshot!(snapshot, rewritten);
     });
+}
+
+fn fixture_cargo(root: &Path, args: &[&str]) -> std::io::Result<()> {
+    let output = Command::new("cargo")
+        .current_dir(root)
+        .env("RUSTUP_TOOLCHAIN", NIGHTLY)
+        .env("RUSTC_WRAPPER", "")
+        .args(args)
+        .output()?;
+
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(String::from_utf8_lossy(&output.stderr)))
+    }
 }
 
 #[test]
@@ -332,7 +403,14 @@ fn test_rsl_when_cargo_selection_is_invalid_rejects_it_before_writing(#[case] ar
 #[rstest::rstest]
 #[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_rsl_when_rewriting_the_documented_example_matches_the_explanation(
-    #[values("item-qualification", "call-qualification", "import-aliasing", "early-return")] rule: &str,
+    #[values(
+        "item-qualification",
+        "call-qualification",
+        "import-aliasing",
+        "early-return",
+        "item-ordering"
+    )]
+    rule: &str,
 ) {
     let temp = project("").unwrap();
     let root = temp.path();
@@ -1591,9 +1669,11 @@ fn test_rsl_when_reporting_multiple_rules_inspects_the_same_snapshot() {
     assert!(reported.contains("available [call-qualification]"), "{reported}");
 }
 
-#[test]
+#[rstest::rstest]
 #[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
-fn test_rsl_when_one_example_requires_features_keeps_other_examples_unaffected() {
+fn test_rsl_when_one_example_requires_features_keeps_other_examples_unaffected(
+    #[values("path-anchoring", "item-ordering")] rule: &str,
+) {
     let temp = project("").unwrap();
     let root = temp.path();
     let manifest = root.join("Cargo.toml");
@@ -1623,16 +1703,25 @@ required-features = ['extra']
     fs::write(&gated, format!("{INPUT}{relative}fn main() {{}}\n{guard}")).unwrap();
     fs::write(&ordinary, format!("{INPUT}{relative}fn main() {{}}\n{isolated}")).unwrap();
 
-    let first = live(root, &["--workspace", "--rules", "path-anchoring"]).unwrap();
+    let first = live(root, &["--workspace", "--rules", rule]).unwrap();
     let sources = [&gated, &ordinary].map(|path| fs::read_to_string(path).unwrap());
-    let second = live(root, &["--workspace", "--rules", "path-anchoring"]).unwrap();
+    let second = live(root, &["--workspace", "--rules", rule]).unwrap();
 
     assert_complete(&first);
     assert_complete(&second);
 
     for source in &sources {
         assert!(source.contains("pub fn input(_: VecDeque<String>)"), "{source}");
-        assert!(source.contains("pub fn relative(_: crate::Marker)"), "{source}");
+
+        if rule == "path-anchoring" {
+            assert!(source.contains("pub fn relative(_: crate::Marker)"), "{source}");
+        } else {
+            assert!(
+                source.starts_with("use std::collections::VecDeque;\nconst _: ()"),
+                "{source}"
+            );
+            assert!(source.contains("pub fn relative(_: self::Marker)"), "{source}");
+        }
     }
 
     assert_eq!(
@@ -1646,9 +1735,10 @@ required-features = ['extra']
 #[case::two_targets("fn main() {}\n", "")]
 #[case::inactive_placement("", "#[cfg(any())]\n")]
 #[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
-fn test_path_anchoring_when_source_is_shared_applies_only_agreed_paths(
+fn test_rsl_when_source_is_shared_applies_only_agreed_suggestions(
     #[case] other_target: &str,
     #[case] second_cfg: &str,
+    #[values("path-anchoring", "item-ordering")] rule: &str,
 ) {
     let second = format!("{second_cfg}#[path = \"shared.rs\"] mod second;\n");
     let mut first = String::from("pub struct Root;\n#[path = \"shared.rs\"] mod first;\n");
@@ -1669,12 +1759,24 @@ fn test_path_anchoring_when_source_is_shared_applies_only_agreed_paths(
     }
 
     let shared = root.join("src/shared.rs");
-    let original = "pub struct Child;\npub fn run(_: super::Root, _: self::Child) {}\n";
+
+    let (original, expected) = if rule == "path-anchoring" {
+        (
+            "pub struct Child;\npub fn run(_: super::Root, _: self::Child) {}\n",
+            "pub struct Child;\npub fn run(_: crate::Root, _: self::Child) {}\n",
+        )
+    } else {
+        (
+            "fn helper() {}\npub fn run() {\n    helper();\n}\n",
+            "pub fn run() {\n    helper();\n}\nfn helper() {}\n",
+        )
+    };
+
     fs::write(&shared, original).unwrap();
 
-    let preview = anchor(root, &["--mode", "report", "--verbose", "src/shared.rs"]).unwrap();
+    let preview = compiler_rule(root, rule, &["--mode", "report", "--verbose", "src/shared.rs"]).unwrap();
     let after_preview = fs::read_to_string(&shared).unwrap();
-    let write = anchor(root, &["src/shared.rs"]).unwrap();
+    let write = compiler_rule(root, rule, &["src/shared.rs"]).unwrap();
 
     assert_eq!(after_preview, original);
     assert_eq!(fs::read_to_string(root.join("src/lib.rs")).unwrap(), first);
@@ -1684,14 +1786,11 @@ fn test_path_anchoring_when_source_is_shared_applies_only_agreed_paths(
         assert_complete(&write);
         assert_eq!(
             String::from_utf8_lossy(&preview.stdout)
-                .matches("available [path-anchoring]")
+                .matches(&format!("available [{rule}]"))
                 .count(),
             1
         );
-        assert_eq!(
-            fs::read_to_string(shared).unwrap(),
-            "pub struct Child;\npub fn run(_: crate::Root, _: self::Child) {}\n"
-        );
+        assert_eq!(fs::read_to_string(shared).unwrap(), expected);
     } else {
         for output in [preview, write] {
             assert!(output.status.success(), "{output:?}");
@@ -1703,18 +1802,20 @@ fn test_path_anchoring_when_source_is_shared_applies_only_agreed_paths(
     }
 }
 
-#[test]
+#[rstest::rstest]
 #[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
-fn test_path_anchoring_when_target_cannot_compile_leaves_paths_as_written() {
-    let original = "pub struct Item;\npub fn run(_: self::Item) {\n    missing();\n}\n";
+fn test_rsl_when_target_cannot_compile_leaves_source_as_written(
+    #[values("path-anchoring", "item-ordering")] rule: &str,
+) {
+    let original = "fn helper() {}\npub struct Item;\npub fn run(_: self::Item) {\n    helper();\n    missing();\n}\n";
     let temp = project(original).unwrap();
     let root = temp.path();
     let loose = tempfile::tempdir().unwrap();
     let standalone = loose.path().join("loose.rs");
-    let valid_source = "pub struct Item;\npub fn run(_: self::Item) {}\n";
+    let valid_source = "fn helper() {}\npub struct Item;\npub fn run(_: self::Item) {}\n";
     fs::write(&standalone, valid_source).unwrap();
 
-    let output = anchor(root, &["src/lib.rs", standalone.to_str().unwrap()]).unwrap();
+    let output = compiler_rule(root, rule, &["src/lib.rs", standalone.to_str().unwrap()]).unwrap();
 
     assert!(output.status.success(), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
@@ -1727,6 +1828,220 @@ fn test_path_anchoring_when_target_cannot_compile_leaves_paths_as_written() {
     assert_eq!(fs::read_to_string(standalone).unwrap(), valid_source);
 }
 
+#[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_item_ordering_when_macro_scope_depends_on_a_feature_preserves_the_inactive_binding() {
+    let source = r#"mod clean {
+    fn helper() {}
+
+    pub fn run() {
+        helper();
+    }
+}
+
+#[cfg_attr(feature = "alternate", cfg_attr(all(), macro_use))]
+mod zebra {
+    macro_rules! value {
+        () => {
+            1
+        };
+    }
+}
+
+#[cfg(feature = "alternate")]
+mod alpha {
+    const _: () = assert!(value!() == 1);
+}
+"#;
+
+    let temp = project(source).unwrap();
+    let root = temp.path();
+    let manifest = root.join("Cargo.toml");
+    let mut cargo = fs::read_to_string(&manifest).unwrap();
+    cargo.push_str("\n[features]\nalternate = []\n");
+    fs::write(manifest, cargo).unwrap();
+
+    let first = compiler_rule(root, "item-ordering", &["--verbose", "src/lib.rs"]).unwrap();
+    let path = root.join("src/lib.rs");
+    let rewritten = fs::read_to_string(&path).unwrap();
+    let second = compiler_rule(root, "item-ordering", &["src/lib.rs"]).unwrap();
+
+    assert_complete(&first);
+    assert_complete(&second);
+    assert!(rewritten.starts_with("mod clean {\n    pub fn run()"), "{rewritten}");
+    assert!(rewritten.find("mod zebra").unwrap() < rewritten.find("mod alpha").unwrap());
+    assert_eq!(fs::read_to_string(path).unwrap(), rewritten);
+
+    fixture_cargo(root, &["check", "--locked", "--features", "alternate"]).unwrap();
+}
+
+#[rstest::rstest]
+#[case::lf("\n")]
+#[case::crlf("\r\n")]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_item_ordering_when_moving_items_preserves_scope_comments_and_line_endings(#[case] newline: &str) {
+    let header = "#![allow(dead_code)] // scope comment\n";
+    let helper = "// helper comment\nfn helper() {} // trailing comment\n";
+    let run = "/// Run documentation.\npub fn run() {\n    helper();\n}\n";
+    let source = format!("{header}{helper}\n{run}").replace('\n', newline);
+    let expected = format!("{header}{run}\n{helper}").replace('\n', newline);
+    let temp = project(&source).unwrap();
+    let root = temp.path();
+    let path = root.join("src/lib.rs");
+
+    let first = compiler_rule(root, "item-ordering", &["src/lib.rs"]).unwrap();
+    let rewritten = fs::read_to_string(&path).unwrap();
+    let second = compiler_rule(root, "item-ordering", &["src/lib.rs"]).unwrap();
+
+    assert_complete(&first);
+    assert_complete(&second);
+    assert_eq!(rewritten, expected);
+    assert_eq!(fs::read_to_string(path).unwrap(), expected);
+}
+
+#[rstest::rstest]
+#[case::interleaved(
+    "#[cfg(test)]\nmod zebra;\nmod production;\n#[cfg(test)]\nmod tests;\n",
+    "mod production;\n\n#[cfg(test)]\nmod tests;\n#[cfg(test)]\nmod zebra;\n",
+    false
+)]
+#[case::inherited_separator(
+    "#[cfg(test)]\nmod zebra;\nmod zz_production;\n\n#[cfg(test)]\nmod tests;\n",
+    "mod zz_production;\n\n#[cfg(test)]\nmod tests;\n#[cfg(test)]\nmod zebra;\n",
+    false
+)]
+#[case::deliberate_test_separator(
+    "#[cfg(test)]\nmod zebra;\n\n#[cfg(test)]\nmod tests;\n\nmod production;\n",
+    "mod production;\n\n#[cfg(test)]\nmod zebra;\n\n#[cfg(test)]\nmod tests;\n",
+    false
+)]
+#[case::missing_separator(
+    "mod production;\n#[cfg(test)]\nmod tests;\n#[cfg(test)]\nmod zebra;\n",
+    "mod production;\n\n#[cfg(test)]\nmod tests;\n#[cfg(test)]\nmod zebra;\n",
+    false
+)]
+#[case::inline(
+    "#[cfg(test)]\nmod checks {}\nmod production {}\nmod tests {}\n",
+    "mod production {}\nmod tests {}\n\n#[cfg(test)]\nmod checks {}\n",
+    true
+)]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_item_ordering_when_modules_are_test_only_groups_them_after_other_modules(
+    #[case] source: &str,
+    #[case] expected: &str,
+    #[case] inline: bool,
+) {
+    let temp = project(source).unwrap();
+    let root = temp.path();
+    let path = root.join("src/lib.rs");
+    fs::write(root.join("rustfmt.toml"), include_str!("../../../.rustfmt.toml")).unwrap();
+
+    if !inline {
+        for module in ["production", "tests", "zebra", "zz_production"] {
+            fs::write(root.join(format!("src/{module}.rs")), "").unwrap();
+        }
+    }
+
+    let first = compiler_rule(root, "item-ordering", &["src/lib.rs"]).unwrap();
+    let rewritten = fs::read_to_string(&path).unwrap();
+    let second = compiler_rule(root, "item-ordering", &["src/lib.rs"]).unwrap();
+
+    assert_complete(&first);
+    assert_complete(&second);
+    assert_eq!(rewritten, expected);
+    assert_eq!(fs::read_to_string(path).unwrap(), expected);
+}
+
+#[rstest::rstest]
+#[case::inherited_separator("mod zz_production;\n\n", "mod zz_production;\n\n")]
+#[case::shifted_separator("\nmod aaa;\nmod aab;\n", "mod aaa;\n\nmod aab;\n\n")]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_item_ordering_when_grouping_test_modules_preserves_conditional_macro_scope(
+    #[case] production_between_tests: &str,
+    #[case] production_before_tests: &str,
+) {
+    let root_macro = "macro_rules! value {\n    () => {\n        1\n    };\n}\n\n";
+    let consumer = "#[cfg(test)]\nmod zebra;\n";
+    let importer = "#[cfg(test)]\n#[cfg_attr(test, macro_use)]\nmod apple;\n";
+    let source = format!("{root_macro}{consumer}{production_between_tests}{importer}");
+    let expected = format!("{root_macro}{production_before_tests}{consumer}\n{importer}");
+    let temp = project(&source).unwrap();
+    let root = temp.path();
+    let path = root.join("src/lib.rs");
+    fs::write(root.join("rustfmt.toml"), include_str!("../../../.rustfmt.toml")).unwrap();
+    fs::write(root.join("src/apple.rs"), "macro_rules! value { () => { 2 }; }\n").unwrap();
+    fs::write(
+        root.join("src/zebra.rs"),
+        "#[test]\nfn sees_root_binding() { assert_eq!(value!(), 1); }\n",
+    )
+    .unwrap();
+
+    for module in ["aaa", "aab", "zz_production"] {
+        fs::write(root.join(format!("src/{module}.rs")), "").unwrap();
+    }
+
+    fixture_cargo(root, &["test", "--locked", "--lib"]).unwrap();
+    let first = compiler_rule(root, "item-ordering", &["src/lib.rs"]).unwrap();
+    assert_complete(&first);
+    fixture_cargo(root, &["test", "--locked", "--lib"]).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+
+    let second = compiler_rule(root, "item-ordering", &["src/lib.rs"]).unwrap();
+    assert_complete(&second);
+    assert_eq!(fs::read_to_string(path).unwrap(), expected);
+}
+
+#[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_item_ordering_when_a_case_calls_a_method_only_moves_the_free_function_argument() {
+    let declarations = "use case_attr::case;
+
+struct Service;
+
+impl Service {
+    fn helper(self, value: u8) -> u8 {
+        value
+    }
+}
+
+fn helper() {}
+
+";
+
+    let caller = "#[case(Service.helper(argument()))]\nfn caller() {}\n";
+    let argument = "fn argument() -> u8 {\n    1\n}\n";
+    let temp = project(&format!("{declarations}{argument}\n{caller}")).unwrap();
+    let root = temp.path();
+    let manifest = root.join("Cargo.toml");
+    let mut cargo = fs::read_to_string(&manifest).unwrap();
+    cargo.push_str("\n[dependencies]\ncase_attr = { path = 'case_attr' }\n");
+    fs::write(manifest, cargo).unwrap();
+    fs::create_dir_all(root.join("case_attr/src")).unwrap();
+
+    fs::write(
+        root.join("case_attr/Cargo.toml"),
+        "[package]\nname = 'case_attr'\nversion = '0.1.0'\nedition = '2024'\n[lib]\nproc-macro = true\n",
+    )
+    .unwrap();
+
+    fs::write(
+        root.join("case_attr/src/lib.rs"),
+        "extern crate proc_macro;\nuse proc_macro::TokenStream;\n\n\
+         #[proc_macro_attribute]\npub fn case(_: TokenStream, input: TokenStream) -> TokenStream { input }\n",
+    )
+    .unwrap();
+
+    fixture_cargo(root, &["generate-lockfile", "--offline"]).unwrap();
+
+    let output = compiler_rule(root, "item-ordering", &["src/lib.rs"]).unwrap();
+
+    assert_complete(&output);
+    assert_eq!(
+        fs::read_to_string(root.join("src/lib.rs")).unwrap(),
+        format!("{declarations}{caller}\n{argument}")
+    );
+}
+
 #[rstest::rstest]
 #[case::external_module(r#"#[path = "shared.rs"] pub mod second;"#, "declare_second!();")]
 #[case::nested_external_module(
@@ -1736,9 +2051,10 @@ fn test_path_anchoring_when_target_cannot_compile_leaves_paths_as_written() {
 #[case::inline_include(r#"pub mod second { include!("shared.rs"); }"#, "declare_second!();")]
 #[case::local_include(r#"include!("shared.rs");"#, "pub fn check() { mod second { declare_second!(); } }")]
 #[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
-fn test_path_anchoring_when_a_macro_loads_a_shared_module_preserves_its_binding(
+fn test_rsl_when_a_macro_loads_a_shared_file_preserves_its_source(
     #[case] expansion: &str,
     #[case] invocation: &str,
+    #[values("path-anchoring", "item-ordering")] rule: &str,
 ) {
     let temp = project(&format!(
         r#"
@@ -1757,11 +2073,14 @@ macro_rules! declare_second {{
     let root = temp.path();
     fs::create_dir(root.join("src/nested")).unwrap();
     let path = root.join("src/shared.rs");
-    let original = "pub struct Item;\npub fn get() -> self::Item {\n    self::Item\n}\n";
+
+    let original =
+        "fn helper() {}\npub struct Item;\npub fn get() -> self::Item {\n    helper();\n\n    self::Item\n}\n";
+
     fs::write(&path, original).unwrap();
 
-    let preview = anchor(root, &["--mode", "report", "--verbose", "src/shared.rs"]).unwrap();
-    let write = anchor(root, &["src/shared.rs"]).unwrap();
+    let preview = compiler_rule(root, rule, &["--mode", "report", "--verbose", "src/shared.rs"]).unwrap();
+    let write = compiler_rule(root, rule, &["src/shared.rs"]).unwrap();
 
     assert_eq!(fs::read_to_string(path).unwrap(), original);
 
@@ -1799,7 +2118,7 @@ mod tests {
     )
     .unwrap();
 
-    let output = anchor(root, &["tests/globs.rs"]).unwrap();
+    let output = compiler_rule(root, "path-anchoring", &["tests/globs.rs"]).unwrap();
 
     assert_complete(&output);
     insta::assert_snapshot!(fs::read_to_string(path).unwrap(), @r"
@@ -1816,7 +2135,7 @@ mod tests {
     ");
 }
 
-fn anchor(root: &Path, args: &[&str]) -> std::io::Result<Output> {
+fn compiler_rule(root: &Path, rule: &str, args: &[&str]) -> std::io::Result<Output> {
     if std::env::var_os("FRS_RSL_DYLINT_LIB").is_none() {
         return Err(std::io::Error::other("Set FRS_RSL_DYLINT_LIB before running this test"));
     }
@@ -1824,7 +2143,7 @@ fn anchor(root: &Path, args: &[&str]) -> std::io::Result<Output> {
     Command::new(env!("CARGO_BIN_EXE_frs"))
         .current_dir(root)
         .env("RUSTUP_TOOLCHAIN", NIGHTLY)
-        .args(["rsl", "--rules", "path-anchoring"])
+        .args(["rsl", "--rules", rule])
         .args(args)
         .output()
 }

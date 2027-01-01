@@ -110,7 +110,7 @@ pub mod exceptions {
     }
 
     pub mod conflicting_outer_scope {
-        #[custom]
+        #[allow(dead_code)]
         struct Data;
 
         macro_rules! m {
@@ -179,8 +179,15 @@ pub mod exceptions {
 
         fn nested_only() {}
 
-        #[case(attribute())]
         fn caller() {
+            macro_rules! custom {
+                ($($tokens:tt)*) => {};
+            }
+
+            macro_rules! macro_name {
+                () => {};
+            }
+
             self::direct();
             assert!(assertion());
             custom!(nested => [self::nested_tokens()]);
@@ -197,8 +204,6 @@ pub mod exceptions {
         }
 
         fn direct() {}
-
-        fn attribute() {}
 
         fn assertion() -> bool {
             true
@@ -249,6 +254,7 @@ pub mod exceptions {
 
     pub mod production_sections {
         fn helper() {
+            #[cfg(test)]
             example();
         }
 
@@ -301,6 +307,14 @@ pub mod exceptions {
     }
 
     pub mod type_crosses_opaque_source {
+        macro_rules! declare_macros {
+            () => {
+                macro_rules! value {
+                    () => { 7 };
+                }
+            };
+        }
+
         declare_macros!();
 
         struct Data;
@@ -328,8 +342,7 @@ pub mod exceptions {
             struct Data;
 
             impl Data {
-                #[test]
-                fn example() {}
+                pub fn example() {}
 
                 pub fn helper() {}
             }
@@ -343,7 +356,7 @@ pub mod exceptions {
 }
 
 pub mod inline_module_placement {
-    //! Inline modules follow other declarations, alphabetically, with tests last regardless of visibility.
+    //! Inline modules follow other declarations, with `#[cfg(test)]` modules last.
 
     mod external;
 
@@ -383,7 +396,7 @@ pub mod production {
         fn foreign_function();
     }
 
-    global_asm!("");
+    std::arch::global_asm!("");
 
     pub static PUBLIC_LIMIT: u8 = 2;
 
@@ -602,7 +615,7 @@ pub mod tests {
     }
 
     #[rstest::rstest]
-    #[case(1)]
+    #[case(sample())]
     fn parameterized_uses_sample(#[case] expected: u8) {
         let _ = (sample(), expected);
     }
@@ -616,22 +629,21 @@ pub mod tests {
     }
 
     // Attribute arguments do not turn this helper into a test.
-    #[tracing::instrument(name = "test")]
+    #[doc = "test"]
     fn traced_helper() {}
 
     pub mod nested {
         pub struct Fixture;
 
         impl Fixture {
-            #[test]
-            fn example() {
+            pub fn example() {
                 Self::helper();
             }
 
             fn helper() {}
         }
 
-        #[custom::integration_test]
+        #[test]
         fn nested_test() {
             helper();
         }

@@ -20,7 +20,6 @@ enum Pipeline {
 #[case::error_message_case("error-message-case", "error_message_case")]
 #[case::log_message_case("log-message-case", "log_message_case")]
 #[case::blank_lines("blank-lines", "blank_lines")]
-#[case::item_ordering("item-ordering", "item_ordering")]
 #[case::visibility("visibility", "visibility")]
 fn test_rsl_when_repeated_keeps_the_first_output(
     #[case] rule: &str,
@@ -157,7 +156,6 @@ fn test_rsl_when_rewriting_applies_edits_then_formats_and_spaces_once(#[case] op
 #[case::error_message_case("error-message-case")]
 #[case::log_message_case("log-message-case")]
 #[case::blank_lines("blank-lines")]
-#[case::item_ordering("item-ordering")]
 #[case::visibility("visibility")]
 fn test_rsl_when_reporting_each_rule_preserves_the_source(#[case] rule: &str) {
     let directory = tempfile::tempdir().unwrap();

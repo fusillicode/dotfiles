@@ -47,7 +47,6 @@ use crate::cmds::rsl::rules::SourceRule;
 use crate::cmds::rsl::rustfmt;
 
 pub struct FileContext<'ast> {
-    pub path: &'ast Path,
     pub source: &'ast str,
     pub file: &'ast File,
 }
@@ -580,7 +579,6 @@ impl ProcessedFile<'_> {
 
         for rule in rules {
             let mut ctx = FileContext {
-                path: &self.canonical,
                 source: &self.source,
                 file: &parsed,
             };
@@ -936,11 +934,7 @@ fn discover_modules(
 fn collect_findings(path: &Path, source: &str, rules: &SelectedRules) -> rootcause::Result<Vec<RuleFinding>> {
     let file = parse_source(path, source)?;
 
-    let mut ctx = FileContext {
-        path,
-        source,
-        file: &file,
-    };
+    let mut ctx = FileContext { source, file: &file };
 
     let mut findings = Vec::new();
 

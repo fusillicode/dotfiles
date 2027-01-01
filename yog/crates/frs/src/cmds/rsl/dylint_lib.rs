@@ -3,6 +3,7 @@
 extern crate rustc_ast;
 extern crate rustc_attr_ir;
 extern crate rustc_errors;
+extern crate rustc_feature;
 extern crate rustc_hir;
 extern crate rustc_lexer;
 extern crate rustc_lint;
@@ -51,6 +52,8 @@ mod call_qualification_rule;
 mod early_return_rule;
 #[path = "rules/import_aliasing_rule.rs"]
 mod import_aliasing_rule;
+#[path = "rules/item_ordering_rule.rs"]
+mod item_ordering_rule;
 #[path = "rules/item_qualification_rule.rs"]
 mod item_qualification_rule;
 #[path = "rules/item_qualification_rule/scope.rs"]
@@ -67,6 +70,7 @@ pub extern "Rust" fn register_lints(session: &rustc_session::Session, store: &mu
     dylint_linting::init_config(session);
     store.register_lints(&ResolvedRules::lint_vec());
     early_return_rule::register(store);
+    item_ordering_rule::register(store);
     path_anchoring_rule::register(store);
     store.register_late_lint_pass(Box::new(|_| Box::new(ResolvedRules::default())));
 }

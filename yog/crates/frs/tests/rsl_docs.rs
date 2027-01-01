@@ -52,7 +52,12 @@ fn test_rsl_when_outside_git_explains_every_listed_rule() {
         // The compiler-backed rewrite example runs with the other Dylint CLI fixtures.
         if matches!(
             id,
-            "item-qualification" | "call-qualification" | "import-aliasing" | "early-return" | "path-anchoring"
+            "item-qualification"
+                | "call-qualification"
+                | "import-aliasing"
+                | "early-return"
+                | "path-anchoring"
+                | "item-ordering"
         ) {
             continue;
         }

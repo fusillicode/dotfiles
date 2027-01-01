@@ -62,7 +62,6 @@ fake = { version = "5.1", features = ["derive"] }
 git2 = { version = "0.22", default-features = false }
 insta = { version = "1.48", default-features = false }
 jiff = { version = "1", default-features = false, features = ["serde", "std", "tz-system", "tzdb-zoneinfo"] }
-lazy-regex = { version = "3.6" }
 muxr_config = { package = "muxr-config", path = "./crates/muxr/config" }
 muxr_core = { package = "muxr-core", path = "./crates/muxr/core" }
 muxr_transport = { package = "muxr-transport", path = "./crates/muxr/transport" }

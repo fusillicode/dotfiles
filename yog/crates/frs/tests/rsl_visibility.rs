@@ -46,6 +46,7 @@ fn test_visibility_when_attributes_protect_items_reports_only_protected_items(
     let stderr = String::from_utf8_lossy(&result.stderr);
 
     assert!(stderr.contains("lib.rs: incomplete [item-qualification]"), "{stderr}");
+    assert!(stderr.contains("lib.rs: incomplete [item-ordering]"), "{stderr}");
 
     insta::with_settings!({ prepend_module_to_snapshot => false, input_file => input }, {
         insta::assert_snapshot!("visibility_diagnostics", format!("{rewritten}\n{stdout}"));

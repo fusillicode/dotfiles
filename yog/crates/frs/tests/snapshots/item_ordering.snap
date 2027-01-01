@@ -1,6 +1,6 @@
 ---
-source: crates/frs/tests/rsl_rewrite.rs
-expression: "&rewritten"
+source: crates/frs/tests/rsl_dylint.rs
+expression: rewritten
 input_file: crates/frs/tests/snapshots/item_ordering.rs.in
 ---
 //! Ordering preferences across production, test-only, macro, and source-boundary scopes.
@@ -115,7 +115,7 @@ pub mod exceptions {
     }
 
     pub mod conflicting_outer_scope {
-        #[custom]
+        #[allow(dead_code)]
         struct Data;
 
         macro_rules! m {
@@ -184,8 +184,15 @@ pub mod exceptions {
 
         fn nested_only() {}
 
-        #[case(attribute())]
         fn caller() {
+            macro_rules! custom {
+                ($($tokens:tt)*) => {};
+            }
+
+            macro_rules! macro_name {
+                () => {};
+            }
+
             self::direct();
 
             assert!(assertion());
@@ -204,8 +211,6 @@ pub mod exceptions {
         }
 
         fn direct() {}
-
-        fn attribute() {}
 
         fn assertion() -> bool {
             true
@@ -256,6 +261,7 @@ pub mod exceptions {
 
     pub mod production_sections {
         fn helper() {
+            #[cfg(test)]
             example();
         }
 
@@ -308,6 +314,16 @@ pub mod exceptions {
     }
 
     pub mod type_crosses_opaque_source {
+        macro_rules! declare_macros {
+            () => {
+                macro_rules! value {
+                    () => {
+                        7
+                    };
+                }
+            };
+        }
+
         declare_macros!();
 
         struct Data;
@@ -335,8 +351,7 @@ pub mod exceptions {
             struct Data;
 
             impl Data {
-                #[test]
-                fn example() {}
+                pub fn example() {}
 
                 pub fn helper() {}
             }
@@ -350,7 +365,7 @@ pub mod exceptions {
 }
 
 pub mod inline_module_placement {
-    //! Inline modules follow other declarations, alphabetically, with tests last regardless of visibility.
+    //! Inline modules follow other declarations, with `#[cfg(test)]` modules last.
 
     mod external;
 
@@ -362,17 +377,17 @@ pub mod inline_module_placement {
 
         mod alpha {}
 
-        pub mod zebra {}
-
         mod tests {}
+
+        pub mod zebra {}
     }
 
-    #[cfg(test)]
-    mod checks {}
+    pub mod tests {}
 
     pub mod zebra {}
 
-    pub mod tests {}
+    #[cfg(test)]
+    mod checks {}
 }
 
 pub mod production {
@@ -381,7 +396,6 @@ pub mod production {
     extern crate core;
 
     use std::fmt;
-
     pub use std::io;
 
     mod private_external;
@@ -391,7 +405,7 @@ pub mod production {
         fn foreign_function();
     }
 
-    global_asm!("");
+    std::arch::global_asm!("");
 
     pub static PUBLIC_LIMIT: u8 = 2;
 
@@ -547,9 +561,6 @@ pub mod test_module_placement {
 
     fn production() {}
 
-    #[cfg(test)]
-    mod checks {}
-
     pub mod external_declarations {
         #[cfg(test)]
         mod test;
@@ -592,6 +603,9 @@ pub mod test_module_placement {
     mod ordinary {}
 
     #[cfg(test)]
+    mod checks {}
+
+    #[cfg(test)]
     pub mod test {
         #[test]
         fn example() {}
@@ -614,7 +628,8 @@ pub mod zz_macro_reexports {
             };
         }
 
-        pub(crate) use {first, second as selected};
+        pub(crate) use first;
+        pub(crate) use second as selected;
 
         fn run() {
             let _ = first!();
@@ -629,7 +644,9 @@ pub mod zz_macro_reexports {
             };
         }
 
-        pub(crate) use {choose as selected, std::fmt};
+        pub(crate) use std::fmt;
+
+        pub(crate) use choose as selected;
 
         fn run(_: &dyn fmt::Debug) {
             let _ = selected!();
@@ -661,9 +678,10 @@ pub mod zz_macro_reexports {
     }
 
     pub mod qualified {
+        use ::std::fmt;
+
         pub use crate::rsl_reexported_qualified as selected;
 
-        use ::std::fmt;
         #[macro_export]
         macro_rules! rsl_reexported_qualified {
             () => {
@@ -710,7 +728,7 @@ pub mod tests {
     }
 
     #[rstest::rstest]
-    #[case(1)]
+    #[case(sample())]
     fn parameterized_uses_sample(#[case] expected: u8) {
         let _ = (sample(), expected);
     }
@@ -724,22 +742,21 @@ pub mod tests {
     }
 
     // Attribute arguments do not turn this helper into a test.
-    #[tracing::instrument(name = "test")]
+    #[doc = "test"]
     fn traced_helper() {}
 
     pub mod nested {
         pub struct Fixture;
 
         impl Fixture {
-            #[test]
-            fn example() {
+            pub fn example() {
                 Self::helper();
             }
 
             fn helper() {}
         }
 
-        #[custom::integration_test]
+        #[test]
         fn nested_test() {
             helper();
         }

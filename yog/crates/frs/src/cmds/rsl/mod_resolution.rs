@@ -81,10 +81,10 @@ impl ModuleGraph {
         Ok(graph)
     }
 
-    // ACK:A A computed include! can block path-anchoring in unrelated packages.
+    // ACK:A A computed include! can block path-anchoring and item-ordering in unrelated packages.
     // WHY: Missed style fixes are tolerable. Tracking includes across Cargo configurations
     // costs more than the coverage it recovers, and weakening the guard risks editing shared files.
-    // IF: Computed includes block path-anchoring in a workspace we regularly rewrite.
+    // IF: Computed includes block either rule in a workspace we regularly rewrite.
     pub fn placements_known(&self, file: &Path) -> bool {
         !self.unresolved_files.contains(file)
             && self.unresolved_include_roots.is_empty()
