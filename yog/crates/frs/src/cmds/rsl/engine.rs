@@ -22,6 +22,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use rootcause::report;
 use rootcause::report_collection::ReportCollection;
@@ -72,10 +73,15 @@ impl FileContext<'_> {
 
 const MAX_PASSES: usize = 3;
 
-type Incomplete = BTreeMap<(PathBuf, &'static str), String>;
+pub type Incomplete = BTreeMap<(PathBuf, &'static str), IncompleteReason>;
+
+pub enum IncompleteReason {
+    File(String),
+    Target(Rc<(CargoTarget, String)>),
+}
 
 fn record_incomplete(incomplete: &mut Incomplete, path: &Path, rules: impl Iterator<Item = DylintRule>, reason: &str) {
-    incomplete.extend(rules.map(|rule| ((path.to_owned(), rule.id), reason.to_owned())));
+    incomplete.extend(rules.map(|rule| ((path.to_owned(), rule.id), IncompleteReason::File(reason.to_owned()))));
 }
 
 #[cfg(unix)]
@@ -375,7 +381,12 @@ fn check_targets(files: &[ProcessedFile<'_>], project: &mut ProjectContext, driv
             .map(|(file, _)| (file.canonical.as_path(), file.rules.dylint().collect()))
             .collect();
 
-        let key = (&target.workspace, target.batch_selector(&project.targets));
+        let key = (
+            &target.workspace,
+            &target.required_features,
+            target.batch_selector(&project.targets),
+        );
+
         batches.entry(key).or_default().insert(target, selection);
     }
 
@@ -420,10 +431,19 @@ fn check_targets(files: &[ProcessedFile<'_>], project: &mut ProjectContext, driv
                 pending.extend(batch.into_iter().map(|entry| compiler::Batch::from([entry])));
             }
             Err(error) => {
-                let reason = error.to_string();
+                let Some((&target, _)) = batch.first_key_value() else {
+                    continue;
+                };
+
+                let failure = Rc::new((target.clone(), error.to_string()));
 
                 for (file, _) in files {
-                    record_incomplete(&mut result.incomplete, &file.path, file.rules.dylint(), &reason);
+                    result.incomplete.extend(file.rules.dylint().map(|rule| {
+                        (
+                            (file.path.clone(), rule.id),
+                            IncompleteReason::Target(Rc::clone(&failure)),
+                        )
+                    }));
                 }
             }
         }

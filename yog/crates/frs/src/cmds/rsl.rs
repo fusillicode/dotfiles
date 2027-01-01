@@ -2,6 +2,8 @@
 //! outside Git and never run rustfmt. Report mode also skips rustfmt.
 //! Violations always print and cause exit status 1, even without `--verbose`.
 
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io::Write;
 use std::str::FromStr;
@@ -10,6 +12,7 @@ use rootcause::Report;
 use rootcause::report;
 use ytil_sys::pico_args::Arguments;
 
+use crate::cmds::rsl::engine::IncompleteReason;
 use crate::cmds::rsl::input_files::GitScope;
 use crate::cmds::rsl::input_files::InputFiles;
 pub use crate::cmds::rsl::output::RslOutput;
@@ -76,9 +79,7 @@ pub fn run(mut cli_args: Arguments, stdout: &mut impl Write, stderr: &mut impl W
 
     let (mut reports, incomplete) = engine::process_files(opts.files, &opts.rules, opts.mode)?;
 
-    for ((path, rule), reason) in incomplete {
-        writeln!(stderr, "{}: incomplete [{rule}]: {reason}", path.display())?;
-    }
+    print_incomplete(stderr, incomplete)?;
 
     if !opts.verbose {
         for report in &mut reports {
@@ -87,6 +88,41 @@ pub fn run(mut cli_args: Arguments, stdout: &mut impl Write, stderr: &mut impl W
     }
 
     Ok(RslOutput { reports })
+}
+
+fn print_incomplete(stderr: &mut impl Write, incomplete: engine::Incomplete) -> std::io::Result<()> {
+    let mut failures = BTreeMap::new();
+
+    for ((path, rule), reason) in incomplete {
+        match reason {
+            IncompleteReason::File(message) => writeln!(stderr, "{}: incomplete [{rule}]: {message}", path.display())?,
+            IncompleteReason::Target(failure) => failures.entry(failure).or_insert_with(Vec::new).push((path, rule)),
+        }
+    }
+
+    for (failure, checks) in failures {
+        let (target, message) = failure.as_ref();
+        let paths: BTreeSet<_> = checks.iter().map(|(path, _)| path).collect();
+
+        let rules: BTreeSet<_> = checks.iter().map(|(_, rule)| *rule).collect();
+        let names = rules.into_iter().collect::<Vec<_>>();
+
+        writeln!(
+            stderr,
+            "{}: incomplete [{}] (files={}, rules={}, checks={}): {message}",
+            target.root.display(),
+            names.join(", "),
+            paths.len(),
+            names.len(),
+            checks.len()
+        )?;
+
+        for path in paths {
+            writeln!(stderr, "  {}", path.display())?;
+        }
+    }
+
+    Ok(())
 }
 
 #[derive(Clone, Copy, Default)]

@@ -230,12 +230,20 @@ fn test_rsl_when_one_binary_fails_still_checks_the_other_selected_binary() {
     )
     .unwrap();
 
-    let broken = "fn main() {\n    missing();\n}\n";
+    let broken = "#[path = \"bad/child.rs\"]\nmod child;\nfn main() {\n    missing();\n}\n";
+    fs::create_dir(root.join("src/bin/bad")).unwrap();
+    fs::write(root.join("src/bin/bad/child.rs"), INPUT).unwrap();
     fs::write(&bad, broken).unwrap();
 
     let output = live(
         root,
-        &["--rules", "call-qualification", "src/bin/good.rs", "src/bin/bad.rs"],
+        &[
+            "--rules",
+            "call-qualification",
+            "src/bin/good.rs",
+            "src/bin/bad.rs",
+            "src/bin/bad/child.rs",
+        ],
     )
     .unwrap();
 
@@ -243,8 +251,11 @@ fn test_rsl_when_one_binary_fails_still_checks_the_other_selected_binary() {
 
     let stderr = String::from_utf8_lossy(&output.stderr);
 
-    assert!(stderr.contains("src/bin/bad.rs: incomplete"), "{stderr}");
-    assert!(!stderr.contains("src/bin/good.rs: incomplete"), "{stderr}");
+    assert_eq!(stderr.matches("cannot find function").count(), 1, "{stderr}");
+    assert!(stderr.contains("files=2, rules=2, checks=4"), "{stderr}");
+    assert!(stderr.contains("src/bin/bad.rs"), "{stderr}");
+    assert!(stderr.contains("src/bin/bad/child.rs"), "{stderr}");
+    assert!(!stderr.contains("src/bin/good.rs"), "{stderr}");
     assert_eq!(fs::read_to_string(bad).unwrap(), broken);
     assert_eq!(
         fs::read_to_string(good).unwrap(),
@@ -1549,4 +1560,52 @@ fn test_rsl_when_reporting_multiple_rules_inspects_the_same_snapshot() {
 
     assert!(reported.contains("available [import-aliasing]"), "{reported}");
     assert!(reported.contains("available [call-qualification]"), "{reported}");
+}
+
+#[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_rsl_when_one_example_requires_features_keeps_other_examples_unaffected() {
+    let temp = project("").unwrap();
+    let root = temp.path();
+    let manifest = root.join("Cargo.toml");
+    let mut cargo = fs::read_to_string(&manifest).unwrap();
+
+    cargo.push_str(
+        r"
+[features]
+default = ['base']
+base = []
+extra = []
+unused = []
+
+[[example]]
+name = 'gated'
+required-features = ['extra']
+",
+    );
+
+    fs::write(manifest, cargo).unwrap();
+    fs::create_dir(root.join("examples")).unwrap();
+    let gated = root.join("examples/gated.rs");
+    let ordinary = root.join("examples/ordinary.rs");
+    let guard = "const _: () = assert!(cfg!(feature = \"base\") && !cfg!(feature = \"unused\"));\n";
+    let isolated = "const _: () = assert!(!cfg!(feature = \"extra\"));\n";
+    fs::write(&gated, format!("{INPUT}fn main() {{}}\n{guard}")).unwrap();
+    fs::write(&ordinary, format!("{INPUT}fn main() {{}}\n{isolated}")).unwrap();
+
+    let first = live(root, &["--workspace"]).unwrap();
+    let sources = [&gated, &ordinary].map(|path| fs::read_to_string(path).unwrap());
+    let second = live(root, &["--workspace"]).unwrap();
+
+    assert_complete(&first);
+    assert_complete(&second);
+
+    for source in &sources {
+        assert!(source.contains("pub fn input(_: VecDeque<String>)"), "{source}");
+    }
+
+    assert_eq!(
+        [&gated, &ordinary].map(|path| fs::read_to_string(path).unwrap()),
+        sources
+    );
 }

@@ -148,6 +148,10 @@ impl Driver {
 
         command.arg("--");
 
+        for feature in &first.required_features {
+            command.args(["--features", feature]);
+        }
+
         for (selector, name) in selectors {
             command.arg(selector).args(name);
         }
@@ -600,6 +604,7 @@ mod tests {
     fn test_compiler_when_one_package_is_missing_rejects_duplicate_artifacts() {
         let target = |package: &str| CargoTarget {
             workspace: PathBuf::from("/workspace"),
+            required_features: BTreeSet::new(),
             package: package.to_owned(),
             name: "shared".to_owned(),
             kind: vec!["lib".to_owned()],
@@ -644,6 +649,7 @@ mod tests {
 
         let target = CargoTarget {
             workspace,
+            required_features: BTreeSet::new(),
             package: "fixture".to_owned(),
             name: "fixture".to_owned(),
             kind: vec!["lib".to_owned()],

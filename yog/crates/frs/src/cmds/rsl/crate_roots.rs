@@ -1,5 +1,6 @@
 //! Discover Cargo target roots once per workspace, without building or loading dependencies.
 
+use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::Path;
@@ -27,6 +28,7 @@ pub struct CrateRoots {
 pub struct CargoTarget {
     pub workspace: PathBuf,
     pub package: String,
+    pub required_features: BTreeSet<String>,
     pub name: String,
     pub kind: Vec<String>,
     pub root: PathBuf,
@@ -111,6 +113,11 @@ pub fn discover(paths: &[PathBuf], allow_incomplete: bool) -> rootcause::Result<
                     targets.push(CargoTarget {
                         workspace: metadata.workspace_root.clone(),
                         package: package.id.clone(),
+                        required_features: target
+                            .required_features
+                            .into_iter()
+                            .map(|feature| format!("{}/{feature}", package.name))
+                            .collect(),
                         name: target.name,
                         kind: target.kind,
                         root: root.clone(),
@@ -217,6 +224,8 @@ struct Package {
 struct Target {
     name: String,
     kind: Vec<String>,
+    #[serde(default, rename = "required-features")]
+    required_features: Vec<String>,
     src_path: PathBuf,
     edition: String,
 }
@@ -230,6 +239,7 @@ mod tests {
         let binary = |package: &str, name: &str| CargoTarget {
             workspace: PathBuf::from("/workspace"),
             package: package.to_owned(),
+            required_features: BTreeSet::new(),
             name: name.to_owned(),
             kind: vec!["bin".to_owned()],
             root: PathBuf::from(format!("/workspace/{package}/src/bin/{name}.rs")),
