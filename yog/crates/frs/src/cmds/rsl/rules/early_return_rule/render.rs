@@ -426,7 +426,7 @@ impl<'a> Arm<'a> {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 enum Finish {
     Return,
     Keep,

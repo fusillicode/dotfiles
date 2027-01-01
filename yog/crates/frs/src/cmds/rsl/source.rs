@@ -27,7 +27,7 @@ impl SourceRange {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SourcePosition {
     pub line: usize,
     pub column: usize,

@@ -1,7 +1,7 @@
 ---
 source: crates/frs/tests/rsl_rewrite.rs
 expression: "&rewritten"
-input_file: crates/frs/tests/snapshots/error_message_case.rs
+input_file: crates/frs/tests/snapshots/error_message_case.rs.in
 ---
 #[error("Could not load {path}")]
 struct LoadError;

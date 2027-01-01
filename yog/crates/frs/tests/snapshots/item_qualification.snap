@@ -2,7 +2,7 @@
 source: crates/frs/tests/rsl_dylint.rs
 assertion_line: 161
 expression: "&rewritten"
-input_file: crates/frs/tests/snapshots/item_qualification.rs
+input_file: crates/frs/tests/snapshots/item_qualification.rs.in
 ---
 //! Source rewrites and conservative skips for item-qualification.
 

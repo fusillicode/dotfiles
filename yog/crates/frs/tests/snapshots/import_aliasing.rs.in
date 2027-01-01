@@ -1,4 +1,29 @@
-//! Source rewrites and conservative skips for import-aliasing.
+//! Compiler rewrites and conservative skips for import-aliasing.
+
+#![feature(register_tool)]
+#![register_tool(tools)]
+#![allow(warnings)]
+
+extern crate self as root;
+extern crate self as other;
+extern crate self as types;
+extern crate self as external;
+
+pub mod serde_utils {}
+pub mod first { pub struct Thing; }
+pub mod second { pub struct Thing; }
+pub mod platform { pub struct Item; }
+pub struct Item;
+pub struct PathBuf;
+pub struct String;
+pub struct Vec;
+pub struct Some;
+pub struct Option;
+pub struct Default;
+pub struct Result;
+macro_rules! m { ($($t:tt)*) => {} }
+macro_rules! arbitrary_macro { () => {} }
+macro_rules! custom { ($($t:tt)*) => {} }
 
 pub mod alias_clash {
     use std::fmt::Debug as DAliasClash;
@@ -30,19 +55,19 @@ pub mod alias_shadow {
 
 pub mod alias_to_external_child {
     use std::fmt::Debug as DAliasToExternalChild;
-    mod child;
+    mod child {}
 }
 
 pub mod alias_to_nested_external_child {
     use std::fmt::Debug as DAliasToNestedExternalChild;
     mod child {
-        mod leaf;
+        mod leaf {}
     }
 }
 
 pub mod attribute_macro_alias {
-    use macros::my_attr;
-    #[my_attr]
+    use std::fmt::Debug as my_attr;
+    #[tools::my_attr]
     fn run() {}
 }
 
@@ -51,15 +76,15 @@ pub mod exported_alias {
 }
 
 pub mod grouped_self_alias {
-    use std::fmt::{self, Debug};
-    fn run(_: &dyn Debug) -> fmt::Result {
+    use std::fmt::{self as formatting, Debug as D};
+    fn run(_: &dyn D) -> formatting::Result {
         Ok(())
     }
 }
 
 pub mod module_alias {
-    use std::fmt;
-    fn run() -> fmt::Result {
+    use std::fmt as formatting;
+    fn run() -> formatting::Result {
         Ok(())
     }
 }
@@ -73,8 +98,8 @@ pub mod nested_aliases_claim_same_name {
 }
 
 pub mod private_alias {
-    use std::fmt::Debug;
-    fn run(_: &dyn Debug) {}
+    use std::fmt::Debug as Printable;
+    fn run(_: &dyn Printable) {}
 }
 
 pub mod wildcard_alias {
@@ -116,9 +141,9 @@ pub mod conditional_name_collision {
 pub mod alias_in_quoted_attribute {
     use crate::serde_utils as utils;
 
-    #[derive(Deserialize)]
+    #[tools::derive(Deserialize)]
     struct CommandArgs {
-        #[serde(deserialize_with = "utils::empty_string_is_none")]
+        #[tools::serde(deserialize_with = "utils::empty_string_is_none")]
         args: Option<String>,
     }
 }
@@ -126,21 +151,21 @@ pub mod alias_in_quoted_attribute {
 pub mod alias_in_raw_attribute {
     use crate::serde_utils as raw_utils;
 
-    #[custom(nested(path = r#"raw_utils::deserialize"#))]
+    #[tools::custom(nested(path = r#"raw_utils::deserialize"#))]
     struct CommandArgs;
 }
 
 pub mod alias_in_escaped_attribute {
     use crate::serde_utils as escaped_utils;
 
-    #[custom(path = "\u{65}scaped_utils::deserialize")]
+    #[tools::custom(path = "\u{65}scaped_utils::deserialize")]
     struct CommandArgs;
 }
 
 pub mod alias_in_name_value_attribute {
     use crate::serde_utils as attribute_utils;
 
-    #[custom = "attribute_utils::deserialize"]
+    #[tools::custom = "attribute_utils::deserialize"]
     struct CommandArgs;
 }
 
@@ -153,14 +178,14 @@ pub mod alias_in_quoted_macro {
 pub mod alias_in_non_code_attribute_text {
     use crate::serde_utils as text_utils;
 
-    #[custom(description = "use text_utils::deserialize({")]
+    #[tools::custom(description = "use text_utils::deserialize({")]
     struct CommandArgs;
 }
 
 pub mod unrelated_quoted_attribute {
     use std::path::PathBuf as AttributePath;
 
-    #[custom(path = "other::deserialize")]
+    #[tools::custom(path = "other::deserialize")]
     fn run(_: AttributePath) {}
 }
 
@@ -189,7 +214,7 @@ pub mod prelude_constructor_capture {
     use other::Vec as OtherVec;
 
     fn run(_: OtherVec) {
-        let _ = Vec::new();
+        let _ = Vec::<u8>::new();
     }
 }
 
@@ -211,7 +236,7 @@ pub mod capture_in_import_path {
 }
 
 pub mod capture_in_anonymous_import_path {
-    use other::std as OtherStd;
+    use other::platform as OtherStd;
     use std::fmt::Debug as _;
 
     fn run(_: OtherStd::Item) {}
@@ -228,7 +253,7 @@ pub mod capture_in_macro {
 pub mod capture_in_quoted_attribute {
     use other::Default as OtherDefault;
 
-    #[custom(path = "Default::default")]
+    #[tools::custom(path = "Default::default")]
     fn run(_: OtherDefault) {}
 }
 

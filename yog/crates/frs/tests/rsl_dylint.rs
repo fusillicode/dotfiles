@@ -53,6 +53,105 @@ fn assert_complete(output: &Output) {
     assert!(output.stderr.is_empty(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
+#[rstest::rstest]
+#[case::ordinary_calls("call-qualification", "call_qualification")]
+#[case::ordinary_aliases("import-aliasing", "import_aliasing")]
+#[case::calls("call-qualification", "resolved_imports__call_qualification")]
+#[case::aliases("import-aliasing", "resolved_imports__import_aliasing")]
+#[case::together(
+    "call-qualification,import-aliasing,item-qualification",
+    "resolved_imports__combined"
+)]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_rsl_when_imports_need_compiler_resolution_only_rewrites_selected_rules(
+    #[case] rules: &str,
+    #[case] snapshot: &str,
+) {
+    let name = snapshot.split("__").next().unwrap();
+    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/snapshots/{name}.rs.in"));
+    let temp = project(&fs::read_to_string(&input).unwrap()).unwrap();
+    let root = temp.path();
+    let path = root.join("src/lib.rs");
+    fs::write(root.join("rustfmt.toml"), include_str!("../../../.rustfmt.toml")).unwrap();
+    fs::write(root.join("src/child.rs"), "pub fn unrelated() {}\n").unwrap();
+
+    let run = |mode: &str| {
+        Command::new(env!("CARGO_BIN_EXE_frs"))
+            .current_dir(root)
+            .env("RUSTUP_TOOLCHAIN", NIGHTLY)
+            .args(["rsl", "--rules", rules, "--mode", mode, "--verbose", "src/lib.rs"])
+            .output()
+            .unwrap()
+    };
+
+    let preview = run("report");
+
+    assert_complete(&preview);
+
+    let report = String::from_utf8(preview.stdout).unwrap();
+
+    for rule in rules.split(',') {
+        assert!(report.contains(&format!("available [{rule}]")), "{report}");
+    }
+
+    assert_eq!(fs::read(&path).unwrap(), fs::read(&input).unwrap());
+    assert_complete(&run("write"));
+
+    let rewritten = fs::read_to_string(&path).unwrap();
+
+    assert_complete(&run("write"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), rewritten);
+
+    insta::with_settings!({ prepend_module_to_snapshot => false, input_file => input }, {
+        insta::assert_snapshot!(snapshot, rewritten);
+    });
+}
+
+#[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_rsl_when_imports_have_other_users_or_shadowed_names_keeps_them() {
+    let original = r"use std::path::PathBuf as Location;
+
+pub mod child;
+
+pub fn exists(path: Location) -> bool {
+    std::fs::metadata(path).is_ok()
+}
+
+pub mod local {
+    use std::fs::*;
+    use std::time::Duration as Delay;
+
+    pub fn only_use(path: &str, _: Delay) -> bool {
+        metadata(path).is_ok()
+    }
+
+    pub fn other() {
+        let _ = stringify!(Delay);
+    }
+}
+";
+
+    let temp = project(original).unwrap();
+    let root = temp.path();
+
+    fs::write(
+        root.join("src/child.rs"),
+        "use super::*;\npub fn check(_: Location) {}\n#[cfg(test)] pub fn test() { fs::do_work(); }\n",
+    )
+    .unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .current_dir(root)
+        .env("RUSTUP_TOOLCHAIN", NIGHTLY)
+        .args(["rsl", "--rules", "call-qualification,import-aliasing", "src/lib.rs"])
+        .output()
+        .unwrap();
+
+    assert_complete(&output);
+    assert_eq!(fs::read_to_string(root.join("src/lib.rs")).unwrap(), original);
+}
+
 #[test]
 #[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_rsl_when_selecting_cargo_members_limits_writes_to_their_modules() {
@@ -124,11 +223,21 @@ fn test_rsl_when_one_binary_fails_still_checks_the_other_selected_binary() {
     fs::create_dir(root.join("src/bin")).unwrap();
     let good = root.join("src/bin/good.rs");
     let bad = root.join("src/bin/bad.rs");
-    fs::write(&good, format!("{INPUT}fn main() {{}}\n")).unwrap();
+
+    fs::write(
+        &good,
+        format!("{INPUT}fn main() {{ let _ = std::env::current_dir(); }}\n"),
+    )
+    .unwrap();
+
     let broken = "fn main() {\n    missing();\n}\n";
     fs::write(&bad, broken).unwrap();
 
-    let output = live(root, &["src/bin/good.rs", "src/bin/bad.rs"]).unwrap();
+    let output = live(
+        root,
+        &["--rules", "call-qualification", "src/bin/good.rs", "src/bin/bad.rs"],
+    )
+    .unwrap();
 
     assert!(output.status.success(), "{output:?}");
 
@@ -139,7 +248,7 @@ fn test_rsl_when_one_binary_fails_still_checks_the_other_selected_binary() {
     assert_eq!(fs::read_to_string(bad).unwrap(), broken);
     assert_eq!(
         fs::read_to_string(good).unwrap(),
-        "use std::collections::VecDeque;\npub fn input(_: VecDeque<String>) {}\nfn main() {}\n"
+        "use std::collections::VecDeque;\nuse std::env;\npub fn input(_: VecDeque<String>) {}\nfn main() {\n    let _ = env::current_dir();\n}\n"
     );
 }
 
@@ -180,16 +289,18 @@ fn test_rsl_when_cargo_selection_is_invalid_rejects_it_before_writing(#[case] ar
     assert_eq!(fs::read_to_string(temp.path().join("src/lib.rs")).unwrap(), INPUT);
 }
 
-#[test]
+#[rstest::rstest]
 #[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
-fn test_rsl_when_rewriting_the_documented_example_matches_the_explanation() {
+fn test_rsl_when_rewriting_the_documented_example_matches_the_explanation(
+    #[values("item-qualification", "call-qualification", "import-aliasing")] rule: &str,
+) {
     let temp = project("").unwrap();
     let root = temp.path();
     let path = root.join("src/lib.rs");
 
     let explanation = Command::new(env!("CARGO_BIN_EXE_frs"))
         .current_dir(root)
-        .args(["rsl", "explain", "item-qualification"])
+        .args(["rsl", "explain", rule])
         .output()
         .unwrap();
 
@@ -206,7 +317,12 @@ fn test_rsl_when_rewriting_the_documented_example_matches_the_explanation() {
     let after = examples.next().unwrap();
     fs::write(&path, before).unwrap();
 
-    let output = live(root, &["src/lib.rs"]).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .current_dir(root)
+        .env("RUSTUP_TOOLCHAIN", NIGHTLY)
+        .args(["rsl", "--rules", rule, "src/lib.rs"])
+        .output()
+        .unwrap();
 
     assert_complete(&output);
     assert_eq!(fs::read_to_string(path).unwrap(), after);
@@ -251,12 +367,20 @@ fn test_rsl_when_installed_in_a_custom_directory_finds_its_private_tools() {
     );
 }
 
-#[test]
-fn test_rsl_when_the_lint_is_unconfigured_reports_incomplete_without_failing() {
-    let temp = project(INPUT).unwrap();
+#[rstest::rstest]
+#[case::items("item-qualification", INPUT)]
+#[case::calls(
+    "call-qualification",
+    "pub fn load() {\n    let _ = std::env::var_os(\"HOME\");\n}\n"
+)]
+#[case::aliases("import-aliasing", "use std::path::PathBuf as Location;\npub fn f(_: Location) {}\n")]
+fn test_rsl_when_the_lint_is_unconfigured_reports_incomplete_without_failing(#[case] rule: &str, #[case] source: &str) {
+    let temp = project(source).unwrap();
     let root = temp.path();
 
-    let output = rsl(root)
+    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .current_dir(root)
+        .args(["rsl", "--rules", rule])
         .env_remove("FRS_RSL_DYLINT_LIB")
         .arg("src/lib.rs")
         .output()
@@ -266,12 +390,9 @@ fn test_rsl_when_the_lint_is_unconfigured_reports_incomplete_without_failing() {
 
     let stderr = String::from_utf8_lossy(&output.stderr);
 
-    assert!(
-        stderr.contains("src/lib.rs: incomplete [item-qualification]"),
-        "{stderr}"
-    );
+    assert!(stderr.contains(&format!("src/lib.rs: incomplete [{rule}]")), "{stderr}");
     assert!(stderr.contains("FRS_RSL_DYLINT_LIB"), "{stderr}");
-    assert_eq!(fs::read_to_string(root.join("src/lib.rs")).unwrap(), INPUT);
+    assert_eq!(fs::read_to_string(root.join("src/lib.rs")).unwrap(), source);
 }
 
 #[test]
@@ -334,7 +455,7 @@ fn test_rsl_when_rewriting_item_qualification_preserves_snapshot_coverage(
 ) {
     let temp = project(include_str!("snapshots/item_qualification_support.rs.in")).unwrap();
     let root = temp.path();
-    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/item_qualification.rs");
+    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/item_qualification.rs.in");
     let relative_path = "src/item_qualification.rs";
     let path = root.join(relative_path);
     fs::copy(&input, &path).unwrap();
@@ -643,12 +764,142 @@ mod b {
 
     let output = live(root, &["src/shared.rs"]).unwrap();
 
-    assert!(output.status.success(), "{output:?}");
+    assert_complete(&output);
     assert_eq!(fs::read_to_string(shared).unwrap(), original);
+}
+
+#[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_rsl_when_only_one_suggestion_agrees_applies_it_once() {
+    let temp = project(
+        r#"
+        mod a {
+            pub use std::path::PathBuf as First;
+            #[path = "../shared.rs"] pub mod child;
+        }
+        mod b {
+            pub use std::path::PathBuf as Second;
+            #[path = "../shared.rs"] pub mod child;
+        }
+    "#,
+    )
+    .unwrap();
+
+    let root = temp.path();
+
+    for dir in ["src/a", "src/b"] {
+        fs::create_dir(root.join(dir)).unwrap();
+    }
+
+    let path = root.join("src/shared.rs");
+    let original = "use super::*;\nuse std::time::Duration as Delay;\n\npub fn f(_: std::path::PathBuf, _: Delay) {}\n";
+    fs::write(&path, original).unwrap();
+
+    let preview = live(
+        root,
+        &[
+            "--rules",
+            "import-aliasing",
+            "--mode",
+            "report",
+            "--verbose",
+            "src/shared.rs",
+        ],
+    )
+    .unwrap();
+
+    assert_complete(&preview);
+
+    let report = String::from_utf8(preview.stdout).unwrap();
+
+    assert_eq!(report.matches("available [import-aliasing]").count(), 1, "{report}");
+    assert!(!report.contains("item-qualification"), "{report}");
+
+    let output = live(root, &["--rules", "import-aliasing", "src/shared.rs"]).unwrap();
+
+    assert_complete(&output);
+
+    let rewritten = fs::read_to_string(path).unwrap();
+
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("multiple module scopes"),
-        "{output:?}"
+        rewritten.contains("pub fn f(_: std::path::PathBuf, _: Duration)"),
+        "{rewritten}"
     );
+}
+
+#[rstest::rstest]
+#[case::active("", true)]
+#[case::inactive("#[cfg(any())]", false)]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_rsl_when_modules_share_a_file_requires_every_placement(#[case] attribute: &str, #[case] complete: bool) {
+    let temp = project(&format!(
+        r#"
+        #[path = "shared.rs"] pub mod first;
+        {attribute}
+        #[path = "shared.rs"] pub mod second;
+    "#
+    ))
+    .unwrap();
+
+    let root = temp.path();
+    let path = root.join("src/shared.rs");
+    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/shared_imports.rs.in");
+    fs::copy(&input, &path).unwrap();
+    fs::write(root.join("rustfmt.toml"), "edition = '2024'\n").unwrap();
+
+    let run = |mode: &str| {
+        live(
+            root,
+            &[
+                "--rules",
+                "call-qualification,import-aliasing",
+                "--mode",
+                mode,
+                "--verbose",
+                "src/shared.rs",
+            ],
+        )
+        .unwrap()
+    };
+
+    let preview = run("report");
+
+    assert_eq!(fs::read(&path).unwrap(), fs::read(&input).unwrap());
+
+    let write = run("write");
+
+    if !complete {
+        for output in [preview, write] {
+            assert!(output.status.success(), "{output:?}");
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains("incomplete"),
+                "{output:?}"
+            );
+            assert!(output.stdout.is_empty(), "{output:?}");
+        }
+
+        assert_eq!(fs::read(&path).unwrap(), fs::read(&input).unwrap());
+
+        return;
+    }
+
+    assert_complete(&preview);
+    assert_complete(&write);
+
+    let report = String::from_utf8(preview.stdout).unwrap();
+
+    for rule in ["call-qualification", "import-aliasing", "item-qualification"] {
+        assert_eq!(report.matches(&format!("available [{rule}]")).count(), 1, "{report}");
+    }
+
+    let rewritten = fs::read_to_string(&path).unwrap();
+
+    insta::with_settings!({ prepend_module_to_snapshot => false, input_file => input }, {
+        insta::assert_snapshot!("shared_imports", rewritten);
+    });
+
+    assert_complete(&run("write"));
+    assert_eq!(fs::read_to_string(path).unwrap(), rewritten);
 }
 
 #[test]
@@ -989,4 +1240,313 @@ fn test_rsl_when_cargo_creates_a_hard_link_stops_before_writing() {
     for path in ["src/lib.rs", "backup.rs"] {
         assert_eq!(fs::read_to_string(root.join(path)).unwrap(), INPUT);
     }
+}
+
+#[rstest::rstest]
+#[case::call_rewrite_leaves_a_single_grouped_parent_import(
+    r"pub struct Thing;
+mod inner {
+    use self::{super::Thing, utils::run};
+    fn check(_: Thing) {
+        run();
+    }
+    mod utils {
+        pub fn run() {}
+    }
+}
+",
+    r"pub struct Thing;
+mod inner {
+    use crate::Thing;
+    fn check(_: Thing) {
+        utils::run();
+    }
+    mod utils {
+        pub fn run() {}
+    }
+}
+"
+)]
+#[case::child_call_rewrite_frees_the_parent_alias(
+    r#"use std::fs::read_to_string as read;
+fn load() {
+    let _ = ["a"].map(read);
+}
+mod child {
+    use std::fs::read_to_string as read;
+    fn load() {
+        let _ = read("b");
+    }
+}
+"#,
+    r#"use std::fs::read_to_string;
+fn load() {
+    let _ = ["a"].map(read_to_string);
+}
+mod child {
+    use std::fs;
+
+    fn load() {
+        let _ = fs::read_to_string("b");
+    }
+}
+"#
+)]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_rsl_when_rewrites_expose_earlier_rules_stabilizes_in_one_invocation(
+    #[case] source: &str,
+    #[case] expected: &str,
+) {
+    let directory = project(source).unwrap();
+    fs::write(directory.path().join("rustfmt.toml"), "edition = '2024'\n").unwrap();
+    let path = directory.path().join("src/lib.rs");
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
+    command.arg("rsl").arg(&path);
+
+    for _ in 0..2 {
+        let output = command.output().unwrap();
+
+        assert_complete(&output);
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_rsl_when_rustfmt_expands_try_qualifies_the_exposed_call_in_one_run() {
+    let directory = project("").unwrap();
+    let path = directory.path().join("src/lib.rs");
+
+    fs::write(
+        directory.path().join("rustfmt.toml"),
+        "edition = '2024'\nuse_try_shorthand = true\n",
+    )
+    .unwrap();
+
+    fs::write(
+        &path,
+        r#"fn load() -> std::io::Result<()> { let _ = r#try!(std::fs::read("a")); Ok(()) }"#,
+    )
+    .unwrap();
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
+    command.args(["rsl", "--rules", "call-qualification"]).arg(&path);
+
+    let first = command.output().unwrap();
+    let rewritten = fs::read_to_string(&path).unwrap();
+    let second = command.output().unwrap();
+
+    assert_complete(&first);
+    assert_complete(&second);
+    assert_eq!(
+        rewritten,
+        "use std::fs;\nfn load() -> std::io::Result<()> {\n    let _ = fs::read(\"a\")?;\n\n    Ok(())\n}\n"
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), rewritten);
+}
+
+#[rstest::rstest]
+#[case::multiple_occurrences(
+    r#"
+        #[path = "shared.rs"]
+        mod first;
+        #[path = "shared.rs"]
+        mod second;
+    "#,
+    "crate::first::helper"
+)]
+#[case::opaque_module_macro(
+    r#"
+        macro_rules! make_modules {
+            () => {};
+        }
+        make_modules!();
+        #[path = "shared.rs"]
+        mod first;
+    "#,
+    "helper"
+)]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_rsl_when_macros_or_shared_files_are_present_uses_visible_module_identity(
+    #[case] root_source: &str,
+    #[case] expected_call: &str,
+) {
+    let directory = project(root_source).unwrap();
+    fs::write(directory.path().join("src/child.rs"), "").unwrap();
+    let path = directory.path().join("src/shared.rs");
+
+    let original = r"
+            mod child;
+
+            pub(crate) fn helper() {}
+
+            fn run() {
+                crate::first::helper();
+            }
+        ";
+
+    fs::write(&path, original).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .args(["rsl", "--rules", "call-qualification"])
+        .arg(&path)
+        .output()
+        .unwrap();
+
+    assert_complete(&output);
+
+    let expected = format!("mod child;\n\npub(crate) fn helper() {{}}\n\nfn run() {{\n    {expected_call}();\n}}\n");
+
+    assert_eq!(fs::read_to_string(path).unwrap().trim_start(), expected);
+}
+
+#[rstest::rstest]
+#[case::module_alias(
+    "use std::fs as files;\nuse files::read;\nfn load(){let _=read(\"a\");}",
+    "use std::fs;\nfn load() {\n    let _ = fs::read(\"a\");\n}\n"
+)]
+#[case::occupied_module_name(
+    "use std::fs as files;\nuse files::read;\nfn load(){let _=read(\"a\");}\nmod fs {}",
+    "use std::fs as files;\nfn load() {\n    let _ = files::read(\"a\");\n}\nmod fs {}\n"
+)]
+#[case::callback(
+    "use std::fs::read_to_string as read_file;\nuse std::io::read_to_string;\nfn run(){let _=[\"a\"].map(read_file);let _=read_to_string(&b\"\"[..]);}",
+    "use std::fs::read_to_string;\nuse std::io;\nfn run() {\n    let _ = [\"a\"].map(read_to_string);\n    let _ = io::read_to_string(&b\"\"[..]);\n}\n"
+)]
+#[case::uppercase_alias(
+    "use std::fs::read as Read;\nfn load(){let _=Read(\"a\");}",
+    "use std::fs;\n\nfn load() {\n    let _ = fs::read(\"a\");\n}\n"
+)]
+#[case::both_directions(
+    "use std::fs::read_to_string as ReadFile;\nuse std::io::read_to_string;\nfn run(){let _=ReadFile(\"file\");let _=read_to_string(&b\"\"[..]);}",
+    "use std::fs;\nuse std::io;\n\nfn run() {\n    let _ = fs::read_to_string(\"file\");\n    let _ = io::read_to_string(&b\"\"[..]);\n}\n"
+)]
+#[case::required_by_new_import(
+    "use std::sync as threads;\nuse threads::mpsc::channel;\nfn load(){let _=channel::<i32>();}",
+    "use std::sync as threads;\nuse threads::mpsc;\nfn load() {\n    let _ = mpsc::channel::<i32>();\n}\n"
+)]
+#[case::shadowed_call(
+    "use std::fs as files;\nuse files::read;\nfn load(){struct files;let _=read(\"a\");}",
+    "use files::read;\nuse std::fs as files;\nfn load() {\n    struct files;\n    let _ = read(\"a\");\n}\n"
+)]
+#[case::grouped_import(
+    "use std::fs as files;\nuse files::{read, write};\nfn load(){let _=read(\"a\");let _=write(\"a\", \"b\");}",
+    "use std::fs;\nfn load() {\n    let _ = fs::read(\"a\");\n    let _ = fs::write(\"a\", \"b\");\n}\n"
+)]
+#[case::module_and_function_share_name(
+    "use crate::outer::task::task as Task;\nuse std::fs::read as Read;\nfn run(){Task();let _=Read(\"a\");}\nmod outer{pub mod task{pub fn task(){}}}",
+    "use crate::outer::task;\nuse std::fs;\n\nfn run() {\n    task::task();\n    let _ = fs::read(\"a\");\n}\nmod outer {\n    pub mod task {\n        pub fn task() {}\n    }\n}\n"
+)]
+#[case::constructor(
+    "use std::option::Option::Some as make;\nfn run(){let _=make(3);}",
+    "use std::option::Option::Some;\nfn run() {\n    let _ = Some(3);\n}\n"
+)]
+#[case::macro_reference(
+    "use std::fs::read as Read;\nfn load(){let _=Read(\"a\");let _=stringify!(Read);}",
+    "use std::fs::read as Read;\nfn load() {\n    let _ = Read(\"a\");\n    let _ = stringify!(Read);\n}\n"
+)]
+#[case::exported_alias(
+    "pub use std::fs as files;\nuse files::read;\nfn load(){let _=read(\"a\");}",
+    "pub use std::fs as files;\nfn load() {\n    let _ = files::read(\"a\");\n}\n"
+)]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_rsl_when_aliases_and_calls_interact_finishes_in_one_write(
+    #[case] source: &str,
+    #[case] expected: &str,
+    #[values(&[] as &[&str], &["--rules", "import-aliasing,call-qualification"])] options: &[&str],
+) {
+    let directory = project("").unwrap();
+    let path = directory.path().join("src/lib.rs");
+    fs::write(&path, source).unwrap();
+    fs::write(directory.path().join("rustfmt.toml"), "edition = '2024'\n").unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
+    command.arg("rsl").args(options).arg(&path);
+
+    for _ in 0..2 {
+        let output = command.output().unwrap();
+
+        assert_complete(&output);
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    }
+}
+
+#[rstest::rstest]
+#[case::independent(
+    "use std::fs::read;",
+    "use std::fs;\n\nfn load() {\n    let _ = fs::read(\"a\");\n}\n",
+    "    use std::fs;\n\n    fn load() {\n        let _ = fs::read(\"b\");\n    }\n"
+)]
+#[case::parent_import(
+    "use super::read;",
+    "use std::fs::read;\nfn load() {\n    let _ = read(\"a\");\n}\n",
+    "\n    fn load() {\n        let _ = super::read(\"b\");\n    }\n"
+)]
+#[case::parent_glob(
+    "use super::*;",
+    "use std::fs::read;\nfn load() {\n    let _ = read(\"a\");\n}\n",
+    "    use super::*;\n    fn load() {\n        let _ = read(\"b\");\n    }\n"
+)]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_rsl_when_parent_and_child_call_the_same_name_preserves_only_needed_imports(
+    #[case] child_import: &str,
+    #[case] parent: &str,
+    #[case] child: &str,
+    #[values(&[] as &[&str], &["--rules", "call-qualification"])] options: &[&str],
+) {
+    let directory = project("").unwrap();
+    let path = directory.path().join("src/lib.rs");
+
+    let source = format!(
+        "use std::fs::read;\nfn load(){{let _=read(\"a\");}}\nmod child {{\n    {child_import}\n    fn load(){{let _=read(\"b\");}}\n}}"
+    );
+
+    fs::write(&path, source).unwrap();
+
+    let child = if options.is_empty() {
+        child.replace("super::", "crate::")
+    } else {
+        child.to_owned()
+    };
+
+    let expected = format!("{parent}mod child {{\n{child}}}\n");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
+    command.arg("rsl").args(options).arg(&path);
+
+    for _ in 0..2 {
+        let output = command.output().unwrap();
+
+        assert_complete(&output);
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_rsl_when_reporting_multiple_rules_inspects_the_same_snapshot() {
+    let directory = project("").unwrap();
+    let path = directory.path().join("src/lib.rs");
+    let source = "use std::fs::read_to_string as read;\nfn run() { read(\"x\"); }\n";
+    fs::write(&path, source).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .args([
+            "rsl",
+            "--mode",
+            "report",
+            "--verbose",
+            "--rules",
+            "import-aliasing,call-qualification",
+        ])
+        .arg(&path)
+        .output()
+        .unwrap();
+
+    assert_complete(&output);
+    assert_eq!(fs::read_to_string(&path).unwrap(), source);
+
+    let reported = String::from_utf8(output.stdout).unwrap();
+
+    assert!(reported.contains("available [import-aliasing]"), "{reported}");
+    assert!(reported.contains("available [call-qualification]"), "{reported}");
 }

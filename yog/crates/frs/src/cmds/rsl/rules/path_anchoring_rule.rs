@@ -16,7 +16,6 @@ use crate::cmds::rsl::ast;
 use crate::cmds::rsl::engine::FileContext;
 use crate::cmds::rsl::mod_resolution::ResolutionError;
 use crate::cmds::rsl::rules::SourceRule;
-use crate::cmds::rsl::rules::common;
 
 pub struct PathAnchoringRule;
 
@@ -52,7 +51,13 @@ impl SourceRule for PathAnchoringRule {
                 path: text,
             };
 
-            if let Err(reason) = common::ensure_no_comments(&plan.edits, prefix.span) {
+            if text.contains("/*") || text.contains("//") {
+                let reason = FixBlockReason {
+                    code: "comments",
+                    message: "The change could remove comments inside the affected code.".to_owned(),
+                    help: "Move or preserve the comments before making this change manually.",
+                };
+
                 plan.record_blocked(&change, reason);
                 continue;
             }

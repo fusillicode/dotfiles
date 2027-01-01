@@ -1,7 +1,7 @@
 ---
 source: crates/frs/tests/rsl_rewrite.rs
 expression: "&rewritten"
-input_file: crates/frs/tests/snapshots/item_ordering.rs
+input_file: crates/frs/tests/snapshots/item_ordering.rs.in
 ---
 //! Ordering preferences across production, test-only, macro, and source-boundary scopes.
 

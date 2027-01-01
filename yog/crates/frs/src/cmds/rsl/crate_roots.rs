@@ -23,7 +23,7 @@ pub struct CrateRoots {
     pub has_target_overrides: bool,
 }
 
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
 pub struct CargoTarget {
     pub workspace: PathBuf,
     pub package: String,

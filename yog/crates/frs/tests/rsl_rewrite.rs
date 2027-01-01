@@ -6,13 +6,7 @@ use std::process::Command;
 const INPUTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/snapshots");
 
 fn fixture_path(filename: &str) -> PathBuf {
-    let path = Path::new(INPUTS).join(filename);
-
-    if path.with_extension("rs.in").is_file() {
-        path.with_extension("rs.in")
-    } else {
-        path
-    }
+    Path::new(INPUTS).join(format!("{filename}.in"))
 }
 
 #[derive(Debug)]
@@ -27,8 +21,6 @@ enum Pipeline {
 #[case::log_message_case("log-message-case", "log_message_case")]
 #[case::blank_lines("blank-lines", "blank_lines")]
 #[case::item_ordering("item-ordering", "item_ordering")]
-#[case::call_qualification("call-qualification", "call_qualification")]
-#[case::import_aliasing("import-aliasing", "import_aliasing")]
 #[case::path_anchoring("path-anchoring", "path_anchoring")]
 #[case::visibility("visibility", "visibility")]
 #[case::early_return("early-return", "early_return")]
@@ -51,22 +43,7 @@ fn test_rsl_when_repeated_keeps_the_first_output(
 
     fs::write(directory.path().join("rustfmt.toml"), config).unwrap();
 
-    if matches!(rule, "path-anchoring" | "call-qualification" | "early-return") {
-        let crate_root = if rule == "call-qualification" {
-            fs::write(
-                directory.path().join("lib.rs"),
-                r#"
-                    #[path = "call_qualification.rs"]
-                    mod fixture;
-                "#,
-            )
-            .unwrap();
-
-            "lib"
-        } else {
-            name
-        };
-
+    if matches!(rule, "path-anchoring" | "early-return") {
         fs::write(
             directory.path().join("Cargo.toml"),
             format!(
@@ -76,7 +53,7 @@ fn test_rsl_when_repeated_keeps_the_first_output(
                     version = "0.1.0"
                     edition = "2024"
                     [lib]
-                    path = "{crate_root}.rs"
+                    path = "{name}.rs"
                     [workspace]
                 "#
             ),
@@ -202,8 +179,6 @@ fn test_rsl_when_rewriting_applies_edits_then_formats_and_spaces_once(#[case] op
 #[case::log_message_case("log-message-case")]
 #[case::blank_lines("blank-lines")]
 #[case::item_ordering("item-ordering")]
-#[case::call_qualification("call-qualification")]
-#[case::import_aliasing("import-aliasing")]
 #[case::path_anchoring("path-anchoring")]
 #[case::visibility("visibility")]
 #[case::early_return("early-return")]
@@ -487,119 +462,7 @@ fn test_rsl_when_paths_reach_the_crate_root_preserves_required_aliases_and_ancho
 }
 
 #[rstest::rstest]
-#[case::call_rewrite_leaves_a_single_grouped_parent_import(
-    r"pub struct Thing;
-mod inner {
-    use self::{super::Thing, utils::run};
-    fn check(_: Thing) {
-        run();
-    }
-    mod utils {
-        pub fn run() {}
-    }
-}
-",
-    r"pub struct Thing;
-mod inner {
-    use crate::Thing;
-    fn check(_: Thing) {
-        utils::run();
-    }
-    mod utils {
-        pub fn run() {}
-    }
-}
-"
-)]
-#[case::child_call_rewrite_frees_the_parent_alias(
-    r#"use std::fs::read_to_string as read;
-fn load() {
-    let _ = ["a"].map(read);
-}
-mod child {
-    use std::fs::read_to_string as read;
-    fn load() {
-        let _ = read("b");
-    }
-}
-"#,
-    r#"use std::fs::read_to_string;
-fn load() {
-    let _ = ["a"].map(read_to_string);
-}
-mod child {
-    use std::fs;
-
-    fn load() {
-        let _ = fs::read_to_string("b");
-    }
-}
-"#
-)]
-fn test_rsl_when_rewrites_expose_earlier_rules_stabilizes_in_one_invocation(
-    #[case] source: &str,
-    #[case] expected: &str,
-) {
-    let directory = tempfile::tempdir().unwrap();
-    let root = directory.path();
-    let path = root.join("lib.rs");
-
-    fs::write(
-        root.join("Cargo.toml"),
-        "[package]\nname='sample'\nversion='0.1.0'\nedition='2024'\n[lib]\npath='lib.rs'\n[workspace]\n",
-    )
-    .unwrap();
-
-    fs::write(root.join("rustfmt.toml"), "edition = '2024'\n").unwrap();
-    fs::write(&path, source).unwrap();
-
-    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
-    command.arg("rsl").arg(&path);
-
-    for _ in 0..2 {
-        let output = command.output().unwrap();
-
-        assert!(output.status.success(), "{output:?}");
-        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
-    }
-}
-
-#[test]
-fn test_rsl_when_rustfmt_expands_try_qualifies_the_exposed_call_in_one_run() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("input.rs");
-
-    fs::write(
-        directory.path().join("rustfmt.toml"),
-        "edition = '2024'\nuse_try_shorthand = true\n",
-    )
-    .unwrap();
-
-    fs::write(
-        &path,
-        r#"fn load() -> std::io::Result<()> { let _ = r#try!(std::fs::read("a")); Ok(()) }"#,
-    )
-    .unwrap();
-
-    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
-    command.args(["rsl", "--rules", "call-qualification"]).arg(&path);
-
-    let first = command.output().unwrap();
-    let rewritten = fs::read_to_string(&path).unwrap();
-    let second = command.output().unwrap();
-
-    assert!(first.status.success(), "{first:?}");
-    assert!(second.status.success(), "{second:?}");
-    assert_eq!(
-        rewritten,
-        "use std::fs;\nfn load() -> std::io::Result<()> {\n    let _ = fs::read(\"a\")?;\n\n    Ok(())\n}\n"
-    );
-    assert_eq!(fs::read_to_string(path).unwrap(), rewritten);
-}
-
-#[rstest::rstest]
 #[case::paths("path-anchoring", "use self::Child;")]
-#[case::calls("call-qualification", "fn run() { crate::run(); }")]
 fn test_rsl_when_an_unrelated_module_is_unreadable_only_fails_on_lookup(
     #[case] rule: &str,
     #[case] lookup: &str,
@@ -747,77 +610,6 @@ fn test_rsl_when_a_file_has_multiple_modules_only_anchors_agreed_paths() {
 
     assert_eq!(fs::read_to_string(&path).unwrap(), expected);
     assert_eq!(fs::read_to_string(&root).unwrap(), root_source);
-}
-
-#[rstest::rstest]
-#[case::multiple_occurrences(
-    r#"
-        #[path = "shared.rs"]
-        mod first;
-        #[path = "shared.rs"]
-        mod second;
-    "#,
-    "crate::first::helper"
-)]
-#[case::opaque_module_macro(
-    r#"
-        macro_rules! make_modules {
-            () => {};
-        }
-        make_modules!();
-        #[path = "shared.rs"]
-        mod first;
-    "#,
-    "helper"
-)]
-fn test_rsl_when_macros_or_shared_files_are_present_uses_visible_module_identity(
-    #[case] root_source: &str,
-    #[case] expected_call: &str,
-) {
-    let directory = tempfile::tempdir().unwrap();
-
-    fs::write(
-        directory.path().join("Cargo.toml"),
-        r#"
-            [package]
-            name = "uncertain-module-fixture"
-            version = "0.1.0"
-            edition = "2024"
-            [lib]
-            path = "lib.rs"
-            [workspace]
-        "#,
-    )
-    .unwrap();
-
-    fs::write(directory.path().join("lib.rs"), root_source).unwrap();
-    fs::write(directory.path().join("child.rs"), "").unwrap();
-
-    let path = directory.path().join("shared.rs");
-
-    let original = r"
-            mod child;
-
-            pub(crate) fn helper() {}
-
-            fn run() {
-                crate::first::helper();
-            }
-        ";
-
-    fs::write(&path, original).unwrap();
-
-    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
-        .args(["rsl", "--rules", "call-qualification"])
-        .arg(&path)
-        .output()
-        .unwrap();
-
-    assert!(output.status.success(), "{output:?}");
-
-    let expected = format!("\nmod child;\n\npub(crate) fn helper() {{}}\n\nfn run() {{\n    {expected_call}();\n}}\n");
-
-    assert_eq!(fs::read_to_string(path).unwrap(), expected);
 }
 
 #[test]
@@ -990,43 +782,6 @@ fn test_rsl_when_the_mode_is_invalid_rejects_it_without_writing(#[case] options:
          Reason: The change could remove comments inside the affected code.\n  \
          Help: Move or preserve the comments before making this change manually.\n"
 )]
-#[case::exported_alias(
-    "import-aliasing",
-    r"
-            pub use std::path::PathBuf as Buffer;
-        ",
-    "<file>:2:43: skipped [import-aliasing/exported-alias]: replace alias `Buffer` with `PathBuf`\n  \
-         Reason: Other code may depend on the name exported by this import.\n  \
-         Help: Keep this exported name unless its callers can also be updated.\n"
-)]
-#[case::module_import_capture(
-    "call-qualification",
-    r#"
-            fn other(value: &str) {
-                str::len(value);
-            }
-
-            fn run() {
-                std::str::from_utf8(b"x");
-            }
-        "#,
-    "<file>:7:17: skipped [call-qualification/import-capture]: replace `std::str::from_utf8` with `str::from_utf8`\n  \
-         Reason: Adding an import named `str` could change existing references.\n  \
-         Help: Check the existing references before introducing this module import.\n"
-)]
-#[case::module_import_external_references(
-    "call-qualification",
-    r#"
-            mod child;
-
-            fn run() {
-                std::fs::read_to_string("x");
-            }
-        "#,
-    "<file>:5:17: skipped [call-qualification/external-modules]: replace `std::fs::read_to_string` with `fs::read_to_string`\n  \
-         Reason: A child module in another file may observe the new module import.\n  \
-         Help: Check child-module references before introducing this import.\n"
-)]
 fn test_rsl_when_a_change_is_blocked_reports_its_exact_cause(
     #[case] rule: &str,
     #[case] source: &str,
@@ -1051,151 +806,4 @@ fn test_rsl_when_a_change_is_blocked_reports_its_exact_cause(
 
     assert_eq!(reported, expected);
     assert_eq!(output.stderr, Vec::<u8>::new());
-}
-
-#[rstest::rstest]
-#[case::module_alias(
-    "use std::fs as files;\nuse files::read;\nfn load(){let _=read(\"a\");}",
-    "use std::fs;\n\nfn load() {\n    let _ = fs::read(\"a\");\n}\n"
-)]
-#[case::occupied_module_name(
-    "use std::fs as files;\nuse files::read;\nfn load(){let _=read(\"a\");}\nmod fs {}",
-    "use std::fs as files;\n\nfn load() {\n    let _ = files::read(\"a\");\n}\nmod fs {}\n"
-)]
-#[case::callback(
-    "use std::fs::read_to_string as read_file;\nuse std::io::read_to_string;\nfn run(){let _=[\"a\"].map(read_file);let _=read_to_string(&b\"\"[..]);}",
-    "use std::fs::read_to_string;\nuse std::io;\n\nfn run() {\n    let _ = [\"a\"].map(read_to_string);\n    let _ = io::read_to_string(&b\"\"[..]);\n}\n"
-)]
-#[case::uppercase_alias(
-    "use std::fs::read as Read;\nfn load(){let _=Read(\"a\");}",
-    "use std::fs;\n\nfn load() {\n    let _ = fs::read(\"a\");\n}\n"
-)]
-#[case::both_directions(
-    "use std::fs::read_to_string as ReadFile;\nuse std::io::read_to_string;\nfn run(){let _=ReadFile(\"file\");let _=read_to_string(&b\"\"[..]);}",
-    "use std::fs;\nuse std::io;\n\nfn run() {\n    let _ = fs::read_to_string(\"file\");\n    let _ = io::read_to_string(&b\"\"[..]);\n}\n"
-)]
-#[case::required_by_new_import(
-    "use std::sync as threads;\nuse threads::mpsc::channel;\nfn load(){let _=channel::<i32>();}",
-    "use std::sync as threads;\nuse threads::mpsc;\n\nfn load() {\n    let _ = mpsc::channel::<i32>();\n}\n"
-)]
-#[case::shadowed_call(
-    "use std::fs as files;\nuse files::read;\nfn load(){struct files;let _=read(\"a\");}",
-    "use files::read;\nuse std::fs as files;\nfn load() {\n    struct files;\n    let _ = read(\"a\");\n}\n"
-)]
-#[case::grouped_import(
-    "use std::fs as files;\nuse files::{read, write};\nfn load(){let _=read(\"a\");let _=write(\"a\", \"b\");}",
-    "use std::fs;\n\nfn load() {\n    let _ = fs::read(\"a\");\n    let _ = fs::write(\"a\", \"b\");\n}\n"
-)]
-#[case::cycle_keeps_only_the_conflicting_sites(
-    "use crate::outer::task::task as Task;\nuse std::fs::read as Read;\nfn run(){Task();let _=Read(\"a\");}\nmod outer{pub mod task{pub fn task(){}}}",
-    "use crate::outer::task::task as Task;\nuse std::fs;\n\nfn run() {\n    Task();\n    let _ = fs::read(\"a\");\n}\nmod outer {\n    pub mod task {\n        pub fn task() {}\n    }\n}\n"
-)]
-#[case::constructor(
-    "use std::option::Option::Some as make;\nfn run(){let _=make(3);}",
-    "use std::option::Option::Some;\nfn run() {\n    let _ = Some(3);\n}\n"
-)]
-#[case::macro_reference(
-    "use std::fs::read as Read;\nfn load(){let _=Read(\"a\");let _=stringify!(Read);}",
-    "use std::fs::read as Read;\nfn load() {\n    let _ = Read(\"a\");\n    let _ = stringify!(Read);\n}\n"
-)]
-#[case::exported_alias(
-    "pub use std::fs as files;\nuse files::read;\nfn load(){let _=read(\"a\");}",
-    "pub use std::fs as files;\n\nfn load() {\n    let _ = files::read(\"a\");\n}\n"
-)]
-fn test_rsl_when_aliases_and_calls_interact_finishes_in_one_write(
-    #[case] source: &str,
-    #[case] expected: &str,
-    #[values(&[] as &[&str], &["--rules", "import-aliasing,call-qualification"])] options: &[&str],
-) {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("lib.rs");
-    fs::write(&path, source).unwrap();
-    fs::write(directory.path().join("rustfmt.toml"), "edition = '2024'\n").unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
-    command.arg("rsl").args(options).arg(&path);
-
-    for _ in 0..2 {
-        let output = command.output().unwrap();
-
-        assert!(output.status.success(), "{output:?}");
-        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
-    }
-}
-
-#[rstest::rstest]
-#[case::independent(
-    "use std::fs::read;",
-    "use std::fs;\n\nfn load() {\n    let _ = fs::read(\"a\");\n}\n",
-    "    use std::fs;\n\n    fn load() {\n        let _ = fs::read(\"b\");\n    }\n"
-)]
-#[case::parent_import(
-    "use super::read;",
-    "use std::fs::read;\nfn load() {\n    let _ = read(\"a\");\n}\n",
-    "\n    fn load() {\n        let _ = super::read(\"b\");\n    }\n"
-)]
-#[case::parent_glob(
-    "use super::*;",
-    "use std::fs::read;\nfn load() {\n    let _ = read(\"a\");\n}\n",
-    "    use super::*;\n    fn load() {\n        let _ = read(\"b\");\n    }\n"
-)]
-fn test_rsl_when_parent_and_child_call_the_same_name_preserves_only_needed_imports(
-    #[case] child_import: &str,
-    #[case] parent: &str,
-    #[case] child: &str,
-    #[values(&[] as &[&str], &["--rules", "call-qualification"])] options: &[&str],
-) {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("lib.rs");
-
-    let source = format!(
-        "use std::fs::read;\nfn load(){{let _=read(\"a\");}}\nmod child {{\n    {child_import}\n    fn load(){{let _=read(\"b\");}}\n}}"
-    );
-
-    fs::write(&path, source).unwrap();
-    let expected = format!("{parent}mod child {{\n{child}}}\n");
-    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
-    command.arg("rsl").args(options).arg(&path);
-
-    for _ in 0..2 {
-        let output = command.output().unwrap();
-
-        assert!(output.status.success(), "{output:?}");
-        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
-    }
-}
-
-#[test]
-fn test_rsl_when_reporting_multiple_rules_inspects_the_same_snapshot() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("input.rs");
-    let source = "use std::fs::read_to_string as read;\nfn run() { read(\"x\"); }\n";
-    fs::write(&path, source).unwrap();
-
-    let output = Command::new(env!("CARGO_BIN_EXE_frs"))
-        .args([
-            "rsl",
-            "--mode",
-            "report",
-            "--verbose",
-            "--rules",
-            "import-aliasing,call-qualification",
-        ])
-        .arg(&path)
-        .output()
-        .unwrap();
-
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(fs::read_to_string(&path).unwrap(), source);
-
-    let reported = String::from_utf8(output.stdout)
-        .unwrap()
-        .replace(path.to_str().unwrap(), "<file>");
-
-    assert_eq!(
-        reported,
-        "<file>:1:32: available [import-aliasing]: replace alias `read` with `read_to_string`\n  \
-             Help: Run with --mode write to apply this change.\n\
-             <file>:2:12: available [call-qualification]: replace `read` with `fs::read_to_string`\n  \
-             Help: Run with --mode write to apply this change.\n",
-    );
 }

@@ -157,7 +157,7 @@ pub fn process_files(
     }
 
     if matches!(mode, Mode::Write) {
-        rewrite(&mut processed, &mut project)?;
+        rewrite(&mut processed.iter_mut().collect::<Vec<_>>(), &mut project)?;
     }
 
     let mut compiler = match driver {
@@ -201,7 +201,7 @@ pub fn process_files(
     Ok((reports, incomplete))
 }
 
-fn rewrite(files: &mut [ProcessedFile], project: &mut ProjectContext) -> rootcause::Result<()> {
+fn rewrite(files: &mut [&mut ProcessedFile], project: &mut ProjectContext) -> rootcause::Result<()> {
     for pass in 0..=MAX_PASSES {
         let mut pending = Vec::new();
 
@@ -209,7 +209,7 @@ fn rewrite(files: &mut [ProcessedFile], project: &mut ProjectContext) -> rootcau
             file.apply_rules(file.rules.before_rustfmt(), project)?;
 
             if pass == 0 || file.spacing_changed || !project.matches_snapshot(file) {
-                pending.push(file);
+                pending.push(&mut **file);
             }
         }
 
@@ -257,7 +257,15 @@ fn compiler_pass(
         return Ok(pass);
     }
 
-    for _ in 0..MAX_PASSES {
+    // Compiler rules re-resolve imports between edits. Allow each selected
+    // rule its first pass in addition to the usual stabilization retries.
+    let rules = files
+        .iter()
+        .map(|file| file.rules.dylint().count())
+        .max()
+        .unwrap_or_default();
+
+    for _ in 0..MAX_PASSES.saturating_add(rules.saturating_sub(1)) {
         project.ensure_unchanged()?;
         let changes = apply_compiler_edits(files, project, &pass)?;
 
@@ -271,10 +279,8 @@ fn compiler_pass(
             .filter_map(|(index, file)| changes.contains_key(&index).then_some(file))
             .collect();
 
-        if let Err(error) = project
-            .ensure_unchanged()
-            .and_then(|()| format_pending(&mut pending, project))
-        {
+        // Removing a grouped import can expose a relative path to a source rule.
+        if let Err(error) = rewrite(&mut pending, project) {
             // None of the compiler edits have been validated yet.
             restore_unchecked(files, project, &pass, &mut CompilerPass::default(), changes)
                 .map_err(|failure| failure.attach(error.to_string()))?;
@@ -286,10 +292,12 @@ fn compiler_pass(
         let mut next = check_targets(files, project, driver);
         restore_unchecked(files, project, &pass, &mut next, changes)?;
 
-        let complete = next.incomplete.is_empty();
+        // An unrelated target that was already incomplete must not prevent
+        // the next rule from running on a successfully rechecked file.
+        let lost_coverage = next.incomplete.keys().any(|key| !pass.incomplete.contains_key(key));
         pass = next;
 
-        if !complete {
+        if lost_coverage {
             break;
         }
     }
@@ -316,7 +324,9 @@ fn restore_unchecked(
             .get(&file.canonical)
             .zip(current.checked.get(&file.canonical));
 
-        if coverage.is_some_and(|(before, after)| before.covered.is_subset(&after.covered)) {
+        if coverage.is_some_and(|(before, after)| {
+            before.placements == after.placements && before.covered.is_subset(&after.covered)
+        }) {
             continue;
         }
 
@@ -341,11 +351,11 @@ fn restore_unchecked(
 
 fn check_targets(files: &[ProcessedFile<'_>], project: &mut ProjectContext, driver: &Driver) -> CompilerPass {
     let mut result = CompilerPass::default();
-    let mut targets = BTreeMap::<CargoTarget, Vec<&ProcessedFile<'_>>>::new();
+    let mut targets = BTreeMap::<CargoTarget, Vec<_>>::new();
 
     for file in files.iter().filter(|file| file.rules.has_dylint()) {
         match project.cargo_target(&file.canonical) {
-            Ok(target) => targets.entry(target).or_default().push(file),
+            Ok((target, count)) => targets.entry(target).or_default().push((file, count)),
             Err(error) => {
                 record_incomplete(
                     &mut result.incomplete,
@@ -362,7 +372,7 @@ fn check_targets(files: &[ProcessedFile<'_>], project: &mut ProjectContext, driv
     for (target, files) in &targets {
         let selection = files
             .iter()
-            .map(|file| (file.canonical.as_path(), file.rules.dylint().collect()))
+            .map(|(file, _)| (file.canonical.as_path(), file.rules.dylint().collect()))
             .collect();
 
         let key = (&target.workspace, target.batch_selector(&project.targets));
@@ -376,8 +386,20 @@ fn check_targets(files: &[ProcessedFile<'_>], project: &mut ProjectContext, driv
 
         match driver.check(&batch) {
             Ok(mut checked) => {
-                for file in files {
+                for &(file, count) in files {
                     let mut check = checked.remove(&file.canonical).unwrap_or_default();
+
+                    if count > 1 && count != check.placements {
+                        record_incomplete(
+                            &mut result.incomplete,
+                            &file.path,
+                            file.rules.dylint(),
+                            "The compiler did not confirm every module placement of the shared file",
+                        );
+
+                        continue;
+                    }
+
                     let missing = file.rules.dylint().filter(|rule| !check.covered.contains(rule.id));
 
                     record_incomplete(
@@ -400,7 +422,7 @@ fn check_targets(files: &[ProcessedFile<'_>], project: &mut ProjectContext, driv
             Err(error) => {
                 let reason = error.to_string();
 
-                for file in files {
+                for (file, _) in files {
                     record_incomplete(&mut result.incomplete, &file.path, file.rules.dylint(), &reason);
                 }
             }
@@ -702,23 +724,28 @@ impl ProjectContext {
         })
     }
 
-    fn cargo_target(&mut self, path: &Path) -> rootcause::Result<CargoTarget> {
+    fn cargo_target(&mut self, path: &Path) -> rootcause::Result<(CargoTarget, usize)> {
         let manifest = crate_roots::manifest_for(path);
 
         if let Some(error) = manifest.as_ref().and_then(|path| self.metadata_errors.get(path)) {
             return Err(report!("Could not determine the owning Cargo target").attach(error.to_string()));
         }
 
-        let root = {
+        let (root, count) = {
             let mut roots = self.modules()?.crate_roots(path);
             let root = roots.next().ok_or_else(|| report!("No owning Cargo target"))?;
 
-            // A suggestion from one placement can silently bind to another item in the other.
-            if roots.next().is_some() {
-                return Err(report!("The file is loaded in multiple module scopes"));
+            let mut count = 1_usize;
+
+            for other in roots {
+                if other != root {
+                    return Err(report!("More than one Cargo target owns the file"));
+                }
+
+                count = count.saturating_add(1);
             }
 
-            root.to_owned()
+            (root.to_owned(), count)
         };
 
         let mut targets = self.targets.iter().filter(|target| target.root == root);
@@ -728,7 +755,7 @@ impl ProjectContext {
             return Err(report!("More than one Cargo target owns the file"));
         }
 
-        Ok(target.clone())
+        Ok((target.clone(), count))
     }
 
     fn modules(&mut self) -> rootcause::Result<&ModuleGraph> {

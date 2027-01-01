@@ -7,9 +7,9 @@
 //! Embed one Markdown file per rule. Its first line is the summary for `rsl list`.
 
 use blank_lines_rule::BlankLinesRule;
-use call_qualification_rule::CallQualificationRule;
+use call_qualification_registration::CALL_QUALIFICATION_RULE;
 use early_return_rule::EarlyReturnRule;
-use import_aliasing_rule::ImportAliasingRule;
+use import_aliasing_registration::IMPORT_ALIASING_RULE;
 use item_ordering_rule::ItemOrderingRule;
 use item_qualification_registration::ITEM_QUALIFICATION_RULE;
 use message_case_rule::MessageCaseRule;
@@ -22,10 +22,11 @@ use crate::cmds::rsl::analysis::RulePlan;
 use crate::cmds::rsl::engine::FileContext;
 
 mod blank_lines_rule;
-mod call_qualification_rule;
-mod common;
+#[path = "rules/call_qualification_rule/registration.rs"]
+mod call_qualification_registration;
 mod early_return_rule;
-mod import_aliasing_rule;
+#[path = "rules/import_aliasing_rule/registration.rs"]
+mod import_aliasing_registration;
 mod item_ordering_rule;
 #[path = "rules/item_qualification_rule/registration.rs"]
 mod item_qualification_registration;
@@ -64,11 +65,11 @@ pub struct DylintRule {
     pub lint: &'static str,
 }
 
-/// Registry order resolves paths and aliases before imports and calls, then orders the resulting items.
+// Compiler rules run in this order on each file. Qualifying calls can remove aliases.
 static RULES: &[Rule] = &[
     Rule::Source(&PathAnchoringRule),
-    Rule::Source(&ImportAliasingRule),
-    Rule::Source(&CallQualificationRule::Standalone),
+    CALL_QUALIFICATION_RULE,
+    IMPORT_ALIASING_RULE,
     ITEM_QUALIFICATION_RULE,
     Rule::Source(&VisibilityRule),
     Rule::Source(&ItemOrderingRule),
@@ -100,22 +101,7 @@ pub enum SelectedRules {
 
 impl SelectedRules {
     pub fn before_rustfmt(&self) -> impl Iterator<Item = &'static dyn SourceRule> + '_ {
-        let selected = |id| self.iter().any(|rule| rule.id() == id);
-        let calls = CallQualificationRule::Standalone.id();
-        let aliases = ImportAliasingRule.id();
-        let pair = selected(aliases) && selected(calls);
-
-        self.source().filter_map(move |rule| {
-            if rule.id() == BLANK_LINES_RULE.id() || (pair && rule.id() == aliases) {
-                return None;
-            }
-
-            if pair && rule.id() == calls {
-                return Some(&CallQualificationRule::WithAliases as &dyn SourceRule);
-            }
-
-            Some(rule)
-        })
+        self.source().filter(|rule| rule.id() != BLANK_LINES_RULE.id())
     }
 
     pub fn source(&self) -> impl Iterator<Item = &'static dyn SourceRule> + '_ {

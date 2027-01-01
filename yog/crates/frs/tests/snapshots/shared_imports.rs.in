@@ -1,0 +1,9 @@
+use std::path::PathBuf as Location;
+
+pub fn exists(path: Location) -> bool {
+    std::fs::metadata(path).is_ok()
+}
+
+pub mod nested {
+    pub fn wait(_: std::time::Duration) {}
+}

@@ -366,7 +366,7 @@ impl<'ast> Visit<'ast> for Candidates<'ast> {
     fn visit_expr_const(&mut self, _: &'ast ExprConst) {}
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 enum Position {
     Statement,
     FinalStatement,

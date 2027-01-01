@@ -1,12 +1,65 @@
 ---
-source: crates/frs/tests/rsl_rewrite.rs
-expression: "&rewritten"
-input_file: crates/frs/tests/snapshots/call_qualification.rs
+source: crates/frs/tests/rsl_dylint.rs
+expression: rewritten
+input_file: crates/frs/tests/snapshots/call_qualification.rs.in
 ---
-//! Source rewrites and conservative skips for call-qualification.
+//! Compiler rewrites and conservative skips for call-qualification.
+
+#![feature(register_tool, f16, f128)]
+#![register_tool(tools)]
+#![allow(warnings)]
+
+extern crate self as facade;
+extern crate self as local;
+extern crate self as other;
+extern crate self as rootcause;
+extern crate self as unknown;
+pub use std::fs;
+pub use std::mem;
+pub use std::mem::drop;
+pub struct Thing;
+pub fn helper() {}
+pub fn report(_: &str) {}
+pub mod elsewhere {
+    pub fn helper() {}
+}
+pub mod trace {
+    pub fn call() {}
+}
+pub mod helpers {
+    pub fn call() {}
+}
+pub mod parent {
+    pub fn run() {}
+    pub mod nested {
+        pub fn run() {}
+    }
+}
+macro_rules! generate_bindings {
+    () => {};
+}
+macro_rules! make_bindings {
+    () => {};
+}
+macro_rules! observe {
+    ($name:ident) => {};
+}
+macro_rules! assert_that {
+    ($($t:tt)*) => {};
+}
+macro_rules! arbitrary_macro {
+    () => {};
+}
+macro_rules! generated_expression {
+    () => {
+        1
+    };
+}
 
 pub mod same_module_calls {
-    mod child;
+    use crate::elsewhere;
+
+    mod child {}
 
     fn helper<T>() {}
 
@@ -16,16 +69,16 @@ pub mod same_module_calls {
     }
 
     fn recursive() {
-        recursive();
+        crate::same_module_calls::recursive();
     }
 
     fn parameter_shadow(helper: fn()) {
         self::helper::<u8>();
-        crate::fixture::same_module_calls::helper::<u8>();
+        crate::same_module_calls::helper::<u8>();
     }
 
     fn local_shadow() {
-        helper::<u8>();
+        self::helper::<u8>();
         let helper = || ();
         self::helper::<u8>();
     }
@@ -50,12 +103,12 @@ pub mod same_module_calls {
             value: u8,
         }
 
-        helper::<u8>();
+        self::helper::<u8>();
     }
 
     fn macro_invocation() {
         generate_bindings!();
-        helper::<u8>();
+        self::helper::<u8>();
     }
 
     fn preserved_comment() {
@@ -63,7 +116,7 @@ pub mod same_module_calls {
     }
 
     fn different_module() {
-        crate::elsewhere::helper();
+        elsewhere::helper();
     }
 
     mod nested {
@@ -91,10 +144,10 @@ pub mod source_visible_macros {
     fn helper() {}
 
     fn assertions() {
-        test_that::assert_that!(true, eq(true));
+        assert_that!(true, eq(true));
 
-        helper();
-        helper();
+        self::helper();
+        crate::source_visible_macros::helper();
     }
 
     fn visible_shadow(helper: fn()) {
@@ -104,27 +157,26 @@ pub mod source_visible_macros {
 
     fn visible_token_use() {
         observe!(discard);
-        mem::drop(1);
+        discard(1);
     }
 }
 
 pub mod visible_attribute_qualifier {
-    #[trace::instrument]
+    use facade::trace;
+    #[tools::trace::instrument]
     fn observed() {}
 
     fn run() {
-        facade::trace::call();
+        trace::call();
     }
 }
 
 pub mod written_attribute_uses {
-    use facade::drop as attribute_on_import;
-    use facade::drop as attribute_on_module;
 
-    #[attribute_on_import]
+    #[tools::attribute_on_import]
     use other::Thing;
 
-    #[attribute_on_module]
+    #[tools::attribute_on_module]
     mod child {}
 
     fn run() {
@@ -141,68 +193,68 @@ pub mod attribute_macro_calls {
 
     #[test]
     fn builtin_test() {
-        helper();
+        self::helper();
     }
 
-    #[tokio::test]
+    #[tools::tokio::test]
     async fn async_test() {
         helper();
         helper();
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[tools::tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn configured_async_test() {
         helper();
     }
 
-    #[tokio::test]
+    #[tools::tokio::test]
     async fn shadowed_test() {
         let helper = || ();
         self::helper();
     }
 
-    #[tokio::test]
+    #[tools::tokio::test]
     async fn unknown_block_macro() {
         make_bindings!();
-        helper();
+        self::helper();
     }
 
-    #[tokio::test]
-    #[make_bindings]
+    #[tools::tokio::test]
+    #[tools::make_bindings]
     async fn mixed_attributes() {
         helper();
     }
 
     #[test]
-    #[make_bindings]
+    #[tools::make_bindings]
     fn builtin_with_unknown_attribute() {
-        helper();
+        self::helper();
     }
 
-    #[other::test]
+    #[tools::other::test]
     fn test_named_function_with_unknown_attribute() {
         helper();
     }
 
-    #[other::tokio::test]
+    #[tools::other::tokio::test]
     async fn qualified_attribute_path() {
         helper();
     }
 
-    #[custom_attribute]
+    #[tools::custom_attribute]
     fn unknown_attribute_with_shadow(helper: fn()) {
         self::helper();
     }
 
-    #[custom_attribute]
+    #[tools::custom_attribute]
     fn nested_attributes() {
-        #[another_attribute]
+        #[tools::another_attribute]
         fn nested() {}
 
         helper();
     }
 
-    #[custom_attribute]
+    #[tools::custom_attribute]
     async fn rewrite_imports() {
         mem::drop(1);
         fs::read_to_string("x");
@@ -211,8 +263,8 @@ pub mod attribute_macro_calls {
 }
 
 pub mod attribute_function_import {
-    use facade::drop;
-    #[drop]
+
+    #[tools::drop]
     fn run() {
         facade::drop(1);
     }
@@ -244,7 +296,7 @@ pub mod block_glob {
     use std::env::current_dir as current_dir_block_glob;
     fn run() {
         use local::*;
-        current_dir_block_glob(".");
+        current_dir_block_glob();
     }
 }
 
@@ -360,30 +412,28 @@ pub mod external_crate_and_function_import {
 }
 
 pub mod external_crate_qualifier {
-    use rootcause::report;
 
-    mod child;
+    mod child {}
     fn run() {
-        report("failure");
+        rootcause::report("failure");
     }
 }
 
 pub mod external_import_insertion {
-    use std::mem::drop as discard;
+    use std::mem;
 
-    mod child;
+    mod child {}
     fn run() {
-        discard(1);
+        mem::drop(1);
     }
 }
 
 pub mod external_references {
     use std::mem;
-    use std::mem::drop as drop_external_references;
 
-    mod child;
+    mod child {}
     fn run() {
-        drop_external_references(1);
+        mem::drop(1);
     }
 }
 
@@ -405,10 +455,10 @@ pub mod glob {
 }
 
 pub mod glob_could_capture_module {
-    use std::fs::read_to_string;
+
     use unknown::*;
     fn run() {
-        read_to_string("x");
+        fs::read_to_string("x");
     }
 }
 
@@ -545,11 +595,10 @@ pub mod local_let {
 }
 
 pub mod macro_bindings {
-    use std::mem;
-
+    use std::mem::drop as drop_macro_bindings;
     fn run() {
         make_bindings!();
-        mem::drop(1);
+        drop_macro_bindings(1);
     }
 }
 
@@ -570,7 +619,7 @@ pub mod macro_shadowed_remaining_reference {
     }
     pub fn run() {
         let _ = mem::size_of::<u8>();
-        mem::drop(String::new());
+        discard(String::new());
     }
 }
 
@@ -605,9 +654,9 @@ pub mod module_name_binding {
 
 pub mod nested_attribute_function_reference {
     use facade::drop as drop_nested_attribute_function_reference;
-    #[keep(nested(drop_nested_attribute_function_reference))]
+    #[tools::keep(nested(drop_nested_attribute_function_reference))]
     fn run() {
-        facade::drop(1);
+        drop_nested_attribute_function_reference(1);
     }
 }
 
@@ -640,7 +689,7 @@ pub mod nested_item_function {
 pub mod opaque_attribute_reference {
     use std::mem;
 
-    #[make_reference]
+    #[tools::make_reference]
     fn other() {}
     fn run() {
         mem::drop(1);
@@ -748,8 +797,9 @@ pub mod retain_grouped_type {
 }
 
 pub mod retain_nested_group_reference {
+    use std::fs::File;
     use std::mem;
-    use std::{fs::File, mem::size_of};
+    use std::mem::size_of;
     fn run(_: File) {
         let f = size_of::<u8>;
         mem::drop(1);
@@ -777,7 +827,7 @@ pub mod self_import {
     }
 
     mod helpers {
-        fn call() {}
+        pub fn call() {}
     }
 }
 
@@ -802,7 +852,7 @@ pub mod shared_function_and_module {
 }
 
 mod shortened_calls {
-    //! Source rewrites and conservative skips for call-qualification.
+    use crate::parent;
 
     pub mod associated {
         use std::path::PathBuf;
@@ -847,7 +897,7 @@ mod shortened_calls {
 
     pub mod generated_type_bindings {
         use std::fs;
-        #[derive(MakeBindings)]
+        #[tools::derive(MakeBindings)]
         struct Input;
         fn run() {
             fs::read_to_string("x");
@@ -855,8 +905,8 @@ mod shortened_calls {
     }
 
     pub mod impl_type_parameter {
-        struct Reader;
-        impl<fs> Reader {
+        struct Reader<fs>(fs);
+        impl<fs> Reader<fs> {
             fn run() {
                 std::fs::read_to_string("x");
             }
@@ -870,27 +920,27 @@ mod shortened_calls {
             };
         }
         mod child {
-            use std::fs;
             fn run() {
                 println!();
-                fs::read_to_string("x");
+                std::fs::read_to_string("x");
             }
         }
     }
 
     pub mod macro_from_glob {
         use std::fs;
+
         use unknown::*;
         fn run() {
             std::println!("reading");
-            fs::read_to_string("x");
+            std::fs::read_to_string("x");
         }
     }
 
     pub mod macro_qualifier_capture {
         fn run() {
             std::println!("reading");
-            facade::std::call();
+            facade::trace::call();
         }
     }
 
@@ -903,7 +953,7 @@ mod shortened_calls {
 
     pub mod opaque_attribute_beside_known_module {
         use std::fs;
-        #[make_bindings]
+        #[tools::make_bindings]
         fn other() {}
         fn run() {
             fs::read_to_string("x");
@@ -911,10 +961,9 @@ mod shortened_calls {
     }
 
     pub mod opaque_macro {
-        use std::fs;
         fn run() {
             make_bindings!();
-            fs::read_to_string("x");
+            std::fs::read_to_string("x");
         }
     }
 
@@ -937,7 +986,7 @@ mod shortened_calls {
 
     pub mod procedural_attribute {
         use std::fs;
-        #[make_bindings]
+        #[tools::make_bindings]
         fn run() {
             fs::read_to_string("x");
         }
@@ -971,15 +1020,18 @@ mod shortened_calls {
             inner::call();
         }
         mod helpers {
-            mod inner {
-                fn call() {}
+            pub mod inner {
+                pub fn call() {}
             }
         }
     }
 
     pub mod shadowed_source_prefix {
         fn run() {
-            mod std {}
+            mod std {
+                pub use ::std::fs;
+            }
+
             std::fs::read_to_string("x");
         }
     }
@@ -997,6 +1049,7 @@ mod shortened_calls {
     }
 
     pub mod short_module {
+        use std::fs;
         fn run() {
             fs::read_to_string("x");
         }
@@ -1021,12 +1074,12 @@ mod shortened_calls {
     }
 
     pub mod shorten_with_external_module {
-        use std::mem::drop;
+        use std::mem;
 
-        mod child;
+        mod child {}
         fn run() {
-            drop(1);
-            std::mem::size_of::<u8>();
+            mem::drop(1);
+            mem::size_of::<u8>();
         }
     }
 
@@ -1101,10 +1154,10 @@ pub mod unrelated_macro {
 }
 
 pub mod unresolved_imports {
-    use std::mem::drop as drop_unresolved_imports;
+
     use unknown::*;
     fn run() {
-        drop_unresolved_imports(1);
+        mem::drop(1);
     }
 }
 
@@ -1119,14 +1172,14 @@ pub mod value_declaration_and_module_import {
 }
 
 pub mod conditional_explicit_imports {
-    use crate::fixture::conditional_target;
-    use std::fs;
     #[cfg(unix)]
     use std::os::unix::process::CommandExt;
 
+    use crate::conditional_target;
+
     fn run() {
         conditional_target::selected();
-        fs::read_to_string("x");
+        std::fs::read_to_string("x");
     }
 }
 
@@ -1135,11 +1188,12 @@ pub mod conditional_target {
 }
 
 pub mod conditional_name_collision {
+    use std::mem;
+
     #[cfg(not(unix))]
     use another::fs;
     #[cfg(unix)]
     use other::fs;
-    use std::mem;
 
     fn run() {
         std::fs::read_to_string("x");

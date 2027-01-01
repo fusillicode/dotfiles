@@ -86,10 +86,12 @@ pub struct Scope {
     modules: HashSet<String>,
     generated: HashSet<String>,
     references: HashSet<String>,
+    uses: HashMap<String, usize>,
     imports: HashSet<String>,
     resolved: HashMap<DefId, Vec<String>>,
     has_glob: bool,
     uninspected_child: bool,
+    child_names: HashSet<String>,
     locals: Vec<LocalScope>,
     type_params: Vec<String>,
     conditional: bool,
@@ -252,7 +254,11 @@ impl Scope {
         }
 
         if uses.glob {
-            self.references.extend(uses.names);
+            self.references.extend(uses.names.iter().cloned());
+        }
+
+        if uses.glob || uses.names.contains("super") || uses.names.contains("crate") {
+            self.child_names.extend(uses.names);
         }
 
         true
@@ -285,26 +291,65 @@ impl Scope {
         !self.imports.contains(name)
     }
 
+    fn record_use(&mut self, name: String) {
+        let count = self.uses.entry(name.clone()).or_default();
+        *count = count.saturating_add(1);
+        self.references.insert(name);
+    }
+
+    fn record_opaque(&mut self, tokens: &proc_macro2::TokenStream) {
+        for word in tokens
+            .to_string()
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|s| !s.is_empty())
+        {
+            let count = self.uses.entry(word.to_owned()).or_default();
+            *count = count.saturating_add(1);
+        }
+    }
+
+    pub fn uses(&self, name: &str) -> usize {
+        self.uses.get(name).copied().unwrap_or_default()
+    }
+
+    pub fn child_may_use(&self, name: &str) -> bool {
+        self.uninspected_child || self.child_names.contains(name)
+    }
+
+    pub fn local_shadows(&self, name: &str, offset: usize) -> bool {
+        self.locals
+            .iter()
+            .any(|local| local.range.contains(&offset) && (local.opaque || local.bindings.contains(name)))
+    }
+
+    pub fn can_rename(&self, alias: &str, name: &str) -> bool {
+        !self.child_may_use(alias)
+            && !self.child_names.contains(name)
+            && self.needs_import(name)
+            && self.uses(name) == 0
+            && self.can_shorten(name, name, 0)
+    }
+
     pub fn imported_names(&self, definition: DefId) -> &[String] {
         self.resolved.get(&definition).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn can_reference(&self, name: &str, root: &str, offset: usize) -> bool {
+        !self.generated.contains(name)
+            && !self.current.blocks(name, root)
+            && !self
+                .locals
+                .iter()
+                .any(|local| local.range.contains(&offset) && local.blocks(name, root))
     }
 
     pub fn can_shorten(&self, name: &str, path: &str, offset: usize) -> bool {
         let root = path.split("::").next().unwrap_or(path);
 
-        if root == "self"
-            || self.modules.contains(name)
-            || self.generated.contains(name)
-            || self.current.blocks(name, root)
-            || self
-                .locals
-                .iter()
-                .any(|local| local.range.contains(&offset) && local.blocks(name, root))
-        {
-            return false;
-        }
-
-        self.imports.contains(name) || (!self.uninspected_child && !self.references.contains(name))
+        root != "self"
+            && !self.modules.contains(name)
+            && self.can_reference(name, root, offset)
+            && (self.imports.contains(name) || (!self.uninspected_child && !self.references.contains(name)))
     }
 
     pub fn relative_import<'a>(&self, path: &'a str) -> Option<&'a str> {
@@ -326,7 +371,8 @@ impl Scope {
         match tree {
             syn::UseTree::Path(path) => {
                 if parent.is_none() {
-                    self.references.insert(path.ident.unraw().to_string());
+                    let name = path.ident.unraw().to_string();
+                    self.record_use(name);
                 }
 
                 self.imports(Some(&path.ident), &path.tree);
@@ -440,6 +486,11 @@ impl<'ast> Visit<'ast> for Scope {
 
     fn visit_attribute(&mut self, attribute: &'ast syn::Attribute) {
         self.conditional |= attribute.path().is_ident("cfg") || attribute.path().is_ident("cfg_attr");
+
+        if let syn::Meta::List(list) = &attribute.meta {
+            self.record_opaque(&list.tokens);
+        }
+
         visit::visit_attribute(self, attribute);
     }
 
@@ -451,7 +502,8 @@ impl<'ast> Visit<'ast> for Scope {
         if path.leading_colon.is_none()
             && let Some(segment) = path.segments.first()
         {
-            self.references.insert(segment.ident.unraw().to_string());
+            let name = segment.ident.unraw().to_string();
+            self.record_use(name);
         }
 
         for segment in &path.segments {
@@ -469,6 +521,7 @@ impl<'ast> Visit<'ast> for Scope {
     }
 
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        self.record_opaque(&mac.tokens);
         let delimiter = mac.delimiter.span();
 
         self.macro_arguments
@@ -490,6 +543,21 @@ struct ChildUses {
 }
 
 impl<'ast> Visit<'ast> for ChildUses {
+    fn visit_path(&mut self, path: &'ast syn::Path) {
+        // Only the root of a qualified path can come from the parent scope.
+        if let Some(first) = path.segments.first()
+            && !matches!(first.ident.to_string().as_str(), "super" | "crate" | "self")
+        {
+            self.visit_ident(&first.ident);
+
+            for segment in &path.segments {
+                self.visit_path_arguments(&segment.arguments);
+            }
+        } else {
+            visit::visit_path(self, path);
+        }
+    }
+
     fn visit_use_glob(&mut self, _: &'ast syn::UseGlob) {
         self.glob = true;
     }

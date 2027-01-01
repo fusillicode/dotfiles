@@ -30,6 +30,7 @@ pub type Checks = BTreeMap<PathBuf, CheckedFile>;
 
 #[derive(Default)]
 pub struct CheckedFile {
+    pub placements: usize,
     pub covered: BTreeSet<&'static str>,
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -203,7 +204,7 @@ impl Driver {
 
     fn collect(json: &str, batch: &Batch<'_>) -> rootcause::Result<Checks> {
         let mut artifacts = BTreeSet::new();
-        let mut checked = Checks::new();
+        let mut placements = BTreeMap::<PathBuf, BTreeMap<String, CheckedFile>>::new();
 
         for event in json.lines().filter_map(|line| serde_json::from_str::<Event>(line).ok()) {
             match event {
@@ -229,11 +230,23 @@ impl Driver {
                         continue;
                     };
 
+                    let module = message
+                        .children
+                        .iter()
+                        .find_map(|child| child.message.strip_prefix("rsl module "))
+                        .unwrap_or_default();
+
+                    let file = placements
+                        .entry(path.clone())
+                        .or_default()
+                        .entry(module.to_owned())
+                        .or_default();
+
                     if message.text == "rsl source coverage" {
-                        checked.entry(path).or_default().covered.insert(rule.id);
+                        file.covered.insert(rule.id);
                     } else {
                         let diagnostic = Diagnostic::from_message(rule.id, &message, primary, &target.workspace, &path);
-                        checked.entry(path).or_default().diagnostics.push(diagnostic);
+                        file.diagnostics.push(diagnostic);
                     }
                 }
                 Event::Other => {}
@@ -244,18 +257,33 @@ impl Driver {
             return Err(report!("Cargo did not report checking the expected target"));
         }
 
-        // Coverage can arrive after the suggestions for the same file.
-        checked.retain(|_, file| {
-            file.diagnostics
-                .retain(|diagnostic| file.covered.contains(diagnostic.rule_id));
+        let mut checked = Checks::new();
 
-            !file.covered.is_empty()
-        });
+        for (path, modules) in placements {
+            let count = modules.len();
+            let mut visits = modules.into_values();
+            let Some(mut file) = visits.next() else { continue };
+            file.placements = count;
+
+            // Intersect whole suggestions, including all import edits. A silent
+            // module vetoes a rewrite just like a different replacement does.
+            for visit in visits {
+                file.covered.retain(|rule| visit.covered.contains(rule));
+                file.diagnostics.retain(|diag| visit.diagnostics.contains(diag));
+            }
+
+            file.diagnostics.retain(|diag| file.covered.contains(diag.rule_id));
+
+            if !file.covered.is_empty() {
+                checked.insert(path, file);
+            }
+        }
 
         Ok(checked)
     }
 }
 
+#[derive(PartialEq)]
 pub struct Diagnostic {
     rule_id: &'static str,
     position: SourcePosition,
@@ -327,7 +355,9 @@ pub fn validate(source: &str, diagnostics: &mut [Diagnostic]) {
                         .take(position)
                         .any(|other| overlaps(edit, other))
                     || diagnostics.iter().enumerate().any(|(other_index, other)| {
-                        index != other_index && other.edits.iter().any(|other| overlaps(edit, other))
+                        index != other_index
+                            && diagnostic.rule_id == other.rule_id
+                            && other.edits.iter().any(|other| overlaps(edit, other))
                     })
             })
         })
@@ -347,8 +377,26 @@ pub fn validate(source: &str, diagnostics: &mut [Diagnostic]) {
 pub fn apply(source: &str, diagnostics: &[Diagnostic]) -> rootcause::Result<String> {
     let mut editor = SourceEditor::new(source);
 
-    for edit in diagnostics.iter().flat_map(|diagnostic| &diagnostic.edits) {
-        editor.replace(edit.range.clone(), edit.replacement.clone())?;
+    // A rewrite may introduce a reference to an alias another rule removes.
+    // Re-resolve the file between rules, even when their edits do not overlap.
+    let rule = SelectedRules::All.dylint().find(|rule| {
+        diagnostics
+            .iter()
+            .any(|diag| diag.rule_id == rule.id && !diag.edits.is_empty())
+    });
+
+    if let Some(rule) = rule {
+        for edit in diagnostics
+            .iter()
+            .filter(|diag| diag.rule_id == rule.id)
+            .flat_map(|diag| &diag.edits)
+        {
+            if edit.replacement.is_empty() {
+                editor.remove(edit.range.clone())?;
+            } else {
+                editor.replace(edit.range.clone(), edit.replacement.clone())?;
+            }
+        }
     }
 
     editor.finish()
@@ -531,6 +579,7 @@ impl Span {
     }
 }
 
+#[derive(PartialEq)]
 struct Edit {
     range: Range<usize>,
     replacement: String,

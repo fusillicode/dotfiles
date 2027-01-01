@@ -21,8 +21,10 @@ Options:
 
 Writes leave the Git index unchanged. Visibility fixes can widen public APIs or break re-exports.
 Preview changes with --mode report --verbose.
-Even in report mode, item-qualification runs Cargo and can execute build scripts and procedural macros.
-Use it only in trusted projects. An incomplete warning means the rule could not check a file.
+Call-qualification, import-aliasing and item-qualification can run Cargo even in report mode.
+Use these rules only in trusted projects. Cargo can execute build scripts and procedural macros.
+For files shared by modules in one Cargo target, compiler fixes must agree in every module.
+An incomplete warning means the compiler could not check a file. Source checks still apply.
 
 Exit status:
   0                        No violations. Skipped changes and incomplete checks alone do not fail.

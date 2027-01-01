@@ -1,7 +1,7 @@
 ---
 source: crates/frs/tests/rsl_rewrite.rs
 expression: "&rewritten"
-input_file: crates/frs/tests/snapshots/log_message_case.rs
+input_file: crates/frs/tests/snapshots/log_message_case.rs.in
 ---
 fn run() {
     info!("Starting"; "id" => id);

@@ -1,30 +1,23 @@
 use std::collections::BTreeMap;
 use std::collections::HashMap;
-use std::collections::HashSet;
 
 use rustc_errors::Applicability;
 use rustc_errors::DiagDecorator;
-use rustc_hir::HirId;
-use rustc_hir::ItemKind;
-use rustc_hir::Mod;
-use rustc_hir::Node;
 use rustc_hir::Path;
 use rustc_hir::def::CtorOf;
 use rustc_hir::def::DefKind;
 use rustc_hir::def::Res;
 use rustc_lint::LateContext;
-use rustc_lint::LateLintPass;
 use rustc_lint::LintContext;
-use rustc_lint::LintStore;
-use rustc_span::BytePos;
 use rustc_span::Span;
 use rustc_span::Symbol;
 use rustc_span::def_id::DefId;
 use rustc_span::def_id::LocalModId;
-use syn::spanned::Spanned;
 
-#[path = "item_qualification_rule/scope.rs"]
-mod scope;
+use crate::ModuleContext;
+use crate::import_insertion;
+use crate::local_span;
+use crate::scope;
 
 rustc_lint::declare_lint! {
     pub RSL_ITEM_QUALIFICATION,
@@ -32,20 +25,7 @@ rustc_lint::declare_lint! {
     "shorten qualified item paths when the imported name is unambiguous",
 }
 
-pub fn register(store: &mut LintStore) {
-    store.register_lints(&[RSL_ITEM_QUALIFICATION]);
-    store.register_late_lint_pass(Box::new(|_| Box::new(RslItemQualification::default())));
-}
-
-#[derive(Default)]
-struct RslItemQualification {
-    candidates: HashMap<LocalModId, Vec<Candidate>>,
-    expanded_references: HashMap<LocalModId, HashSet<String>>,
-}
-
-rustc_lint::impl_lint_pass!(RslItemQualification => [RSL_ITEM_QUALIFICATION]);
-
-struct Candidate {
+pub struct Candidate {
     span: Span,
     definition: DefId,
     import: String,
@@ -55,45 +35,7 @@ struct Candidate {
     reuse_only: bool,
 }
 
-impl<'tcx> LateLintPass<'tcx> for RslItemQualification {
-    fn check_crate(&mut self, cx: &LateContext<'tcx>) {
-        coverage(cx, cx.tcx.hir_root_module().spans.inner_span);
-    }
-
-    fn check_mod(&mut self, cx: &LateContext<'tcx>, module: &'tcx Mod<'tcx>, _: LocalModId) {
-        coverage(cx, module.spans.inner_span);
-    }
-
-    fn check_path(&mut self, cx: &LateContext<'tcx>, path: &Path<'tcx>, id: HirId) {
-        let module = cx.tcx.parent_module(id);
-
-        if path.span.from_expansion()
-            && let Some(first) = path.segments.first()
-        {
-            self.expanded_references
-                .entry(module)
-                .or_default()
-                .insert(first.ident.name.to_string());
-        }
-
-        if matches!(cx.tcx.hir_node(id), Node::Item(item) if matches!(item.kind, ItemKind::Use(..))) {
-            return;
-        }
-
-        if let Some(candidate) = candidate(cx, module, path) {
-            self.candidates.entry(module).or_default().push(candidate);
-        }
-    }
-
-    fn check_crate_post(&mut self, cx: &LateContext<'tcx>) {
-        for (module, candidates) in self.candidates.drain() {
-            let references = self.expanded_references.remove(&module).unwrap_or_default();
-            plan_module(cx, module, candidates, references);
-        }
-    }
-}
-
-fn candidate(cx: &LateContext<'_>, module: LocalModId, path: &Path<'_>) -> Option<Candidate> {
+pub fn candidate(cx: &LateContext<'_>, module: LocalModId, path: &Path<'_>) -> Option<Candidate> {
     if path.is_global() || !local_span(cx, path.span) {
         return None;
     }
@@ -188,19 +130,9 @@ fn imports_trait(cx: &LateContext<'_>, parent: Res, name: Symbol) -> bool {
         .any(|child| child.ident.name == name && matches!(child.res, Res::Def(DefKind::Trait | DefKind::TraitAlias, _)))
 }
 
-fn plan_module(cx: &LateContext<'_>, id: LocalModId, mut candidates: Vec<Candidate>, references: HashSet<String>) {
-    let (module, _) = cx.tcx.hir_get_module(id);
-    let map = cx.sess().source_map();
-
-    let Ok(source) = map.span_to_snippet(module.spans.inner_span) else {
-        return;
-    };
-
-    // Rustc includes the closing brace in an inline module's inner span.
-    let file = syn::parse_file(&source).or_else(|error| source.strip_suffix('}').map_or(Err(error), syn::parse_file));
-
-    let Ok(file) = file else { return };
-    let scope = scope::Scope::new(cx, id, &file, references);
+pub fn check(cx: &LateContext<'_>, context: &ModuleContext<'_, '_>, mut candidates: Vec<Candidate>) {
+    let scope = &context.scope;
+    let module = context.module;
     let offset = |candidate: &Candidate| candidate.span.lo().0.saturating_sub(module.spans.inner_span.lo().0) as usize;
 
     candidates.retain_mut(|candidate| {
@@ -263,6 +195,7 @@ fn plan_module(cx: &LateContext<'_>, id: LocalModId, mut candidates: Vec<Candida
                 candidate.span,
                 DiagDecorator(|diag| {
                     diag.primary_message("Shorten the qualified item path");
+                    diag.note(context.placement.clone());
                     diag.help("Import the item and move the comment so it is preserved");
                 }),
             );
@@ -280,7 +213,7 @@ fn plan_module(cx: &LateContext<'_>, id: LocalModId, mut candidates: Vec<Candida
     let Some(&(primary, _)) = edits.first() else { return };
 
     if !imports.is_empty() {
-        let Some(insertion) = import_insertion(cx, module, &file, &source) else {
+        let Some(insertion) = import_insertion(cx, module, context.file, context.source) else {
             return;
         };
 
@@ -293,6 +226,7 @@ fn plan_module(cx: &LateContext<'_>, id: LocalModId, mut candidates: Vec<Candida
         primary,
         DiagDecorator(move |diag| {
             diag.primary_message("Shorten the qualified item paths");
+            diag.note(context.placement.clone());
 
             diag.multipart_suggestion(
                 "Import the items and use their short names",
@@ -301,57 +235,4 @@ fn plan_module(cx: &LateContext<'_>, id: LocalModId, mut candidates: Vec<Candida
             );
         }),
     );
-}
-
-fn import_insertion(cx: &LateContext<'_>, module: &Mod<'_>, file: &syn::File, source: &str) -> Option<Span> {
-    let body = module.spans.inner_span;
-
-    // Keep leading extern crates ahead of imports, as required by item-ordering.
-    let insertion = if let Some(item) = file
-        .items
-        .iter()
-        .take_while(|item| matches!(item, syn::Item::ExternCrate(_)))
-        .last()
-    {
-        let end = item.span().byte_range().end;
-        let line = source.get(end..)?.split_inclusive('\n').next()?;
-
-        let offset = if line.trim().is_empty() || line.trim_start().starts_with("//") {
-            end.checked_add(line.len())?
-        } else {
-            end
-        };
-
-        let pos = BytePos(body.lo().0.checked_add(u32::try_from(offset).ok()?)?);
-
-        body.with_lo(pos).shrink_to_lo()
-    } else {
-        module.spans.inject_use_span.shrink_to_lo()
-    };
-
-    // Rustc considers an empty insertion span at byte zero dummy, so validate the body.
-    (local_span(cx, body) && body.contains(insertion) && !insertion.from_expansion()).then_some(insertion)
-}
-
-fn coverage(cx: &LateContext<'_>, span: Span) {
-    if local_span(cx, span) {
-        cx.emit_span_lint(
-            RSL_ITEM_QUALIFICATION,
-            span,
-            DiagDecorator(|diag| {
-                diag.primary_message("rsl source coverage");
-            }),
-        );
-    }
-}
-
-fn local_span(cx: &LateContext<'_>, span: Span) -> bool {
-    if span.is_dummy() || span.from_expansion() {
-        return false;
-    }
-
-    let map = cx.sess().source_map();
-    let file = map.span_to_filename(span);
-
-    file.is_real() && map.filename_for_diagnostics(&file).to_string() == file.prefer_local_unconditionally().to_string()
 }
