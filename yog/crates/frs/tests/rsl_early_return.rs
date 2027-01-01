@@ -11,7 +11,7 @@ fn rsl(path: &Path, args: &[&str]) -> rootcause::Result<String> {
         .arg(path)
         .output()?;
 
-    if !result.status.success() {
+    if !result.status.success() || !result.stderr.is_empty() {
         return Err(rootcause::report!("RSL failed").attach(format!("{result:?}")));
     }
 
@@ -38,6 +38,10 @@ fn run_fixture(path: &Path, edition: &str) -> std::io::Result<Output> {
 
 fn package(root: &Path, edition: &str, targets: &str) -> std::io::Result<()> {
     fs::write(
+        root.join("Cargo.lock"),
+        "version = 4\n[[package]]\nname='fixture'\nversion='0.1.0'",
+    )?;
+    fs::write(
         root.join("Cargo.toml"),
         format!("[workspace]\n[package]\nname = 'fixture'\nversion = '0.1.0'\nedition = '{edition}'\n{targets}"),
     )
@@ -46,6 +50,7 @@ fn package(root: &Path, edition: &str, targets: &str) -> std::io::Result<()> {
 #[rstest::rstest]
 #[case::edition_2021("2021", 10)]
 #[case::edition_2024("2024", 13)]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_rewriting_preserves_branch_and_drop_order(#[case] edition: &str, #[case] available: usize) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("early_return_trace.rs");
@@ -76,6 +81,7 @@ fn test_early_return_when_rewriting_preserves_branch_and_drop_order(#[case] edit
 #[rstest::rstest]
 #[case::legacy("2021", false)]
 #[case::modern("2024", true)]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_calling_constant_preserves_drop_order(#[case] edition: &str, #[case] lift: bool) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("main.rs");
@@ -118,6 +124,15 @@ fn test_early_return_when_calling_constant_preserves_drop_order(#[case] edition:
 #[case::shadowed_bool(
     "fn run(a:bool) { consume(a); let r#a = Default::default(); if a { work(); } else { return; } work(); }"
 )]
+#[case::conditional_bool(
+    r#"fn run(a: bool) {
+        #[cfg(not(test))] let ready: bool = a;
+        #[cfg(test)] let ready = "false".parse().unwrap();
+        if ready { work(); } else { return; }
+        work();
+    }"#
+)]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_rewrite_would_break_compilation_keeps_conditional(#[case] function: &str) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("main.rs");
@@ -153,10 +168,12 @@ fn test_early_return_when_rewrite_would_break_compilation_keeps_conditional(#[ca
     "if a"
 )]
 #[case::inferred("if Default::default() { work(); } else { return; }", "if Default::default()")]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_exit_is_redundant_keeps_condition(#[case] input: &str, #[case] condition: &str) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("lib.rs");
-    fs::write(&path, format!("fn run(a: bool) {{ {input} }}")).unwrap();
+    package(dir.path(), "2024", "[lib]\npath='lib.rs'").unwrap();
+    fs::write(&path, format!("fn ready()->bool {{true}} fn work() {{}} fn prepare() {{}} fn finish() {{}} fn consume(_:()) {{}} fn run(a: bool) {{ {input} }}")).unwrap();
 
     rsl(&path, &[]).unwrap();
     let output = fs::read_to_string(path).unwrap();
@@ -175,10 +192,12 @@ fn test_early_return_when_exit_is_redundant_keeps_condition(#[case] input: &str,
 #[case::inside_return("return { if a { work(); } else { return; } finish(); };")]
 #[case::returned_argument("return consume({ if a { work(); } else { return; } });")]
 #[case::parenthesized_argument("return (consume({ if a { work(); } else { return; } }));")]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_nested_exit_skips_work_keeps_return(#[case] input: &str) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("lib.rs");
-    fs::write(&path, format!("fn run(a: bool) {{ {input} }}")).unwrap();
+    package(dir.path(), "2024", "[lib]\npath='lib.rs'").unwrap();
+    fs::write(&path, format!("fn ready()->bool {{true}} fn work() {{}} fn prepare() {{}} fn finish() {{}} fn consume(_:()) {{}} fn run(a: bool) {{ {input} }}")).unwrap();
 
     rsl(&path, &[]).unwrap();
     let output = fs::read_to_string(path).unwrap();
@@ -189,66 +208,53 @@ fn test_early_return_when_nested_exit_skips_work_keeps_return(#[case] input: &st
 }
 
 #[rstest::rstest]
-#[case::standalone(None, false)]
-#[case::unowned(Some("[lib]\npath='empty.rs'"), false)]
-#[case::older_target(Some("[lib]\npath='shared.rs'\nedition='2018'"), false)]
+#[case::older_target("[lib]\npath='shared.rs'\nedition='2018'", false)]
 #[case::same_root(
-    Some("[lib]\npath='shared.rs'\nedition='2021'\n[[bin]]\nname='app'\npath='shared.rs'"),
+    "[lib]\npath='shared.rs'\nedition='2021'\n[[bin]]\nname='app'\npath='shared.rs'",
     false
 )]
-#[case::root_and_child(
-    Some("[lib]\npath='lib.rs'\nedition='2021'\n[[bin]]\nname='app'\npath='shared.rs'"),
-    false
-)]
-#[case::mixed(
-    Some("[lib]\npath='lib.rs'\n[[bin]]\nname='app'\npath='main.rs'\nedition='2015'"),
-    false
-)]
-#[case::uniform(Some("[lib]\npath='lib.rs'\n[[bin]]\nname='app'\npath='main.rs'"), true)]
-#[case::unrelated_legacy_target(
-    Some("[lib]\npath='lib.rs'\n[[bin]]\nname='app'\npath='empty.rs'\nedition='2021'"),
-    false
-)]
-#[case::raw_module(
-    Some("[lib]\npath='lib.rs'\n[[bin]]\nname='app'\npath='raw.rs'\nedition='2021'"),
-    false
-)]
+#[case::root_and_child("[lib]\npath='lib.rs'\nedition='2021'\n[[bin]]\nname='app'\npath='shared.rs'", false)]
+#[case::mixed("[lib]\npath='lib.rs'\n[[bin]]\nname='app'\npath='main.rs'\nedition='2015'", false)]
+#[case::uniform("[lib]\npath='lib.rs'\n[[bin]]\nname='app'\npath='main.rs'", true)]
+#[case::unrelated_legacy_target("[lib]\npath='lib.rs'\n[[bin]]\nname='app'\npath='empty.rs'\nedition='2021'", false)]
+#[case::raw_module("[lib]\npath='lib.rs'\n[[bin]]\nname='app'\npath='raw.rs'\nedition='2021'", false)]
 #[case::generated_module(
-    Some("[lib]\npath='lib.rs'\n[[bin]]\nname='app'\npath='generated.rs'\nedition='2021'"),
+    "[lib]\npath='lib.rs'\n[[bin]]\nname='app'\npath='generated.rs'\nedition='2021'",
     false
 )]
 #[case::possible_legacy_owner(
-    Some("[lib]\npath='lib.rs'\n[[bin]]\nname='app'\npath='computed.rs'\nedition='2021'"),
+    "[lib]\npath='lib.rs'\n[[bin]]\nname='app'\npath='computed.rs'\nedition='2021'",
     false
 )]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_lifting_calls_requires_all_workspace_targets_on_2024(
-    #[case] targets: Option<&str>,
+    #[case] targets: &str,
     #[case] lift: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let path = root.join("shared.rs");
     fs::write(root.join("rustfmt.toml"), "edition = '2024'").unwrap();
-    fs::write(root.join("empty.rs"), "").unwrap();
-    fs::write(root.join("raw.rs"), "mod r#shared;").unwrap();
+    fs::write(root.join("empty.rs"), "fn main() {}").unwrap();
+    fs::write(root.join("raw.rs"), "mod r#shared; fn main() {}").unwrap();
 
     fs::write(
         root.join("generated.rs"),
-        "macro_rules! bring { () => { mod shared; } } bring!();",
+        "macro_rules! bring { () => { mod shared; } } bring!(); fn main() {}",
     )
     .unwrap();
 
     fs::write(root.join("computed.rs"), r#"include!(concat!("shared", ".rs"));"#).unwrap();
     fs::write(root.join("lib.rs"), "mod shared;").unwrap();
-    fs::write(root.join("main.rs"), "mod shared;").unwrap();
+    fs::write(root.join("main.rs"), "mod shared; fn main() {}").unwrap();
 
-    if let Some(targets) = targets {
-        package(root, "2024", targets).unwrap();
-    }
+    package(root, "2024", targets).unwrap();
 
     fs::write(
         &path,
         "
+        fn f() -> i32 { 42 }
+        fn main() {}
         fn branch(a: bool) -> i32 { if a { return 1; } else { f() } }
         fn chain(a: bool, b: bool) -> i32 { if a { 1 } else if b { 2 } else { f() } }
         fn pattern(p: Option<i32>) -> i32 { if let Some(x) = p { f() } else { 0 } }
@@ -281,6 +287,7 @@ fn test_early_return_when_lifting_calls_requires_all_workspace_targets_on_2024(
 #[rstest::rstest]
 #[case::external("pub mod r#type;", "type.rs")]
 #[case::inline("pub mod r#type { pub mod r#match; }", "type/match.rs")]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_module_name_is_raw_resolves_its_file(#[case] declaration: &str, #[case] filename: &str) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -314,6 +321,7 @@ fn test_early_return_when_module_name_is_raw_resolves_its_file(#[case] declarati
 #[case::raw("2021", r#"r#include!(concat!("child", ".rs"));"#, false)]
 #[case::missing("2021", r#"#[cfg(any())] include!("missing.rs");"#, false)]
 #[case::modern("2024", r#"include!(concat!("child", ".rs"));"#, true)]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_checking_multiple_workspaces_blocks_lifting_for_unresolved_older_includes(
     #[case] edition: &str,
     #[case] member_source: &str,
@@ -334,6 +342,11 @@ fn test_early_return_when_checking_multiple_workspaces_blocks_lifting_for_unreso
     )
     .unwrap();
 
+    fs::write(
+        mixed.join("Cargo.lock"),
+        "version = 4\n[[package]]\nname='mixed'\nversion='0.1.0'\n[[package]]\nname='legacy'\nversion='0.1.0'",
+    )
+    .unwrap();
     fs::write(legacy.join("lib.rs"), member_source).unwrap();
     fs::write(legacy.join("child.rs"), "").unwrap();
 
@@ -373,9 +386,11 @@ fn test_early_return_when_checking_multiple_workspaces_blocks_lifting_for_unreso
 #[case::method("s.check::<ARG>()")]
 #[case::path("s.accepts(Flag::<ARG>::VALUE)")]
 #[case::qualified_path("s.accepts(<Flag<ARG>>::VALUE)")]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_condition_has_const_argument_rewrites_only_inner_function(#[case] condition: &str) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("lib.rs");
+    package(dir.path(), "2024", "[lib]\npath='lib.rs'").unwrap();
 
     let argument = "{
         const fn enabled(b: bool) -> Option<i32> {
@@ -409,11 +424,13 @@ fn test_early_return_when_condition_has_const_argument_rewrites_only_inner_funct
 }
 
 #[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_inner_arm_is_unsupported_skips_tree_and_rewrites_sibling() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("lib.rs");
+    package(dir.path(), "2024", "[lib]\npath='lib.rs'").unwrap();
 
-    let source = "fn run(a: bool,b: bool) {
+    let source = "fn first() {} fn second() {} fn lock() {} fn consume(_:()) {} fn work() {} fn run(a: bool,b: bool) {
         if a { return; } else { work(); }
         if b { if a { first(); } else { second(); } } else { let guard = lock(); consume(guard); }
     }";
@@ -437,9 +454,11 @@ fn test_early_return_when_inner_arm_is_unsupported_skips_tree_and_rewrites_sibli
 }
 
 #[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_closure_inherits_non_unit_output_preserves_divergence() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("main.rs");
+    package(dir.path(), "2024", "[[bin]]\nname='run'\npath='main.rs'").unwrap();
 
     fs::write(
         &path,
@@ -463,10 +482,16 @@ fn test_early_return_when_closure_inherits_non_unit_output_preserves_divergence(
 }
 
 #[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_unit_is_explicit_keeps_bare_return_and_raw_spelling() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("lib.rs");
-    fs::write(&path, "fn run(a:bool) -> () { if a { r#match(); } else { work(); } }").unwrap();
+    package(dir.path(), "2024", "[lib]\npath='lib.rs'").unwrap();
+    fs::write(
+        &path,
+        "fn r#match() {} fn work() {} fn run(a:bool) -> () { if a { r#match(); } else { work(); } }",
+    )
+    .unwrap();
 
     rsl(&path, &[]).unwrap();
     let output = fs::read_to_string(path).unwrap();
@@ -482,6 +507,7 @@ fn test_early_return_when_unit_is_explicit_keeps_bare_return_and_raw_spelling() 
 #[case::generic_trait(
     "struct E; trait T<A> { fn run(a:bool,e:Self)->Result<i32,Self> where Self:Sized; } impl<A> T<A> for E"
 )]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_self_is_concrete_rewrites_result_pair(#[case] declaration: &str) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("lib.rs");
@@ -501,6 +527,7 @@ fn test_early_return_when_self_is_concrete_rewrites_result_pair(#[case] declarat
 }
 
 #[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_raw_names_refer_to_same_binding_preserves_spelling() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("lib.rs");
@@ -509,6 +536,7 @@ fn test_early_return_when_raw_names_refer_to_same_binding_preserves_spelling() {
     fs::write(
         &path,
         "
+        fn work() {} fn finish() {}
         enum Error { Bad }
         fn run(r#a:bool, e:r#Error) -> Result<i32, Error> {
             if a { r#Ok(1) } else { r#Err(e) }
@@ -531,14 +559,15 @@ fn test_early_return_when_raw_names_refer_to_same_binding_preserves_spelling() {
 }
 
 #[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_inside_separate_bodies_keeps_exits_local() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("lib.rs");
-    package(dir.path(), "2024", "[lib]\npath = 'lib.rs'").unwrap();
+    package(dir.path(), "2024", "[lib]\npath='lib.rs'").unwrap();
 
     fs::write(
         &path,
-        "impl S {
+        "struct S; fn f() {} fn g() {} fn first()->i32 {1} fn second()->i32 {2} fn save() {} fn finish() {} impl S {
         fn run(&self, a:bool) {
             let _task = async { if a { f(); } else { g(); } };
             let _choose = |a:bool| -> i32 { if a { first() } else { second() } };
@@ -564,10 +593,11 @@ fn test_early_return_when_inside_separate_bodies_keeps_exits_local() {
 #[case::raw_generic("fn outer<r#E>() { BODY }")]
 #[case::method("impl S { fn outer<E>() { BODY } }")]
 #[case::trait_default("trait T { fn outer<E>() { BODY } }")]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_closure_uses_enclosing_generic_skips_only_generic_error(#[case] outer: &str) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("lib.rs");
-    package(dir.path(), "2024", "[lib]\npath = 'lib.rs'").unwrap();
+    package(dir.path(), "2024", "[lib]\npath='lib.rs'").unwrap();
     let body = "let _ = |a: bool, e: E| -> Result<i32, E> { if a { Ok(1) } else { Err(e) } };";
     let enclosing = outer.replace("BODY", &format!("{body} fn local() {{ struct E; {body} }}"));
     let source = format!("struct S; struct E; {enclosing} fn sibling() {{ {body} }}");
@@ -590,13 +620,15 @@ fn test_early_return_when_closure_uses_enclosing_generic_skips_only_generic_erro
 #[case::raw(r##"r#"/* text */"#"##)]
 #[case::hash("'#'")]
 #[case::escaped(r#""café \"/*\"""#)]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_literal_contains_markers_preserves_literal(#[case] literal: &str) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("lib.rs");
+    package(dir.path(), "2024", "[lib]\npath='lib.rs'").unwrap();
 
     fs::write(
         &path,
-        format!("fn run(a: bool) {{ if a {{ log({literal}); }} else {{ return; }} }}"),
+        format!("fn log<T>(_:T) {{}} fn run(a: bool) {{ if a {{ log({literal}); }} else {{ return; }} }}"),
     )
     .unwrap();
 
@@ -610,27 +642,29 @@ fn test_early_return_when_literal_contains_markers_preserves_literal(#[case] lit
 #[rstest::rstest]
 #[case::raw_generic("fn f<r#E>(a:bool,e:E)->Result<i32,E>{ if a { Ok(1) } else { Err(e) } }")]
 #[case::trait_self("trait T: Sized { fn f(a:bool,e:Self)->Result<i32,Self>{ if a { Ok(1) } else { Err(e) } } }")]
-#[case::blanket_self("impl<E> T for E { fn f(a:bool,e:Self)->Result<i32,Self>{ if a { Ok(1) } else { Err(e) } } }")]
+#[case::blanket_self(
+    "trait T: Sized { fn f(a:bool,e:Self)->Result<i32,Self>; } impl<E> T for E { fn f(a:bool,e:Self)->Result<i32,Self>{ if a { Ok(1) } else { Err(e) } } }"
+)]
 #[case::blanket_self_closure(
-    "impl<E> T for E { fn f(){ let _ = |a:bool,e:Self| -> Result<i32,Self> { if a { Ok(1) } else { Err(e) } }; } }"
+    "trait T: Sized { fn f(); } impl<E> T for E { fn f(){ let _ = |a:bool,e:Self| -> Result<i32,Self> { if a { Ok(1) } else { Err(e) } }; } }"
 )]
 #[case::wrapped_self(
-    "impl<E> Wrapper<Option<E>> { fn f(a:bool,e:Self)->Result<i32,Self>{ if a { Ok(1) } else { Err(e) } } }"
+    "struct Wrapper<T>(T); impl<E> Wrapper<Option<E>> { fn f(a:bool,e:Self)->Result<i32,Self>{ if a { Ok(1) } else { Err(e) } } }"
 )]
 #[case::lifetime_self(
-    "impl<'a> Wrapper<'a> { fn f(a:bool,e:Self)->Result<i32,Self>{ if a { Ok(1) } else { Err(e) } } }"
+    "struct Wrapper<'a>(&'a str); impl<'a> Wrapper<'a> { fn f(a:bool,e:Self)->Result<i32,Self>{ if a { Ok(1) } else { Err(e) } } }"
 )]
 #[case::anonymous_lifetime_self(
-    "impl Wrapper<'_> { fn f(a:bool,e:Self)->Result<i32,Self>{ if a { Ok(1) } else { Err(e) } } }"
+    "struct Wrapper<'a>(&'a str); impl Wrapper<'_> { fn f(a:bool,e:Self)->Result<i32,Self>{ if a { Ok(1) } else { Err(e) } } }"
 )]
 #[case::raw_lifetime_self(
-    "impl<'r#a> Wrapper<'a> { fn f(a:bool,e:Self)->Result<i32,Self>{ if a { Ok(1) } else { Err(e) } } }"
+    "struct Wrapper<'a>(&'a str); impl<'r#a> Wrapper<'a> { fn f(a:bool,e:Self)->Result<i32,Self>{ if a { Ok(1) } else { Err(e) } } }"
 )]
 #[case::raw_lifetime_use(
-    "impl<'a> Wrapper<'r#a> { fn f(a:bool,e:Self)->Result<i32,Self>{ if a { Ok(1) } else { Err(e) } } }"
+    "struct Wrapper<'a>(&'a str); impl<'a> Wrapper<'r#a> { fn f(a:bool,e:Self)->Result<i32,Self>{ if a { Ok(1) } else { Err(e) } } }"
 )]
 #[case::const_self(
-    "impl<const N:usize> Wrapper<N> { fn f(a:bool,e:Self)->Result<i32,Self>{ if a { Ok(1) } else { Err(e) } } }"
+    "struct Wrapper<const N:usize>; impl<const N:usize> Wrapper<N> { fn f(a:bool,e:Self)->Result<i32,Self>{ if a { Ok(1) } else { Err(e) } } }"
 )]
 #[case::trait_self_closure(
     "trait T: Sized { fn f(){ let _ = |a:bool,e:Self| -> Result<i32,Self> { if a { Ok(1) } else { Err(e) } }; } }"
@@ -639,48 +673,275 @@ fn test_early_return_when_literal_contains_markers_preserves_literal(#[case] lit
 #[case::generic_scalar_output("fn f<i32>(a:bool,x:i32,y:i32)->i32{ if a { return x; } else { y } }")]
 #[case::generic_scalar_value("fn f<u8>(a:bool,x:u8)->Option<u8>{ if a { Some(x) } else { None } }")]
 #[case::raw_type("fn f<E>(a:bool,e:r#E)->Result<i32,r#E>{ if a { Ok(1) } else { Err(e) } }")]
-#[case::raw_attribute("fn f(a:bool) { if a { #[cfg(unix)] r#match(); } else { return; } }")]
+#[case::raw_attribute("fn r#match() {} fn f(a:bool) { if a { #[cfg(unix)] r#match(); } else { return; } }")]
 #[case::diverging_closure("fn f() { let _ = |a:bool| -> i32 { if a { std::process::exit(0); } else { 7 } }; }")]
 #[case::diverging_never("fn f(a:bool)->! { if a { std::process::exit(0); } else { std::process::exit(1); } }")]
-#[case::literal_between("fn f(a:bool) { if a { log(\"//\", /* keep */ \"#\"); } else { return; } }")]
-#[case::literal_comment("fn f(a:bool) { if a { log(\"//\"); /* keep */ } else { return; } }")]
-#[case::literal_line_comment("fn f(a:bool) { if a { log(\"#\"); } // keep\n else { return; } }")]
-#[case::literal_attribute("fn f(a:bool) { if a { #[cfg(unix)] log(\"/*\"); } else { return; } }")]
-#[case::generic_impl("impl<E> S<E> { fn f(a:bool,e:E)->Result<i32,E>{ if a { Ok(1) } else { Err(e) } } }")]
-#[case::inferred_output("fn f(){ let _ = |a:bool| { if a { read() } else { other() } }; }")]
-#[case::let_chain("fn f(p:Option<i32>,b:bool){ if let Some(x) = p && b { work(x); } else { return; } }")]
-#[case::attribute("fn f(a:bool){ #[cfg(unix)] if a { work(); } else { return; } }")]
-#[case::macro_call("fn f(a:bool){ if a { work!(); } else { return; } }")]
-#[case::method_inversion("fn f(s:&str){ if s.is_empty() { work(); } else { return; } next(); }")]
-#[case::generic_option_self(
-    "impl<T> S<T> { fn f(s:&str)->Option<Self>{ if s.is_empty() { Some(Self::A) } else { None } } }"
+#[case::literal_between(
+    "fn log(_: &str,_:&str) {} fn f(a:bool) { if a { log(\"//\", /* keep */ \"#\"); } else { return; } }"
 )]
-#[case::method_call("fn f(a:bool){ if a { obj.run(); } else { return; } }")]
-#[case::field_choice("fn f(a:bool,s:S)->i32 { if a { s.x } else { s.y } }")]
+#[case::literal_comment("fn log(_:&str) {} fn f(a:bool) { if a { log(\"//\"); /* keep */ } else { return; } }")]
+#[case::literal_line_comment("fn log(_:&str) {} fn f(a:bool) { if a { log(\"#\"); } // keep\n else { return; } }")]
+#[case::literal_attribute("fn log(_:&str) {} fn f(a:bool) { if a { #[cfg(unix)] log(\"/*\"); } else { return; } }")]
+#[case::generic_impl(
+    "struct S<T>(T); impl<E> S<E> { fn f(a:bool,e:E)->Result<i32,E>{ if a { Ok(1) } else { Err(e) } } }"
+)]
+#[case::inferred_output(
+    "fn read()->i32 {0} fn other()->i32 {1} fn f(){ let _ = |a:bool| { if a { read() } else { other() } }; }"
+)]
+#[case::let_chain(
+    "fn work(_:i32) {} fn f(p:Option<i32>,b:bool){ if let Some(x) = p && b { work(x); } else { return; } }"
+)]
+#[case::attribute("fn work() {} fn f(a:bool){ #[cfg(unix)] if a { work(); } else { return; } }")]
+#[case::macro_call("macro_rules! work { () => {} } fn f(a:bool){ if a { work!(); } else { return; } }")]
+#[case::method_inversion(
+    "fn work() {} fn next() {} fn f(s:&str){ if s.is_empty() { work(); } else { return; } next(); }"
+)]
+#[case::generic_option_self(
+    "enum S<T>{ A, B(T) } impl<T> S<T> { fn f(s:&str)->Option<Self>{ if s.is_empty() { Some(Self::A) } else { None } } }"
+)]
+#[case::method_call(
+    "struct S; impl S {fn run(&self){}} const obj:S=S; fn f(a:bool){ if a { obj.run(); } else { return; } }"
+)]
+#[case::field_choice("struct S {x:i32,y:i32} fn f(a:bool,s:S)->i32 { if a { s.x } else { s.y } }")]
 #[case::compact("fn f(a:bool)->i32 { if a { 1 } else { 0 } }")]
-#[case::shared("fn f(a:bool) { if a { f1(); } else { f2(); } next(); }")]
-#[case::inferred("fn f() { if Default::default() { work(); } else { return; } finish(); }")]
-#[case::comment("fn f(a:bool) { if a { f1(); } /* keep */ else { f2(); } }")]
-#[case::temporaries("fn f(a:bool) { if a { consume(lock()); } else { return; } }")]
-#[case::scrutinee("fn f() { if let Some(x) = get() { work(x); } else { return; } }")]
-#[case::shadow("fn f(p:Option<i32>, x:i32) { if let Some(x) = p { work(x); } else { return; } }")]
-#[case::later_use("fn f(p:Option<i32>) { if let Some(x) = p { work(x); } else { return; } next(x); }")]
-#[case::borrow("fn f(a:bool)->&'static str { if a { read() } else { other() } }")]
-#[case::nested_block("fn f(a:bool) { if a { { work(); } } else { return; } }")]
+#[case::shared("fn f1() {} fn f2() {} fn next() {} fn f(a:bool) { if a { f1(); } else { f2(); } next(); }")]
+#[case::inferred_alias(
+    "type Identity<T> = T; fn work() {} fn f() { let flag: Identity<_> = Default::default(); if flag { work(); } else { return; } work(); }"
+)]
+#[case::inferred("fn work() {} fn finish() {} fn f() { if Default::default() { work(); } else { return; } finish(); }")]
+#[case::comment("fn f1() {} fn f2() {} fn f(a:bool) { if a { f1(); } /* keep */ else { f2(); } }")]
+#[case::temporaries("fn consume(_:()) {} fn lock() {} fn f(a:bool) { if a { consume(lock()); } else { return; } }")]
+#[case::scrutinee(
+    "fn work(_:i32) {} fn get()->Option<i32> {None} fn f() { if let Some(x) = get() { work(x); } else { return; } }"
+)]
+#[case::shadow("fn work(_:i32) {} fn f(p:Option<i32>, x:i32) { if let Some(x) = p { work(x); } else { return; } }")]
+#[case::later_use(
+    "fn work(_:i32) {} fn next(_:i32) {} fn f(p:Option<i32>,x:i32) { if let Some(x) = p { work(x); } else { return; } next(x); }"
+)]
+#[case::borrow(
+    "fn read()->&'static str {todo!()} fn other()->&'static str {todo!()} fn f(a:bool)->&'static str { if a { read() } else { other() } }"
+)]
+#[case::nested_block("fn work() {} fn f(a:bool) { if a { { work(); } } else { return; } }")]
 #[case::generic("fn f<E>(a:bool,e:E)->Result<i32,E>{ if a { Ok(1) } else { Err(e) } }")]
-#[case::wrong_prefix("fn f(a:bool)->Result<i32,E>{ if a { Ok(1) } else { Err(Other::Bad) } }")]
-#[case::inferred_error("fn f(a:bool)->Result<i32,E>{ let e = err(); if a { Ok(1) } else { Err(e) } }")]
-#[case::error_call("fn f(a:bool)->Result<i32,E>{ if a { Ok(1) } else { Err(err()) } }")]
-#[case::match_error("fn f(a:bool)->Result<i32,E>{ match a { true => Ok(1), false => Err(E::Bad) } }")]
-#[case::error_pattern("fn f(p:Result<i32,E>)->Result<i32,E>{ if let Err(e) = p { Err(e) } else { Ok(1) } }")]
+#[case::wrong_prefix(
+    "enum E {Bad} type Other=E; fn f(a:bool)->Result<i32,E>{ if a { Ok(1) } else { Err(Other::Bad) } }"
+)]
+#[case::inferred_error(
+    "struct E; fn err()->E {E} fn f(a:bool)->Result<i32,E>{ let e = err(); if a { Ok(1) } else { Err(e) } }"
+)]
+#[case::error_call("struct E; fn err()->E {E} fn f(a:bool)->Result<i32,E>{ if a { Ok(1) } else { Err(err()) } }")]
+#[case::match_error("enum E {Bad} fn f(a:bool)->Result<i32,E>{ match a { true => Ok(1), false => Err(E::Bad) } }")]
+#[case::error_pattern("struct E; fn f(p:Result<i32,E>)->Result<i32,E>{ if let Err(e) = p { Err(e) } else { Ok(1) } }")]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_outside_supported_grammar_offers_no_fix(#[case] source: &str) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("lib.rs");
-    package(dir.path(), "2024", "[lib]\npath = 'lib.rs'").unwrap();
+    package(dir.path(), "2024", "[lib]\npath='lib.rs'").unwrap();
     fs::write(&path, source).unwrap();
 
     let report = rsl(&path, &["--mode", "report", "--verbose"]).unwrap();
 
     assert!(!report.contains("available"), "{report}");
     assert_eq!(fs::read_to_string(path).unwrap(), source);
+}
+
+#[rstest::rstest]
+#[case::standalone(false)]
+#[case::unowned(true)]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_early_return_when_no_target_owns_the_file_reports_incomplete(#[case] project: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shared.rs");
+    if project {
+        package(dir.path(), "2024", "[lib]\npath='lib.rs'").unwrap();
+        fs::write(dir.path().join("lib.rs"), "").unwrap();
+    }
+    let input = "fn run(a: bool) { if a { return; } else { run(true); } }";
+    fs::write(&path, input).unwrap();
+
+    let result = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .args(["rsl", "--mode", "report", "--rules", "early-return", "--verbose"])
+        .arg(&path)
+        .output()
+        .unwrap();
+
+    assert!(result.status.success(), "{result:?}");
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("incomplete [early-return]"),
+        "{result:?}"
+    );
+    assert!(result.stdout.is_empty(), "{result:?}");
+    assert_eq!(fs::read_to_string(path).unwrap(), input);
+}
+
+#[rstest::rstest]
+#[case::function("async fn run(ready: bool) { BODY }")]
+#[case::closure("fn run() { let _ = async |ready: bool| { BODY }; }")]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_early_return_when_async_parameter_is_bool_inverts_guard(#[case] wrapper: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lib.rs");
+    package(dir.path(), "2024", "[lib]\npath='lib.rs'").unwrap();
+    let function = wrapper.replace("BODY", "if ready { work(); } else { return; } work();");
+    fs::write(&path, format!("fn work() {{}} {function}")).unwrap();
+
+    rsl(&path, &[]).unwrap();
+    let output = fs::read_to_string(path).unwrap();
+
+    assert!(output.contains("if !ready"), "{output}");
+    assert!(!output.contains("else"), "{output}");
+}
+
+#[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_early_return_when_local_has_explicit_bool_type_inverts_only_resolved_binding() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lib.rs");
+    package(dir.path(), "2024", "[lib]\npath='lib.rs'").unwrap();
+    fs::write(
+        &path,
+        r"
+        macro_rules! shadow { ($name:ident) => { let $name = Default::default(); } }
+        fn work() {}
+        fn run(flag: bool) {
+            let ready: bool = flag;
+            if ready { work(); } else { return; }
+            shadow!(flag);
+            if flag { work(); } else { return; }
+            work();
+        }
+    ",
+    )
+    .unwrap();
+
+    let report = rsl(&path, &["--mode", "report", "--verbose"]).unwrap();
+    rsl(&path, &[]).unwrap();
+    let output = fs::read_to_string(path).unwrap();
+
+    assert_eq!(report.matches("available [early-return]").count(), 1, "{report}");
+    assert!(output.contains("if !ready"), "{output}");
+    assert!(output.contains("if flag"), "{output}");
+}
+
+#[rstest::rstest]
+#[case::agree("mod shared;", true, false)]
+#[case::inactive("#[cfg(any())] mod shared;", false, true)]
+#[case::broken("mod shared; compile_error!(\"broken\");", false, true)]
+#[case::shadow(
+    "macro_rules! bind { ($a:ident) => { let $a = Default::default(); } } mod shared;",
+    false,
+    false
+)]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_early_return_when_targets_share_a_file_requires_agreement(
+    #[case] binary: &str,
+    #[case] agreed: bool,
+    #[case] incomplete: bool,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    package(
+        root,
+        "2024",
+        "[lib]\npath='lib.rs'\n[[bin]]\nname='app'\npath='main.rs'",
+    )
+    .unwrap();
+    let lib = "macro_rules! bind { ($a:ident) => {} } mod shared;";
+    let main = format!("macro_rules! bind {{ ($a:ident) => {{}} }} {binary} fn main() {{}}");
+    let path = root.join("shared.rs");
+    fs::write(root.join("lib.rs"), lib).unwrap();
+    fs::write(root.join("main.rs"), &main).unwrap();
+    fs::write(&path,"fn work() {} fn run(a:bool, _:std::collections::VecDeque<i32>) { bind!(a); if a { work(); } else { return; } work(); }").unwrap();
+
+    let result = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .args(["rsl", "--rules", "early-return,item-qualification"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    let output = fs::read_to_string(path).unwrap();
+    let errors = String::from_utf8(result.stderr).unwrap();
+
+    assert!(result.status.success(), "{errors}");
+    assert!(errors.contains("incomplete [item-qualification]"), "{errors}");
+    assert_eq!(errors.contains("incomplete [early-return]"), incomplete, "{errors}");
+    assert_eq!(output.contains("if !a"), agreed, "{output}");
+    assert!(output.contains("std::collections::VecDeque"), "{output}");
+    assert_eq!(fs::read_to_string(root.join("lib.rs")).unwrap(), lib);
+    assert_eq!(fs::read_to_string(root.join("main.rs")).unwrap(), main);
+}
+
+#[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_early_return_when_two_targets_load_two_modules_applies_edit_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    package(
+        root,
+        "2024",
+        "[lib]\npath='root.rs'\n[[bin]]\nname='app'\npath='root.rs'",
+    )
+    .unwrap();
+    fs::write(
+        root.join("root.rs"),
+        r#"#[path="shared.rs"] mod one; #[path="shared.rs"] mod two; fn main() {}"#,
+    )
+    .unwrap();
+    let path = root.join("shared.rs");
+    fs::write(&path, "fn run(a:bool)->Option<u8> { if a { Some(1) } else { None } }").unwrap();
+
+    let report = rsl(&path, &["--mode", "report", "--verbose"]).unwrap();
+    rsl(&path, &[]).unwrap();
+    let output = fs::read_to_string(&path).unwrap();
+    rsl(&path, &[]).unwrap();
+
+    assert_eq!(report.matches("available [early-return]").count(), 1, "{report}");
+    assert_eq!(output.matches("return Some(1);").count(), 1, "{output}");
+    assert_eq!(fs::read_to_string(path).unwrap(), output);
+}
+
+#[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_early_return_when_one_owner_disappears_on_recheck_restores_shared_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    package(
+        root,
+        "2024",
+        "[lib]\npath='lib.rs'\n[[bin]]\nname='app'\npath='main.rs'",
+    )
+    .unwrap();
+    fs::write(root.join("rustfmt.toml"), "single_line_if_else_max_width = 0").unwrap();
+    fs::write(root.join("lib.rs"), "mod shared;").unwrap();
+    fs::write(root.join("main.rs"), "#[cfg(not(changed))] mod shared; fn main() {}").unwrap();
+    fs::write(
+        root.join("build.rs"),
+        r#"
+        fn main() {
+            println!("cargo:rerun-if-changed=shared.rs");
+            if std::fs::read_to_string("shared.rs").unwrap().contains("return Some") {
+                println!("cargo:rustc-cfg=changed");
+            }
+        }
+    "#,
+    )
+    .unwrap();
+    let path = root.join("shared.rs");
+    let original =
+        "fn run(a: bool) -> Option<u8> {\n    if a {\n        Some(1)\n    } else {\n        None\n    }\n}\n";
+    fs::write(&path, original).unwrap();
+
+    let report = rsl(&path, &["--mode", "report", "--verbose"]).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .args(["rsl", "--rules", "early-return"])
+        .arg(&path)
+        .output()
+        .unwrap();
+
+    assert!(report.contains("available [early-return]"), "{report}");
+    assert!(result.status.success(), "{result:?}");
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("incomplete [early-return]"),
+        "{result:?}"
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), original);
 }

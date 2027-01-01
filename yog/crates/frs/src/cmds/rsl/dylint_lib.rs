@@ -1,9 +1,12 @@
 #![feature(default_field_values, rustc_private)]
 
+extern crate rustc_ast;
 extern crate rustc_attr_ir;
 extern crate rustc_errors;
 extern crate rustc_hir;
+extern crate rustc_lexer;
 extern crate rustc_lint;
+extern crate rustc_middle;
 extern crate rustc_session;
 extern crate rustc_span;
 
@@ -37,12 +40,15 @@ use rustc_span::def_id::LocalModId;
 use syn::spanned::Spanned;
 
 use crate::call_qualification_rule::RSL_CALL_QUALIFICATION;
+use crate::early_return_rule::RSL_EARLY_RETURN;
 use crate::import_aliasing_rule::RSL_IMPORT_ALIASING;
 use crate::item_qualification_rule::RSL_ITEM_QUALIFICATION;
 use crate::scope::Scope;
 
 #[path = "rules/call_qualification_rule.rs"]
 mod call_qualification_rule;
+#[path = "rules/early_return_rule.rs"]
+mod early_return_rule;
 #[path = "rules/import_aliasing_rule.rs"]
 mod import_aliasing_rule;
 #[path = "rules/item_qualification_rule.rs"]
@@ -56,16 +62,17 @@ dylint_linting::dylint_library!();
 #[unsafe(no_mangle)]
 pub extern "Rust" fn register_lints(session: &rustc_session::Session, store: &mut rustc_lint::LintStore) {
     dylint_linting::init_config(session);
-    store.register_lints(&ResolvedImports::lint_vec());
-    store.register_late_lint_pass(Box::new(|_| Box::new(ResolvedImports::default())));
+    store.register_lints(&ResolvedRules::lint_vec());
+    early_return_rule::register(store);
+    store.register_late_lint_pass(Box::new(|_| Box::new(ResolvedRules::default())));
 }
 
 #[derive(Default)]
-struct ResolvedImports<'tcx> {
+struct ResolvedRules<'tcx> {
     modules: HashMap<LocalModId, References<'tcx>>,
 }
 
-rustc_lint::impl_lint_pass!(ResolvedImports<'_> => [RSL_ITEM_QUALIFICATION, RSL_CALL_QUALIFICATION, RSL_IMPORT_ALIASING]);
+rustc_lint::impl_lint_pass!(ResolvedRules<'_> => [RSL_ITEM_QUALIFICATION, RSL_CALL_QUALIFICATION, RSL_IMPORT_ALIASING, RSL_EARLY_RETURN]);
 
 #[derive(Default)]
 struct References<'tcx> {
@@ -75,7 +82,7 @@ struct References<'tcx> {
     expanded: HashSet<String>,
 }
 
-impl<'tcx> LateLintPass<'tcx> for ResolvedImports<'tcx> {
+impl<'tcx> LateLintPass<'tcx> for ResolvedRules<'tcx> {
     fn check_crate(&mut self, cx: &LateContext<'tcx>) {
         cover(cx, cx.tcx.hir_root_module(), LocalModId::new_unchecked(CRATE_DEF_ID));
     }
@@ -336,7 +343,7 @@ fn cover(cx: &LateContext<'_>, module: &Mod<'_>, id: LocalModId) {
 
     let placement = placement(cx, id);
 
-    for lint in ResolvedImports::lint_vec() {
+    for lint in ResolvedRules::lint_vec() {
         cx.emit_span_lint(
             lint,
             span,

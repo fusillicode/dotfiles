@@ -32,15 +32,21 @@ explicit generic arguments on a method or path, or a qualified path such
 as `<T as Trait>::FLAG`. Functions inside const arguments remain eligible
 for their own rewrites.
 
-Inversion requires a boolean literal or an unshadowed `bool` parameter.
-The rule treats `a` and `r#a` as the same name and preserves the original
-spelling in the rewrite.
-The rule skips inversion when it detects shadowing. It cannot see bindings
-introduced by macro expansion. If a macro shadows a parameter, negation
-can break type inference. Run `cargo check` after rewriting.
+The compiler resolves the binding before inverting a condition. Boolean
+literals, bool parameters and locals with an explicit bool type are eligible.
+The name must have a single declaration in the body, even across `#[cfg]` branches.
+A macro can shadow a parameter. An inferred local such as
+`let ready = Default::default();` stays unchanged because negating the
+condition can remove the type constraint it needs.
+
+RSL needs a compilable Cargo target. It checks only code compiled in the
+selected configuration, so a normal build skips inline `#[cfg(test)]` modules.
+For a file used by multiple targets,
+each known target and module placement must agree on each edit. Missing
+coverage leaves the file without early-return edits.
 
 A final if let matching Some against a local can become let ... else.
-This requires Rust 1.65 or newer, even for standalone files. The rule does
+This requires Rust 1.65 or newer. The rule does
 not check the project's declared minimum Rust version.
 
 Moving a call out of a branch into the body's final expression can change
@@ -69,6 +75,11 @@ Drop order can change even when `cargo check` passes.
 ## Before
 
 ```rust
+enum MyError {
+    Invalid,
+}
+fn check() {}
+fn finish() {}
 fn terminal(a: bool) {
     if a { check(); } else { return; }
 }
@@ -90,6 +101,11 @@ fn validate(valid: bool) -> Result<i32, MyError> {
 ## After
 
 ```rust
+enum MyError {
+    Invalid,
+}
+fn check() {}
+fn finish() {}
 fn terminal(a: bool) {
     if a {
         check();
@@ -102,6 +118,7 @@ fn guarded(a: bool) {
     }
 
     check();
+
     finish();
 }
 

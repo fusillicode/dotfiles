@@ -54,18 +54,6 @@ pub struct FileContext<'ast> {
 }
 
 impl FileContext<'_> {
-    // Require a known owner and a uniform edition across its entire workspace.
-    pub fn all_workspace_targets_use_edition(&mut self, edition: &str) -> rootcause::Result<bool> {
-        self.project.modules()?;
-        let project = &self.project;
-
-        Ok(project.modules.as_ref().is_some_and(|graph| {
-            graph.all_owners_match(self.path, |root| {
-                project.workspace_editions.get(root).and_then(Option::as_deref) == Some(edition)
-            })
-        }))
-    }
-
     pub fn modules(&mut self) -> rootcause::Result<&ModuleGraph> {
         self.project.modules()
     }
@@ -75,9 +63,11 @@ const MAX_PASSES: usize = 3;
 
 pub type Incomplete = BTreeMap<(PathBuf, &'static str), IncompleteReason>;
 
+type TargetFailure = Rc<(CargoTarget, String)>;
+
 pub enum IncompleteReason {
     File(String),
-    Target(Rc<(CargoTarget, String)>),
+    Target(TargetFailure),
 }
 
 fn record_incomplete(incomplete: &mut Incomplete, path: &Path, rules: impl Iterator<Item = DylintRule>, reason: &str) {
@@ -357,11 +347,11 @@ fn restore_unchecked(
 
 fn check_targets(files: &[ProcessedFile<'_>], project: &mut ProjectContext, driver: &Driver) -> CompilerPass {
     let mut result = CompilerPass::default();
-    let mut targets = BTreeMap::<CargoTarget, Vec<_>>::new();
-
+    let mut expected = Vec::new();
+    let mut targets = BTreeMap::<CargoTarget, BTreeMap<_, _>>::new();
     for file in files.iter().filter(|file| file.rules.has_dylint()) {
-        match project.cargo_target(&file.canonical) {
-            Ok((target, count)) => targets.entry(target).or_default().push((file, count)),
+        let owners = match project.owners(&file.canonical) {
+            Ok(owners) => owners,
             Err(error) => {
                 record_incomplete(
                     &mut result.incomplete,
@@ -369,87 +359,113 @@ fn check_targets(files: &[ProcessedFile<'_>], project: &mut ProjectContext, driv
                     file.rules.dylint(),
                     &error.to_string(),
                 );
+                continue;
             }
+        };
+        let (rules, unsupported): (Vec<_>, Vec<_>) = file
+            .rules
+            .dylint()
+            .partition(|rule| owners.len() == 1 || rule.checks_all_owners());
+        record_incomplete(
+            &mut result.incomplete,
+            &file.path,
+            unsupported.into_iter(),
+            "More than one Cargo target owns the file",
+        );
+        if rules.is_empty() {
+            continue;
         }
+        for owner in owners.keys() {
+            targets
+                .entry(owner.clone())
+                .or_default()
+                .insert(file.canonical.as_path(), rules.clone());
+        }
+        expected.push((file, owners, rules));
     }
 
+    let (mut checked, errors) = check_batches(driver, &targets, &project.targets);
+    for (file, owners, rules) in expected {
+        if let Some(failure) = owners.keys().find_map(|owner| errors.get(owner)) {
+            result.incomplete.extend(rules.into_iter().map(|rule| {
+                (
+                    (file.path.clone(), rule.id),
+                    IncompleteReason::Target(Rc::clone(failure)),
+                )
+            }));
+            continue;
+        }
+        let visits = owners.keys().map(|owner| {
+            checked
+                .get_mut(owner)
+                .and_then(|files| files.remove(&file.canonical))
+                .unwrap_or_default()
+        });
+        let Some(mut check) = visits.reduce(|mut agreement, visit| {
+            agreement.intersect(visit);
+            agreement
+        }) else {
+            continue;
+        };
+
+        let shared = owners.len() > 1 || owners.values().any(|count| *count > 1);
+        if check.placements != owners {
+            let rejected = rules.iter().copied().filter(|rule| shared || rule.checks_all_owners());
+            for rule in rejected {
+                check.covered.remove(rule.id);
+            }
+        }
+
+        let missing = rules.into_iter().filter(|rule| !check.covered.contains(rule.id));
+        let reason = if shared {
+            "The compiler did not confirm every module placement of the shared file"
+        } else {
+            "The compiler did not visit the file under the selected target"
+        };
+        record_incomplete(&mut result.incomplete, &file.path, missing, reason);
+        if check.covered.is_empty() {
+            continue;
+        }
+
+        check.validate(&file.source, project.uniform_2024(&file.canonical));
+        result.checked.insert(file.canonical.clone(), check);
+    }
+    result
+}
+
+fn check_batches(
+    driver: &Driver,
+    targets: &BTreeMap<CargoTarget, compiler::Selection<'_>>,
+    all_targets: &[CargoTarget],
+) -> (compiler::TargetChecks, BTreeMap<CargoTarget, TargetFailure>) {
     let mut batches = BTreeMap::<_, compiler::Batch>::new();
-
-    for (target, files) in &targets {
-        let selection = files
-            .iter()
-            .map(|(file, _)| (file.canonical.as_path(), file.rules.dylint().collect()))
-            .collect();
-
+    for (target, selection) in targets {
         let key = (
             &target.workspace,
             &target.required_features,
-            target.batch_selector(&project.targets),
+            target.batch_selector(all_targets),
         );
-
-        batches.entry(key).or_default().insert(target, selection);
+        batches.entry(key).or_default().insert(target, selection.clone());
     }
 
+    let mut checked = BTreeMap::new();
+    let mut errors = BTreeMap::new();
     let mut pending: Vec<_> = batches.into_values().collect();
-
     while let Some(batch) = pending.pop() {
-        let files = batch.keys().filter_map(|target| targets.get(target)).flatten();
-
         match driver.check(&batch) {
-            Ok(mut checked) => {
-                for &(file, count) in files {
-                    let mut check = checked.remove(&file.canonical).unwrap_or_default();
-
-                    if count > 1 && count != check.placements {
-                        record_incomplete(
-                            &mut result.incomplete,
-                            &file.path,
-                            file.rules.dylint(),
-                            "The compiler did not confirm every module placement of the shared file",
-                        );
-
-                        continue;
-                    }
-
-                    let missing = file.rules.dylint().filter(|rule| !check.covered.contains(rule.id));
-
-                    record_incomplete(
-                        &mut result.incomplete,
-                        &file.path,
-                        missing,
-                        "The compiler did not visit the file under the selected target",
-                    );
-
-                    if !check.covered.is_empty() {
-                        compiler::validate(&file.source, &mut check.diagnostics);
-                        result.checked.insert(file.canonical.clone(), check);
-                    }
-                }
-            }
-            // A broken target must not suppress the other targets' diagnostics or rollback checks.
+            Ok(results) => checked.extend(results),
             Err(_) if batch.len() > 1 => {
                 pending.extend(batch.into_iter().map(|entry| compiler::Batch::from([entry])));
             }
             Err(error) => {
-                let Some((&target, _)) = batch.first_key_value() else {
-                    continue;
-                };
-
-                let failure = Rc::new((target.clone(), error.to_string()));
-
-                for (file, _) in files {
-                    result.incomplete.extend(file.rules.dylint().map(|rule| {
-                        (
-                            (file.path.clone(), rule.id),
-                            IncompleteReason::Target(Rc::clone(&failure)),
-                        )
-                    }));
+                if let Some(target) = batch.into_keys().next() {
+                    errors.insert(target.clone(), Rc::new((target.clone(), error.to_string())));
                 }
             }
         }
     }
 
-    result
+    (checked, errors)
 }
 
 fn apply_compiler_edits(
@@ -744,38 +760,41 @@ impl ProjectContext {
         })
     }
 
-    fn cargo_target(&mut self, path: &Path) -> rootcause::Result<(CargoTarget, usize)> {
-        let manifest = crate_roots::manifest_for(path);
-
-        if let Some(error) = manifest.as_ref().and_then(|path| self.metadata_errors.get(path)) {
+    fn owners(&mut self, path: &Path) -> rootcause::Result<BTreeMap<CargoTarget, usize>> {
+        if let Some(error) = crate_roots::manifest_for(path).and_then(|manifest| self.metadata_errors.get(&manifest)) {
             return Err(report!("Could not determine the owning Cargo target").attach(error.to_string()));
         }
 
-        let (root, count) = {
-            let mut roots = self.modules()?.crate_roots(path);
-            let root = roots.next().ok_or_else(|| report!("No owning Cargo target"))?;
-
-            let mut count = 1_usize;
-
-            for other in roots {
-                if other != root {
-                    return Err(report!("More than one Cargo target owns the file"));
-                }
-
-                count = count.saturating_add(1);
-            }
-
-            (root.to_owned(), count)
-        };
-
-        let mut targets = self.targets.iter().filter(|target| target.root == root);
-        let target = targets.next().ok_or_else(|| report!("No owning Cargo target"))?;
-
-        if targets.next().is_some() {
-            return Err(report!("More than one Cargo target owns the file"));
+        let mut roots = BTreeMap::<_, usize>::new();
+        for root in self.modules()?.crate_roots(path) {
+            let count = roots.entry(root.to_owned()).or_default();
+            *count = count.saturating_add(1);
         }
 
-        Ok((target.clone(), count))
+        if roots.is_empty() {
+            return Err(report!("No owning Cargo target"));
+        }
+
+        let mut owners = BTreeMap::new();
+        for (root, count) in roots {
+            let mut matching = self.targets.iter().filter(|target| target.root == root).peekable();
+            if matching.peek().is_none() {
+                return Err(report!("No owning Cargo target"));
+            }
+            owners.extend(matching.map(|target| (target.clone(), count)));
+        }
+        Ok(owners)
+    }
+
+    // ACK: Undiscovered workspaces, aliases of include! or its module, and
+    // indirect macro invocations can hide older consumers. Lifting a call
+    // can silently change temporary drop order for those consumers.
+    fn uniform_2024(&self, path: &Path) -> bool {
+        self.modules.as_ref().is_some_and(|graph| {
+            graph.all_owners_match(path, |root| {
+                self.workspace_editions.get(root).and_then(Option::as_deref) == Some("2024")
+            })
+        })
     }
 
     fn modules(&mut self) -> rootcause::Result<&ModuleGraph> {

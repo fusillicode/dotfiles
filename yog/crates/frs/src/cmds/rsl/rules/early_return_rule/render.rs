@@ -1,106 +1,85 @@
-use proc_macro2::Span;
-use syn::Attribute;
-use syn::Block;
-use syn::Expr;
-use syn::ExprCall;
-use syn::ExprIf;
-use syn::ExprLet;
-use syn::ExprReturn;
-use syn::Lit;
-use syn::Pat;
-use syn::Stmt;
-use syn::ext::IdentExt;
-use syn::spanned::Spanned;
-use syn::visit::Visit;
+use rustc_ast::Block;
+use rustc_ast::Expr;
+use rustc_ast::ExprKind;
+use rustc_ast::PatKind;
+use rustc_ast::StmtKind;
+use rustc_ast::UnOp;
+use rustc_ast::token::LitKind;
+use rustc_lexer::FrontmatterAllowed;
+use rustc_lexer::TokenKind;
+use rustc_span::Symbol;
+use rustc_span::source_map::SourceMap;
 
-use crate::cmds::rsl::rules::early_return_rule::Candidate;
-use crate::cmds::rsl::rules::early_return_rule::Position;
-use crate::cmds::rsl::rules::early_return_rule::Replacement;
-use crate::cmds::rsl::rules::early_return_rule::Rewrite;
-use crate::cmds::rsl::rules::early_return_rule::bindings::Bindings;
-use crate::cmds::rsl::rules::early_return_rule::bindings::Output;
-use crate::cmds::rsl::rules::early_return_rule::bindings::identifier;
-use crate::cmds::rsl::rules::early_return_rule::bindings::plain;
-use crate::cmds::rsl::source::SourceEditor;
+use crate::early_return_rule::BoolBinding;
+use crate::early_return_rule::Candidate;
+use crate::early_return_rule::Position;
+use crate::early_return_rule::Replacement;
+use crate::early_return_rule::Rewrite;
+use crate::early_return_rule::bindings::Bindings;
+use crate::early_return_rule::bindings::Output;
+use crate::early_return_rule::bindings::identifier;
+use crate::early_return_rule::bindings::plain;
 
 const UNSUPPORTED: &str = "Branch syntax or result type is outside the supported subset.";
 
-const INVERSION: &str = "Negating this condition could change type inference.";
+pub const INVERSION: &str = "Negating this condition could change type inference.";
 
-pub struct Renderer<'a, 's> {
-    pub source: &'a SourceEditor<'s>,
-    pub bindings: &'a Bindings,
+pub struct Renderer<'a> {
+    source: &'a SourceMap,
+    bindings: &'a Bindings,
+    inversion: Option<BoolBinding>,
+    tail_call: bool,
 }
 
-impl<'s> Renderer<'_, 's> {
-    pub fn rewrite(&self, candidate: &Candidate<'_>) -> Result<Replacement, &'static str> {
+impl<'a> Renderer<'a> {
+    pub fn rewrite(
+        source: &'a SourceMap,
+        bindings: &'a Bindings,
+        candidate: &Candidate<'_>,
+    ) -> Result<Replacement, &'static str> {
+        let mut renderer = Self {
+            source,
+            bindings,
+            inversion: None,
+            tail_call: false,
+        };
         let tree = candidate.tree;
-
-        if self.has_comments_or_attributes(tree) {
+        let original = renderer.text(tree)?;
+        if !tree.attrs.is_empty()
+            || rustc_lexer::tokenize(&original, FrontmatterAllowed::No).any(|token| {
+                matches!(
+                    token.kind,
+                    TokenKind::LineComment { .. } | TokenKind::BlockComment { .. } | TokenKind::Pound
+                )
+            })
+        {
             return Err("The conditional contains comments or attributes.");
         }
-
-        let mut result = self.flatten(tree, candidate.position, Finish::Keep)?;
-
-        let block =
-            syn::parse_str::<Block>(&format!("{{ {result} }}")).map_err(|_| "The replacement could not be parsed.")?;
-
+        let mut text = renderer.flatten(tree, candidate.position, Finish::Keep)?;
         // An existing statement semicolon lies outside the expression span.
-        if candidate.terminated && result.ends_with(';') {
-            result.pop();
+        if candidate.terminated && text.ends_with(';') {
+            text.pop();
         }
-
         Ok(Replacement {
-            text: result,
-            tail_call: matches!(block.stmts.last(), Some(Stmt::Expr(Expr::Call(_), None))),
+            text,
+            tail_call: renderer.tail_call,
+            inversion: renderer.inversion,
         })
     }
 
-    fn has_comments_or_attributes(&self, tree: &ExprIf) -> bool {
-        let mut remaining = self.source.span_range(tree.span());
-
-        let text = self.source.source_range(remaining.clone());
-
-        if !text.contains('#') && !contains_comment_marker(text) {
-            return false;
-        }
-
-        // Comments are absent from the syntax tree. Check the original source
-        // between literals so escapes and raw string delimiters stay opaque.
-        let mut syntax = ConditionalSyntax::default();
-        syntax.visit_expr_if(tree);
-
-        if syntax.has_attributes {
-            return true;
-        }
-
-        for span in syntax.literals {
-            let literal = self.source.span_range(span);
-
-            if contains_comment_marker(self.source.source_range(remaining.start..literal.start)) {
-                return true;
-            }
-
-            remaining.start = literal.end;
-        }
-
-        contains_comment_marker(self.source.source_range(remaining))
+    fn text(&self, expr: &Expr) -> Rewrite {
+        self.source.span_to_snippet(expr.span).map_err(|_| UNSUPPORTED)
     }
 
-    fn text(&self, node: &impl Spanned) -> &'s str {
-        self.source.source_range(self.source.span_range(node.span()))
-    }
-
-    fn flatten(&self, tree: &ExprIf, position: Position, finish: Finish) -> Rewrite {
-        let (_, other) = tree.else_branch.as_ref().ok_or(UNSUPPORTED)?;
-        let first = Arm::parse(&tree.then_branch)?;
-
-        let last = if let Expr::Block(block) = &**other
-            && block.label.is_none()
-        {
-            Arm::parse(&block.block)?
-        } else if let Expr::If(chain) = &**other {
-            Arm::Tree(chain, Position::Chain)
+    fn flatten(&mut self, tree: &Expr, position: Position, finish: Finish) -> Rewrite {
+        let ExprKind::If(cond, then_branch, Some(other)) = &tree.kind else {
+            return Err(UNSUPPORTED);
+        };
+        let first = Arm::parse(then_branch)?;
+        let last = if let ExprKind::Block(block, None) = &other.kind {
+            Arm::parse(block)?
+        } else if matches!(other.kind, ExprKind::If(..)) {
+            Arm::Tree(other, Position::Chain)
         } else {
             return Err(UNSUPPORTED);
         };
@@ -116,15 +95,15 @@ impl<'s> Renderer<'_, 's> {
             return Err("Shared code must still run after this statement.");
         }
 
-        if let Expr::Let(pattern) = &*tree.cond {
+        if matches!(cond.kind, ExprKind::Let(..)) {
             if position != Position::Tail {
                 return Err(UNSUPPORTED);
             }
 
-            return self.pattern(tree, pattern, first, last);
+            return self.pattern(then_branch, cond, first, last);
         }
 
-        if !self.condition(&tree.cond) {
+        if !self.condition(cond) {
             return Err("The condition contains unsupported expressions.");
         }
 
@@ -139,41 +118,44 @@ impl<'s> Renderer<'_, 's> {
             return Err(UNSUPPORTED);
         }
 
-        if !has_continuation && matches!(first, Arm::Work(_)) && matches!(last, Arm::Exit(exit) if exit.expr.is_none())
+        if !has_continuation
+            && matches!(first, Arm::Work(_))
+            && matches!(last, Arm::Exit(exit) if matches!(exit.kind, ExprKind::Ret(None)))
         {
             let work = self.arm(first, Finish::Keep)?;
             // Both paths must exit before a parent guard's fallback.
             let end = if finish == Finish::Return { "\nreturn;" } else { "" };
 
-            return Ok(format!("if {} {{ {work} }}{end}", self.text(&tree.cond)));
+            return Ok(format!("if {} {{ {work} }}{end}", self.text(cond)?));
         }
 
         let invert = has_continuation && matches!(last, Arm::Exit(_));
 
         let (guard, rest) = if invert { (last, first) } else { (first, last) };
-        let condition = self.guard(&tree.cond, invert)?;
+        let condition = self.guard(cond, invert)?;
         let early = self.arm(guard, Finish::Return)?;
         let tail = self.arm(rest, finish)?;
 
         Ok(format!("if {condition} {{ {early} }}\n{tail}"))
     }
 
-    fn pattern(&self, tree: &ExprIf, test: &ExprLet, success: Arm<'_>, failure: Arm<'_>) -> Rewrite {
-        let Pat::TupleStruct(tuple) = &*test.pat else {
+    fn pattern(&mut self, success_block: &Block, test: &Expr, success: Arm<'_>, failure: Arm<'_>) -> Rewrite {
+        let ExprKind::Let(pat, expr, ..) = &test.kind else {
             return Err(UNSUPPORTED);
         };
-
-        if tuple.qself.is_some()
-            || tuple.path.get_ident().is_none_or(|id| id.unraw() != "Some")
-            || tuple.elems.len() != 1
+        let PatKind::TupleStruct(None, path, elems) = &pat.kind else {
+            return Err(UNSUPPORTED);
+        };
+        if path
+            .as_single_argless_ident()
+            .is_none_or(|id| id.name.as_str() != "Some")
+            || elems.len() != 1
         {
             return Err(UNSUPPORTED);
         }
-
-        let binding = tuple.elems.first().and_then(plain).ok_or(UNSUPPORTED)?;
-        let input = identifier(&test.expr).ok_or("A temporary scrutinee could change drop timing.")?;
-
-        if !self.bindings.scrutinee(input) || !self.bindings.fresh(binding, &tree.then_branch) {
+        let binding = elems.first().and_then(plain).ok_or(UNSUPPORTED)?;
+        let input = identifier(expr).ok_or("A temporary scrutinee could change drop timing.")?;
+        if !self.bindings.scrutinee(input) || !self.bindings.fresh(binding, success_block) {
             return Err("The input or pattern binding is not unique in this body.");
         }
 
@@ -188,66 +170,57 @@ impl<'s> Renderer<'_, 's> {
         let exit = self.arm(failure, Finish::Return)?;
         let body = self.arm(success, Finish::Keep)?;
 
-        Ok(format!("{} else {{ {exit} }};\n{body}", self.text(test)))
+        Ok(format!("{} else {{ {exit} }};\n{body}", self.text(test)?))
     }
 
-    fn guard(&self, expr: &Expr, invert: bool) -> Rewrite {
+    fn guard(&mut self, expr: &Expr, invert: bool) -> Rewrite {
+        let text = self.text(expr)?;
         if !invert {
-            return Ok(self.text(expr).to_owned());
+            return Ok(text);
         }
-
-        // ACK: A preceding macro can shadow a bool parameter without a visible
-        // declaration. Inverting that binding can break type inference (E0284).
-        if matches!(expr, Expr::Lit(lit) if matches!(lit.lit, Lit::Bool(_)))
-            || identifier(expr).is_some_and(|id| self.bindings.typed(id, "bool"))
-        {
-            return Ok(format!("!{}", self.text(expr)));
+        if !matches!(&expr.kind, ExprKind::Lit(lit) if lit.kind == LitKind::Bool) {
+            let id = identifier(expr)
+                .filter(|id| self.bindings.unique(*id))
+                .ok_or(INVERSION)?;
+            self.inversion = Some(if self.bindings.typed(id, Symbol::intern("bool")) {
+                BoolBinding::Parameter
+            } else {
+                BoolBinding::TypedLocal
+            });
         }
-
-        Err(INVERSION)
+        Ok(format!("!{text}"))
     }
 
     fn condition(&self, expr: &Expr) -> bool {
-        if let Expr::Field(field) = expr {
-            return self.condition(&field.base);
+        if let ExprKind::Field(base, _) | ExprKind::Unary(UnOp::Not, base) | ExprKind::Paren(base) = &expr.kind {
+            return self.condition(base);
         }
-
-        if let Expr::MethodCall(call) = expr {
-            // A const generic argument can contain a function with its own edits.
-            return call.turbofish.is_none()
+        if let ExprKind::MethodCall(call) = &expr.kind {
+            return call.seg.args.is_none()
                 && self.condition(&call.receiver)
                 && call.args.iter().all(|arg| self.condition(arg));
         }
-
-        if let Expr::Binary(binary) = expr {
-            return self.condition(&binary.left) && self.condition(&binary.right);
+        if let ExprKind::Binary(_, left, right) = &expr.kind {
+            return self.condition(left) && self.condition(right);
         }
 
-        if let Expr::Unary(unary) = expr {
-            return matches!(unary.op, syn::UnOp::Not(_)) && self.condition(&unary.expr);
-        }
-
-        if let Expr::Paren(paren) = expr {
-            return self.condition(&paren.expr);
-        }
-
-        matches!(expr, Expr::Lit(_)) || plain_path(expr) || matches!(expr, Expr::Call(call) if self.direct_call(call))
+        matches!(expr.kind, ExprKind::Lit(_)) || plain_path(expr) || self.direct_call(expr)
     }
 
-    fn arm(&self, arm: Arm<'_>, finish: Finish) -> Rewrite {
+    fn arm(&mut self, arm: Arm<'_>, finish: Finish) -> Rewrite {
         // ACK: Syntax alone cannot tell whether f() returns !. Leave unreachable
         // code warnings for otherwise valid returns to rustc.
         match arm {
             Arm::Tree(nested, position) => self.flatten(nested, position, finish),
             Arm::Exit(exit) => {
-                if let Some(value) = &exit.expr {
+                if let ExprKind::Ret(Some(value)) = &exit.kind {
                     self.value(value)?;
                 }
 
-                Ok(format!("{};", self.text(exit)))
+                Ok(format!("{};", self.text(exit)?))
             }
             Arm::Work(expr) if self.direct_call(expr) => {
-                let call = self.text(expr);
+                let call = self.text(expr)?;
 
                 if finish == Finish::Keep {
                     return Ok(format!("{call};"));
@@ -270,22 +243,25 @@ impl<'s> Renderer<'_, 's> {
             Arm::Work(_) => Err(UNSUPPORTED),
             Arm::Value(expr) => {
                 self.value(expr)?;
-                let text = self.text(expr);
+                let text = self.text(expr)?;
 
                 match finish {
                     Finish::Return => Ok(format!("return {text};")),
-                    Finish::Keep => Ok(text.to_owned()),
+                    Finish::Keep => {
+                        self.tail_call = matches!(expr.kind, ExprKind::Call(..));
+                        Ok(text)
+                    }
                 }
             }
         }
     }
 
     fn argument(&self, expr: &Expr) -> bool {
-        matches!(expr, Expr::Lit(_)) || identifier(expr).is_some_and(|id| self.bindings.unique(id))
+        matches!(expr.kind, ExprKind::Lit(_)) || identifier(expr).is_some_and(|id| self.bindings.unique(id))
     }
 
-    fn direct_call(&self, call: &ExprCall) -> bool {
-        plain_path(&call.func) && call.args.iter().all(|arg| self.argument(arg))
+    fn direct_call(&self, expr: &Expr) -> bool {
+        matches!(&expr.kind, ExprKind::Call(func, args) if plain_path(func) && args.iter().all(|arg| self.argument(arg)))
     }
 
     fn value(&self, expr: &Expr) -> Result<(), &'static str> {
@@ -295,7 +271,7 @@ impl<'s> Renderer<'_, 's> {
             }
             Output::SelfType => return Self::qualified_value(expr, "Self"),
             Output::OptionalSelf => {
-                if identifier(expr).is_some_and(|id| id.unraw() == "None") {
+                if identifier(expr).is_some_and(|id| id.as_str() == "None") {
                     return Ok(());
                 }
 
@@ -307,11 +283,11 @@ impl<'s> Renderer<'_, 's> {
                 let arm = Arm::Value(expr);
 
                 if let Some(arg) = arm.constructor("Err") {
-                    if identifier(arg).is_some_and(|id| self.bindings.typed(id, name)) {
+                    if identifier(arg).is_some_and(|id| self.bindings.typed(id, *name)) {
                         return Ok(());
                     }
 
-                    return Self::qualified_value(arg, name);
+                    return Self::qualified_value(arg, name.as_str());
                 }
 
                 if arm.constructor("Ok").is_none() {
@@ -321,10 +297,7 @@ impl<'s> Renderer<'_, 's> {
             Output::Scalar | Output::Option | Output::Result => {}
         }
 
-        if self.argument(expr)
-            || identifier(expr).is_some_and(|id| id.unraw() == "None")
-            || matches!(expr, Expr::Call(call) if self.direct_call(call))
-        {
+        if self.argument(expr) || identifier(expr).is_some_and(|id| id.as_str() == "None") || self.direct_call(expr) {
             return Ok(());
         }
 
@@ -332,92 +305,62 @@ impl<'s> Renderer<'_, 's> {
     }
 
     fn qualified_value(arg: &Expr, name: &str) -> Result<(), &'static str> {
-        let Expr::Path(path) = arg else { return Err(UNSUPPORTED) };
-
-        if path.qself.is_none()
-            && path.path.leading_colon.is_none()
-            && path.path.segments.len() == 2
-            && path.path.segments.first().is_some_and(|s| s.ident.unraw() == name)
-            && path.path.segments.iter().all(|s| s.arguments.is_none())
+        let ExprKind::Path(None, path) = &arg.kind else {
+            return Err(UNSUPPORTED);
+        };
+        if path.segments.len() == 2
+            && path.segments.first().is_some_and(|s| s.ident.name.as_str() == name)
+            && plain_path(arg)
         {
             return Ok(());
         }
-
         Err(UNSUPPORTED)
     }
 }
 
-#[derive(Default)]
-struct ConditionalSyntax {
-    literals: Vec<Span>,
-    has_attributes: bool,
-}
-
-impl Visit<'_> for ConditionalSyntax {
-    fn visit_attribute(&mut self, _: &Attribute) {
-        self.has_attributes = true;
-    }
-
-    fn visit_lit(&mut self, literal: &Lit) {
-        self.literals.push(literal.span());
-    }
-}
-
 fn plain_path(expr: &Expr) -> bool {
-    matches!(expr, Expr::Path(path) if path.qself.is_none() && path.path.segments.iter().all(|s| s.arguments.is_none()))
-}
-
-fn contains_comment_marker(text: &str) -> bool {
-    text.contains("//") || text.contains("/*")
+    matches!(&expr.kind, ExprKind::Path(None, path) if path.segments.iter().all(|s| s.args.is_none()))
 }
 
 #[derive(Clone, Copy)]
 enum Arm<'a> {
-    Exit(&'a ExprReturn),
-    Work(&'a ExprCall),
+    Exit(&'a Expr),
+    Work(&'a Expr),
     Value(&'a Expr),
-    Tree(&'a ExprIf, Position),
+    Tree(&'a Expr, Position),
 }
 
 impl<'a> Arm<'a> {
-    const fn parse(block: &'a Block) -> Result<Self, &'static str> {
-        let [Stmt::Expr(expr, semi)] = block.stmts.as_slice() else {
+    fn parse(block: &'a Block) -> Result<Self, &'static str> {
+        let [stmt] = block.stmts.as_slice() else {
             return Err("Each arm must contain one expression or statement.");
         };
-
-        if let Expr::Return(exit) = expr {
-            return Ok(Self::Exit(exit));
+        match &stmt.kind {
+            StmtKind::Expr(expr) | StmtKind::Semi(expr) if matches!(expr.kind, ExprKind::Ret(_)) => {
+                Ok(Self::Exit(expr))
+            }
+            StmtKind::Semi(expr) if matches!(expr.kind, ExprKind::Call(..)) => Ok(Self::Work(expr)),
+            StmtKind::Expr(expr) if matches!(expr.kind, ExprKind::If(..)) => Ok(Self::Tree(expr, Position::Branch)),
+            StmtKind::Expr(expr) => Ok(Self::Value(expr)),
+            StmtKind::Let(_) | StmtKind::Item(_) | StmtKind::Semi(_) | StmtKind::Empty | StmtKind::MacCall(_) => {
+                Err(UNSUPPORTED)
+            }
         }
-
-        if semi.is_some() {
-            let Expr::Call(call) = expr else {
-                return Err(UNSUPPORTED);
-            };
-
-            return Ok(Self::Work(call));
-        }
-
-        if let Expr::If(tree) = expr {
-            return Ok(Self::Tree(tree, Position::Branch));
-        }
-
-        Ok(Self::Value(expr))
     }
 
     const fn simple(self) -> bool {
-        matches!(self, Self::Value(Expr::Lit(_) | Expr::Path(_) | Expr::Field(_)))
+        matches!(self, Self::Value(expr) if matches!(expr.kind, ExprKind::Lit(_) | ExprKind::Path(..) | ExprKind::Field(..)))
     }
 
     fn constructor(self, name: &str) -> Option<&'a Expr> {
-        let Self::Value(Expr::Call(call)) = self else {
+        let Self::Value(expr) = self else { return None };
+        let ExprKind::Call(func, args) = &expr.kind else {
             return None;
         };
-
-        if call.args.len() != 1 || identifier(&call.func).is_none_or(|id| id.unraw() != name) {
+        if args.len() != 1 || identifier(func)?.as_str() != name {
             return None;
         }
-
-        call.args.first()
+        args.first().map(Box::as_ref)
     }
 
     fn is_result_pair(self, second: Self) -> bool {

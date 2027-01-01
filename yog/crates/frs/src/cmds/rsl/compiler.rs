@@ -16,6 +16,7 @@ use rootcause::report;
 use serde::Deserialize;
 
 use crate::cmds::rsl::analysis::Finding;
+use crate::cmds::rsl::analysis::FixBlockReason;
 use crate::cmds::rsl::analysis::FixStatus;
 use crate::cmds::rsl::crate_roots::CargoTarget;
 use crate::cmds::rsl::output::RuleFinding;
@@ -24,15 +25,32 @@ use crate::cmds::rsl::rules::SelectedRules;
 use crate::cmds::rsl::source::SourceEditor;
 use crate::cmds::rsl::source::SourcePosition;
 
-type Selection<'a> = BTreeMap<&'a Path, Vec<DylintRule>>;
+pub type Selection<'a> = BTreeMap<&'a Path, Vec<DylintRule>>;
 pub type Batch<'a> = BTreeMap<&'a CargoTarget, Selection<'a>>;
+pub type TargetChecks = BTreeMap<CargoTarget, Checks>;
 pub type Checks = BTreeMap<PathBuf, CheckedFile>;
 
 #[derive(Default)]
 pub struct CheckedFile {
-    pub placements: usize,
+    pub placements: BTreeMap<CargoTarget, usize>,
     pub covered: BTreeSet<&'static str>,
     pub diagnostics: Vec<Diagnostic>,
+}
+
+impl CheckedFile {
+    pub fn validate(&mut self, source: &str, uniform_2024: bool) {
+        self.diagnostics.retain(|diag| self.covered.contains(diag.rule_id));
+        for diagnostic in &mut self.diagnostics {
+            diagnostic.require_edition(uniform_2024);
+        }
+        validate(source, &mut self.diagnostics);
+    }
+
+    pub fn intersect(&mut self, other: Self) {
+        self.placements.extend(other.placements);
+        self.covered.retain(|rule| other.covered.contains(rule));
+        self.diagnostics.retain(|diag| other.diagnostics.contains(diag));
+    }
 }
 
 pub struct Driver {
@@ -111,9 +129,9 @@ impl Driver {
         })
     }
 
-    pub fn check(&self, batch: &Batch<'_>) -> rootcause::Result<Checks> {
+    pub fn check(&self, batch: &Batch<'_>) -> rootcause::Result<TargetChecks> {
         let Some((&first, _)) = batch.first_key_value() else {
-            return Ok(Checks::new());
+            return Ok(TargetChecks::new());
         };
 
         let workspace = &first.workspace;
@@ -206,9 +224,10 @@ impl Driver {
         Self::collect(&json, batch)
     }
 
-    fn collect(json: &str, batch: &Batch<'_>) -> rootcause::Result<Checks> {
+    fn collect(json: &str, batch: &Batch<'_>) -> rootcause::Result<TargetChecks> {
         let mut artifacts = BTreeSet::new();
-        let mut placements = BTreeMap::<PathBuf, BTreeMap<String, CheckedFile>>::new();
+        let mut placements = BTreeMap::<_, BTreeMap<String, CheckedFile>>::new();
+        let mut invalid = BTreeSet::new();
 
         for event in json.lines().filter_map(|line| serde_json::from_str::<Event>(line).ok()) {
             match event {
@@ -234,22 +253,19 @@ impl Driver {
                         continue;
                     };
 
-                    let module = message
-                        .children
-                        .iter()
-                        .find_map(|child| child.message.strip_prefix("rsl module "))
-                        .unwrap_or_default();
+                    let key = (*target, path.clone());
+                    let Some((module, safety)) = message.evidence(rule) else {
+                        invalid.insert(key);
+                        continue;
+                    };
 
-                    let file = placements
-                        .entry(path.clone())
-                        .or_default()
-                        .entry(module.to_owned())
-                        .or_default();
+                    let file = placements.entry(key).or_default().entry(module.to_owned()).or_default();
 
                     if message.text == "rsl source coverage" {
                         file.covered.insert(rule.id);
                     } else {
-                        let diagnostic = Diagnostic::from_message(rule.id, &message, primary, &target.workspace, &path);
+                        let diagnostic =
+                            Diagnostic::from_message(rule.id, &message, primary, &target.workspace, &path, safety);
                         file.diagnostics.push(diagnostic);
                     }
                 }
@@ -261,25 +277,27 @@ impl Driver {
             return Err(report!("Cargo did not report checking the expected target"));
         }
 
-        let mut checked = Checks::new();
+        let mut checked = TargetChecks::new();
 
-        for (path, modules) in placements {
+        for ((target, path), modules) in placements {
             let count = modules.len();
             let mut visits = modules.into_values();
             let Some(mut file) = visits.next() else { continue };
-            file.placements = count;
+            file.placements.insert(target.clone(), count);
 
             // Intersect whole suggestions, including all import edits. A silent
             // module vetoes a rewrite just like a different replacement does.
             for visit in visits {
-                file.covered.retain(|rule| visit.covered.contains(rule));
-                file.diagnostics.retain(|diag| visit.diagnostics.contains(diag));
+                file.intersect(visit);
             }
 
+            if invalid.contains(&(target, path.clone())) {
+                file.covered.remove("early-return");
+            }
             file.diagnostics.retain(|diag| file.covered.contains(diag.rule_id));
 
             if !file.covered.is_empty() {
-                checked.insert(path, file);
+                checked.entry(target.clone()).or_default().insert(path, file);
             }
         }
 
@@ -288,7 +306,16 @@ impl Driver {
 }
 
 #[derive(PartialEq)]
+enum Safety {
+    Ordinary,
+    TailCall,
+    Unsupported(String),
+    Edition,
+}
+
+#[derive(PartialEq)]
 pub struct Diagnostic {
+    safety: Safety,
     rule_id: &'static str,
     position: SourcePosition,
     message: String,
@@ -296,22 +323,48 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
+    fn require_edition(&mut self, uniform_2024: bool) {
+        if !uniform_2024 && self.safety == Safety::TailCall {
+            self.edits.clear();
+            self.safety = Safety::Edition;
+        }
+    }
+
     pub fn finding(self, exhausted: bool) -> RuleFinding {
+        let status = match self.safety {
+            Safety::Edition => FixStatus::Blocked(FixBlockReason {
+                code: "edition",
+                message: "Moving a call to the end of the body can change temporary drop order before Rust 2024."
+                    .to_owned(),
+                help: "Check workspace editions and unresolved include! paths across this run.",
+            }),
+            Safety::Unsupported(message) => FixStatus::Blocked(FixBlockReason {
+                code: "unsupported",
+                message,
+                help: "Keep the original conditional or simplify the branches manually.",
+            }),
+            Safety::Ordinary | Safety::TailCall if exhausted || self.edits.is_empty() => FixStatus::Violation,
+            Safety::Ordinary | Safety::TailCall => FixStatus::Fixable,
+        };
+
         RuleFinding {
             rule_id: self.rule_id,
             finding: Finding {
                 position: self.position,
                 description: self.message,
-                status: if exhausted || self.edits.is_empty() {
-                    FixStatus::Violation
-                } else {
-                    FixStatus::Fixable
-                },
+                status,
             },
         }
     }
 
-    fn from_message(rule_id: &'static str, message: &Message, primary: &Span, workspace: &Path, path: &Path) -> Self {
+    fn from_message(
+        rule_id: &'static str,
+        message: &Message,
+        primary: &Span,
+        workspace: &Path,
+        path: &Path,
+        safety: Safety,
+    ) -> Self {
         let mut groups = message
             .children
             .iter()
@@ -335,6 +388,7 @@ impl Diagnostic {
         }
 
         Self {
+            safety,
             rule_id,
             position: SourcePosition {
                 line: primary.line_start,
@@ -346,7 +400,7 @@ impl Diagnostic {
     }
 }
 
-pub fn validate(source: &str, diagnostics: &mut [Diagnostic]) {
+fn validate(source: &str, diagnostics: &mut [Diagnostic]) {
     let rejected: Vec<_> = diagnostics
         .iter()
         .enumerate()
@@ -525,6 +579,42 @@ struct Message {
 }
 
 impl Message {
+    fn notes<'a>(&'a self, prefix: &'static str) -> impl Iterator<Item = &'a str> {
+        self.children
+            .iter()
+            .filter(|child| child.level == "note")
+            .filter_map(move |child| child.message.strip_prefix(prefix))
+    }
+
+    fn evidence(&self, rule: DylintRule) -> Option<(&str, Safety)> {
+        let mut modules = self.notes("rsl module ");
+        if !rule.checks_all_owners() {
+            return Some((modules.next().unwrap_or_default(), Safety::Ordinary));
+        }
+        let module = modules.next()?;
+        if module.parse::<u32>().ok()?.to_string() != module || modules.next().is_some() {
+            return None;
+        }
+        let mut safety = self.notes("rsl safety ");
+        let requirement = match (self.text.as_str(), safety.next()) {
+            ("rsl source coverage", None) => Safety::Ordinary,
+            ("rsl source coverage", Some(_)) | (_, None) => return None,
+            (_, Some("ordinary")) => Safety::Ordinary,
+            (_, Some("tail-call")) => Safety::TailCall,
+            (_, Some(reason)) => {
+                if self
+                    .children
+                    .iter()
+                    .any(|child| child.spans.iter().any(|span| span.suggested_replacement.is_some()))
+                {
+                    return None;
+                }
+                Safety::Unsupported(reason.strip_prefix("unsupported ")?.to_owned())
+            }
+        };
+        safety.next().is_none().then_some((module, requirement))
+    }
+
     fn selected(&self, workspace: &Path, files: &Selection<'_>) -> Option<(PathBuf, DylintRule, &Span)> {
         let code = self.code.as_ref()?;
         let primary = self.spans.iter().find(|span| span.is_primary)?;
@@ -599,6 +689,40 @@ fn overlaps(left: &Edit, right: &Edit) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[rstest::rstest]
+    #[case::missing_module(&["rsl safety ordinary"])]
+    #[case::malformed_module(&["rsl module abc","rsl safety ordinary"])]
+    #[case::duplicate_module(&["rsl module 0","rsl module 0","rsl safety ordinary"])]
+    #[case::missing_safety(&["rsl module 0"])]
+    #[case::unknown_safety(&["rsl module 0","rsl safety unknown"])]
+    #[case::duplicate_safety(&["rsl module 0","rsl safety ordinary","rsl safety ordinary"])]
+    #[case::contradictory(&["rsl module 0","rsl safety ordinary","rsl safety tail-call"])]
+    fn test_compiler_when_evidence_is_ambiguous_rejects_the_suggestion(#[case] notes: &[&str]) {
+        let rule = SelectedRules::All
+            .dylint()
+            .find(|rule| rule.checks_all_owners())
+            .unwrap();
+        let message = Message {
+            text: "Flatten conditional with early returns.".to_owned(),
+            level: "warning".to_owned(),
+            rendered: None,
+            code: None,
+            spans: Vec::new(),
+            children: notes
+                .iter()
+                .map(|note| Child {
+                    message: (*note).to_owned(),
+                    level: "note".to_owned(),
+                    spans: Vec::new(),
+                })
+                .collect(),
+        };
+
+        let evidence = message.evidence(rule);
+
+        assert!(evidence.is_none());
+    }
 
     #[test]
     fn test_compiler_when_one_package_is_missing_rejects_duplicate_artifacts() {
@@ -692,7 +816,7 @@ mod tests {
 
         assert_eq!(checks.len(), 1);
 
-        let check = &checks[&first];
+        let check = &checks[&target][&first];
 
         assert_eq!(check.covered, BTreeSet::from(["first"]));
         assert_eq!(check.diagnostics.len(), 1);

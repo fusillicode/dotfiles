@@ -1,125 +1,103 @@
 use std::collections::HashMap;
 
-use syn::Block;
-use syn::Expr;
-use syn::ExprAsync;
-use syn::ExprClosure;
-use syn::FnArg;
-use syn::GenericArgument;
-use syn::Ident;
-use syn::Item;
-use syn::Pat;
-use syn::PatIdent;
-use syn::PathArguments;
-use syn::ReturnType;
-use syn::Signature;
-use syn::Type;
-use syn::ext::IdentExt;
-use syn::visit;
-use syn::visit::Visit;
+use rustc_ast::AngleBracketedArg;
+use rustc_ast::BindingMode;
+use rustc_ast::Block;
+use rustc_ast::Expr;
+use rustc_ast::ExprKind;
+use rustc_ast::FnDecl;
+use rustc_ast::FnRetTy;
+use rustc_ast::GenericArg;
+use rustc_ast::GenericArgs;
+use rustc_ast::Item;
+use rustc_ast::LocalKind;
+use rustc_ast::Pat;
+use rustc_ast::PatKind;
+use rustc_ast::StmtKind;
+use rustc_ast::Ty;
+use rustc_ast::TyKind;
+use rustc_ast::visit;
+use rustc_ast::visit::Visitor;
+use rustc_span::Ident;
+use rustc_span::Symbol;
 
 #[derive(Default)]
 pub struct Bindings {
     pub output: Output,
-    inputs: HashMap<Ident, Option<String>>,
-    declarations: HashMap<Ident, usize>,
-    names: HashMap<Ident, usize>,
+    inputs: HashMap<Symbol, Option<Symbol>>,
+    declarations: HashMap<Symbol, usize>,
+    names: HashMap<Symbol, usize>,
 }
 
 impl Bindings {
-    pub fn function(sig: &Signature, generics: &[Ident]) -> Self {
+    pub fn new(decl: &FnDecl, default: Output) -> Self {
         let mut bindings = Self {
-            output: Output::parse(&sig.output, Output::Unit, generics),
+            output: Output::parse(&decl.output, default),
             ..Self::default()
         };
-
-        for arg in &sig.inputs {
-            if let FnArg::Typed(input) = arg {
-                bindings.parameter(&input.pat, Some(&input.ty));
+        for param in &decl.inputs {
+            bindings.visit_pat(&param.pat);
+            if let Some(name) = plain(&param.pat) {
+                bindings.inputs.insert(name, type_name(&param.ty));
             }
         }
-
         bindings
     }
 
-    pub fn closure(closure: &ExprClosure, generics: &[Ident]) -> Self {
-        let mut bindings = Self {
-            output: Output::parse(&closure.output, Output::Inferred, generics),
-            ..Self::default()
-        };
-
-        for input in &closure.inputs {
-            if let Pat::Type(typed) = input {
-                bindings.parameter(&typed.pat, Some(&typed.ty));
-            } else {
-                bindings.parameter(input, None);
-            }
-        }
-
-        bindings
+    pub fn typed(&self, name: Symbol, ty: Symbol) -> bool {
+        self.unique(name) && self.inputs.get(&name) == Some(&Some(ty))
     }
 
-    pub fn typed(&self, name: &Ident, ty: &str) -> bool {
-        self.unique(name) && self.inputs.get(&name.unraw()).and_then(Option::as_deref) == Some(ty)
-    }
-
-    pub fn unique(&self, name: &Ident) -> bool {
-        self.declarations.get(&name.unraw()) == Some(&1)
+    pub fn unique(&self, name: Symbol) -> bool {
+        self.declarations.get(&name) == Some(&1)
     }
 
     pub fn analyze(&mut self, block: &Block) {
         self.visit_block(block);
-
         for stmt in &block.stmts {
-            if let syn::Stmt::Local(local) = stmt
+            if let StmtKind::Let(local) = &stmt.kind
                 && let Some(name) = plain(&local.pat)
-                && local.init.as_ref().is_some_and(|init| init.diverge.is_none())
+                && matches!(local.kind, LocalKind::Init(_))
             {
-                self.inputs.entry(name.unraw()).or_default();
+                self.inputs.entry(name).or_default();
             }
         }
     }
 
-    pub fn scrutinee(&self, name: &Ident) -> bool {
-        self.unique(name) && self.inputs.contains_key(&name.unraw())
+    pub fn scrutinee(&self, name: Symbol) -> bool {
+        self.unique(name) && self.inputs.contains_key(&name)
     }
 
-    pub fn fresh(&self, name: &Ident, success: &Block) -> bool {
+    pub fn fresh(&self, name: Symbol, success: &Block) -> bool {
         let mut branch = Self::default();
         branch.visit_block(success);
-        let key = name.unraw();
-
         self.unique(name)
-            && self.names.get(&key).copied() == branch.names.get(&key).copied().unwrap_or_default().checked_add(1)
-    }
-
-    fn parameter(&mut self, pat: &Pat, ty: Option<&Type>) {
-        self.visit_pat(pat);
-
-        if let Some(name) = plain(pat) {
-            self.inputs.insert(name.unraw(), ty.and_then(type_name));
-        }
+            && self.names.get(&name).copied() == branch.names.get(&name).copied().unwrap_or_default().checked_add(1)
     }
 }
 
-impl<'ast> Visit<'ast> for Bindings {
-    // A shadowing parameter in another return boundary does not change this body's bindings.
+// Count declarations before cfg expansion. A different configuration can
+// depend on the condition to infer the type of a same-named local.
+impl<'ast> Visitor<'ast> for Bindings {
     fn visit_item(&mut self, _: &'ast Item) {}
 
-    fn visit_expr_closure(&mut self, _: &'ast ExprClosure) {}
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if !matches!(expr.kind, ExprKind::Closure(_) | ExprKind::Gen(..)) {
+            visit::walk_expr(self, expr);
+        }
+    }
 
-    fn visit_expr_async(&mut self, _: &'ast ExprAsync) {}
-
-    fn visit_ident(&mut self, name: &'ast Ident) {
-        let count = self.names.entry(name.unraw()).or_default();
+    fn visit_ident(&mut self, name: &Ident) {
+        let count = self.names.entry(name.name).or_default();
         *count = count.saturating_add(1);
     }
 
-    fn visit_pat_ident(&mut self, pat: &'ast PatIdent) {
-        let count = self.declarations.entry(pat.ident.unraw()).or_default();
-        *count = count.saturating_add(1);
-
-        visit::visit_pat_ident(self, pat);
+    fn visit_pat(&mut self, pat: &'ast Pat) {
+        if let PatKind::Ident(_, name, _) = pat.kind {
+            let count = self.declarations.entry(name.name).or_default();
+            *count = count.saturating_add(1);
+        }
+        visit::walk_pat(self, pat);
     }
 }
 
@@ -134,130 +112,91 @@ pub enum Output {
     Scalar,
     Option,
     Result,
-    Custom(String),
+    Custom(Symbol),
 }
 
 impl Output {
-    fn parse(output: &ReturnType, default: Self, generics: &[Ident]) -> Self {
-        let ReturnType::Type(_, ty) = output else {
-            return default;
-        };
-
-        if matches!(&**ty, Type::Tuple(tuple) if tuple.elems.is_empty()) {
+    // Limit rendering to explicit source forms. The late pass checks resolved types.
+    fn parse(output: &FnRetTy, default: Self) -> Self {
+        let FnRetTy::Ty(ty) = output else { return default };
+        if matches!(&ty.kind, TyKind::Tup(fields) if fields.is_empty()) {
             return Self::Unit;
         }
-
-        if matches!(&**ty, Type::Infer(_)) {
+        if matches!(ty.kind, TyKind::Infer) {
             return Self::Inferred;
         }
-
-        // A type parameter can shadow even a primitive name such as i32.
-        let generic = |ty: &Type| type_name(ty).is_some_and(|name| generics.iter().any(|id| id.unraw() == name));
-
-        if generic(ty) {
-            return Self::Unsupported;
+        if let Some(name) = type_name(ty) {
+            return match name.as_str() {
+                "Self" => Self::SelfType,
+                _ if scalar(name) => Self::Scalar,
+                _ => Self::Unsupported,
+            };
         }
-
-        if type_name(ty).as_deref() == Some("Self") {
-            return Self::SelfType;
-        }
-
-        if scalar(ty) {
-            return Self::Scalar;
-        }
-
-        let Type::Path(path) = &**ty else {
+        let TyKind::Path(None, path) = &ty.kind else {
             return Self::Unsupported;
         };
-
-        let Some(segment) = path.path.segments.first() else {
+        let [segment] = path.segments.as_slice() else {
             return Self::Unsupported;
         };
-
-        if path.qself.is_some() || path.path.leading_colon.is_some() || path.path.segments.len() != 1 {
-            return Self::Unsupported;
-        }
-
-        let PathArguments::AngleBracketed(args) = &segment.arguments else {
+        let Some(GenericArgs::AngleBracketed(args)) = segment.args.as_deref() else {
             return Self::Unsupported;
         };
-
-        let mut args = args.args.iter();
-
-        let Some(GenericArgument::Type(first)) = args.next() else {
+        let mut types = args.args.iter().map(|arg| match arg {
+            AngleBracketedArg::Arg(GenericArg::Type(ty)) => type_name(ty),
+            AngleBracketedArg::Arg(_) | AngleBracketedArg::Constraint(_) => None,
+        });
+        let Some(Some(first)) = types.next() else {
             return Self::Unsupported;
         };
-
-        if generic(first) {
-            return Self::Unsupported;
-        }
-
-        if segment.ident.unraw() == "Option" && args.len() == 0 && type_name(first).as_deref() == Some("Self") {
-            return Self::OptionalSelf;
-        }
-
-        if !scalar(first) {
-            return Self::Unsupported;
-        }
-
-        match (segment.ident.unraw().to_string().as_str(), args.next(), args.next()) {
-            ("Option", None, None) => Self::Option,
-            ("Result", Some(GenericArgument::Type(error)), None) if generic(error) => Self::Unsupported,
-            ("Result", Some(GenericArgument::Type(error)), None) if scalar(error) => Self::Result,
-            ("Result", Some(GenericArgument::Type(error)), None) => {
-                type_name(error).map_or(Self::Unsupported, Self::Custom)
-            }
+        match (segment.ident.name.as_str(), first.as_str(), types.next(), types.next()) {
+            ("Option", "Self", None, None) => Self::OptionalSelf,
+            ("Option", _, None, None) if scalar(first) => Self::Option,
+            ("Result", _, Some(Some(error)), None) if scalar(first) && scalar(error) => Self::Result,
+            ("Result", _, Some(Some(error)), None) if scalar(first) => Self::Custom(error),
             _ => Self::Unsupported,
         }
     }
 }
 
-pub fn plain(pat: &Pat) -> Option<&Ident> {
-    let Pat::Ident(pat) = pat else { return None };
-
-    (pat.by_ref.is_none() && pat.mutability.is_none() && pat.subpat.is_none()).then_some(&pat.ident)
-}
-
-pub fn identifier(expr: &Expr) -> Option<&Ident> {
-    let Expr::Path(p) = expr else { return None };
-
-    if p.qself.is_some() {
+pub const fn plain(pat: &Pat) -> Option<Symbol> {
+    let PatKind::Ident(BindingMode::NONE, name, None) = pat.kind else {
         return None;
-    }
-
-    p.path.get_ident()
+    };
+    Some(name.name)
 }
 
-fn type_name(ty: &Type) -> Option<String> {
-    let Type::Path(path) = ty else { return None };
-
-    if path.qself.is_some() {
+pub fn identifier(expr: &Expr) -> Option<Symbol> {
+    let ExprKind::Path(None, path) = &expr.kind else {
         return None;
-    }
-
-    Some(path.path.get_ident()?.unraw().to_string())
+    };
+    Some(path.as_single_argless_ident()?.name)
 }
 
-fn scalar(ty: &Type) -> bool {
+fn type_name(ty: &Ty) -> Option<Symbol> {
+    let TyKind::Path(None, path) = &ty.kind else {
+        return None;
+    };
+    Some(path.as_single_argless_ident()?.name)
+}
+
+fn scalar(name: Symbol) -> bool {
     matches!(
-        type_name(ty).as_deref(),
-        Some(
-            "bool"
-                | "char"
-                | "i8"
-                | "i16"
-                | "i32"
-                | "i64"
-                | "i128"
-                | "isize"
-                | "u8"
-                | "u16"
-                | "u32"
-                | "u64"
-                | "u128"
-                | "usize"
-                | "f32"
-                | "f64"
-        )
+        name.as_str(),
+        "bool"
+            | "char"
+            | "i8"
+            | "i16"
+            | "i32"
+            | "i64"
+            | "i128"
+            | "isize"
+            | "u8"
+            | "u16"
+            | "u32"
+            | "u64"
+            | "u128"
+            | "usize"
+            | "f32"
+            | "f64"
     )
 }

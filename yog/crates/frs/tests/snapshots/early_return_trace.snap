@@ -1,6 +1,6 @@
 ---
-source: crates/frs/tests/rsl_rewrite.rs
-expression: "&rewritten"
+source: crates/frs/tests/rsl_dylint.rs
+expression: rewritten
 input_file: crates/frs/tests/snapshots/early_return_trace.rs.in
 ---
 struct Marker(i32);
@@ -44,6 +44,7 @@ fn plain(a: bool, b: bool) {
     }
 
     effect(1);
+
     effect(2);
 
     if b {
@@ -61,6 +62,7 @@ fn guarded(a: bool) {
     }
 
     effect(7);
+
     effect(8);
 }
 

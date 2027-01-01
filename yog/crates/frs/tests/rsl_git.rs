@@ -703,13 +703,24 @@ fn test_visibility_when_import_is_grouped_makes_the_whole_group_public() {
 #[case::selected(&["--rules", "early-return"], true)]
 #[case::other(&["--rules", "blank-lines"], false)]
 #[case::explicit(&["lib.rs"], true)]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_early_return_when_file_is_modified_respects_selection(#[case] args: &[&str], #[case] enabled: bool) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let _repo = repository_with_files(root, &[("lib.rs", "fn run() {}")]).unwrap();
     let path = root.join("lib.rs");
-    let input = "fn run(a:bool) { if a { f(); } else { g(); } }";
-    fs::write(&path, input).unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\n[package]\nname='fixture'\nversion='0.1.0'\nedition='2024'\n[lib]\npath='lib.rs'",
+    )
+    .unwrap();
+    fs::write(
+        root.join("Cargo.lock"),
+        "version = 4\n[[package]]\nname='fixture'\nversion='0.1.0'",
+    )
+    .unwrap();
+    let input = "fn f() {} fn g() {} fn run(a:bool) { if a { f(); } else { g(); } }";
+    fs::write(&path, format!("mod added; {input}")).unwrap();
     let added = root.join("added.rs");
     fs::write(&added, input).unwrap();
 

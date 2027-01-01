@@ -23,8 +23,6 @@ enum Pipeline {
 #[case::item_ordering("item-ordering", "item_ordering")]
 #[case::path_anchoring("path-anchoring", "path_anchoring")]
 #[case::visibility("visibility", "visibility")]
-#[case::early_return("early-return", "early_return")]
-#[case::early_return_trace("early-return", "early_return_trace")]
 fn test_rsl_when_repeated_keeps_the_first_output(
     #[case] rule: &str,
     #[case] name: &str,
@@ -43,7 +41,7 @@ fn test_rsl_when_repeated_keeps_the_first_output(
 
     fs::write(directory.path().join("rustfmt.toml"), config).unwrap();
 
-    if matches!(rule, "path-anchoring" | "early-return") {
+    if rule == "path-anchoring" {
         fs::write(
             directory.path().join("Cargo.toml"),
             format!(
@@ -181,7 +179,6 @@ fn test_rsl_when_rewriting_applies_edits_then_formats_and_spaces_once(#[case] op
 #[case::item_ordering("item-ordering")]
 #[case::path_anchoring("path-anchoring")]
 #[case::visibility("visibility")]
-#[case::early_return("early-return")]
 fn test_rsl_when_reporting_each_rule_preserves_the_source(#[case] rule: &str) {
     let directory = tempfile::tempdir().unwrap();
     let filename = format!("{}.rs", rule.replace('-', "_"));

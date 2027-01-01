@@ -54,6 +54,8 @@ fn assert_complete(output: &Output) {
 }
 
 #[rstest::rstest]
+#[case::returns("early-return", "early_return")]
+#[case::trace("early-return", "early_return_trace")]
 #[case::ordinary_calls("call-qualification", "call_qualification")]
 #[case::ordinary_aliases("import-aliasing", "import_aliasing")]
 #[case::calls("call-qualification", "resolved_imports__call_qualification")]
@@ -63,10 +65,7 @@ fn assert_complete(output: &Output) {
     "resolved_imports__combined"
 )]
 #[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
-fn test_rsl_when_imports_need_compiler_resolution_only_rewrites_selected_rules(
-    #[case] rules: &str,
-    #[case] snapshot: &str,
-) {
+fn test_rsl_when_using_compiler_rules_only_rewrites_selected_rules(#[case] rules: &str, #[case] snapshot: &str) {
     let name = snapshot.split("__").next().unwrap();
     let input = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/snapshots/{name}.rs.in"));
     let temp = project(&fs::read_to_string(&input).unwrap()).unwrap();
@@ -264,6 +263,35 @@ fn test_rsl_when_one_binary_fails_still_checks_the_other_selected_binary() {
 }
 
 #[rstest::rstest]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
+fn test_early_return_when_all_rules_run_stabilizes_after_one_write(
+    #[values("early_return", "early_return_trace")] name: &str,
+    #[values("edition = '2024'", include_str!("../../../.rustfmt.toml"))] config: &str,
+) {
+    let source =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/snapshots/{name}.rs.in")))
+            .unwrap();
+    let temp = project(&source).unwrap();
+    let root = temp.path();
+    fs::write(root.join("rustfmt.toml"), config).unwrap();
+    let path = root.join("src/lib.rs");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
+    command
+        .current_dir(root)
+        .env("RUSTUP_TOOLCHAIN", NIGHTLY)
+        .args(["rsl", "src/lib.rs"]);
+
+    let first = command.output().unwrap();
+    let rewritten = fs::read_to_string(&path).unwrap();
+    let second = command.output().unwrap();
+
+    assert_complete(&first);
+    assert_complete(&second);
+    assert!(rewritten.contains("return Ok("), "{rewritten}");
+    assert_eq!(fs::read_to_string(path).unwrap(), rewritten);
+}
+
+#[rstest::rstest]
 #[case::workspace(&["--workspace"])]
 #[case::package(&["--package", "fixture"])]
 fn test_rsl_when_a_selected_target_root_is_invalid_reports_the_parse_error(#[case] args: &[&str]) {
@@ -303,7 +331,7 @@ fn test_rsl_when_cargo_selection_is_invalid_rejects_it_before_writing(#[case] ar
 #[rstest::rstest]
 #[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_rsl_when_rewriting_the_documented_example_matches_the_explanation(
-    #[values("item-qualification", "call-qualification", "import-aliasing")] rule: &str,
+    #[values("item-qualification", "call-qualification", "import-aliasing", "early-return")] rule: &str,
 ) {
     let temp = project("").unwrap();
     let root = temp.path();

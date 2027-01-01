@@ -8,7 +8,7 @@
 
 use blank_lines_rule::BlankLinesRule;
 use call_qualification_registration::CALL_QUALIFICATION_RULE;
-use early_return_rule::EarlyReturnRule;
+use early_return_registration::EARLY_RETURN_RULE;
 use import_aliasing_registration::IMPORT_ALIASING_RULE;
 use item_ordering_rule::ItemOrderingRule;
 use item_qualification_registration::ITEM_QUALIFICATION_RULE;
@@ -24,7 +24,8 @@ use crate::cmds::rsl::engine::FileContext;
 mod blank_lines_rule;
 #[path = "rules/call_qualification_rule/registration.rs"]
 mod call_qualification_registration;
-mod early_return_rule;
+#[path = "rules/early_return_rule/registration.rs"]
+mod early_return_registration;
 #[path = "rules/import_aliasing_rule/registration.rs"]
 mod import_aliasing_registration;
 mod item_ordering_rule;
@@ -65,6 +66,12 @@ pub struct DylintRule {
     pub lint: &'static str,
 }
 
+impl DylintRule {
+    pub fn checks_all_owners(self) -> bool {
+        self.id == EARLY_RETURN_RULE.id
+    }
+}
+
 // Compiler rules run in this order on each file. Qualifying calls can remove aliases.
 static RULES: &[Rule] = &[
     Rule::Source(&PathAnchoringRule),
@@ -75,7 +82,7 @@ static RULES: &[Rule] = &[
     Rule::Source(&ItemOrderingRule),
     Rule::Source(&MessageCaseRule::Error),
     Rule::Source(&MessageCaseRule::Log),
-    Rule::Source(&EarlyReturnRule),
+    Rule::Dylint(EARLY_RETURN_RULE),
     Rule::Source(BLANK_LINES_RULE),
 ];
 

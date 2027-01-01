@@ -1,271 +1,223 @@
-//! Each return boundary owns its own parameter and result checks. Plan the entire
-//! conditional before editing so a rejected branch cannot leave a partial rewrite.
+//! Plan from rustc's unexpanded syntax, then validate each active conditional
+//! against its resolved binding and result type before suggesting an edit.
 
-use proc_macro2::Span;
-use syn::Block;
-use syn::Expr;
-use syn::ExprAsync;
-use syn::ExprClosure;
-use syn::ExprConst;
-use syn::ExprIf;
-use syn::ExprReturn;
-use syn::Generics;
-use syn::Ident;
-use syn::ImplItemFn;
-use syn::Item;
-use syn::ItemFn;
-use syn::ItemImpl;
-use syn::ItemTrait;
-use syn::Lifetime;
-use syn::Path;
-use syn::Stmt;
-use syn::TraitItemFn;
-use syn::ext::IdentExt;
-use syn::spanned::Spanned;
-use syn::visit;
-use syn::visit::Visit;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::PoisonError;
 
-use crate::cmds::rsl::analysis::FixBlockReason;
-use crate::cmds::rsl::analysis::RuleChange;
-use crate::cmds::rsl::analysis::RulePlan;
-use crate::cmds::rsl::engine::FileContext;
-use crate::cmds::rsl::rules::SourceRule;
-use crate::cmds::rsl::rules::early_return_rule::bindings::Bindings;
-use crate::cmds::rsl::rules::early_return_rule::render::Renderer;
-use crate::cmds::rsl::source::SourceEditor;
+use rustc_ast::Block;
+use rustc_ast::CoroutineKind;
+use rustc_ast::Expr;
+use rustc_ast::ExprKind;
+use rustc_ast::Item;
+use rustc_ast::ItemKind;
+use rustc_ast::NodeId;
+use rustc_ast::StmtKind;
+use rustc_ast::visit;
+use rustc_ast::visit::FnKind;
+use rustc_ast::visit::Visitor;
+use rustc_errors::Applicability;
+use rustc_errors::DiagDecorator;
+use rustc_hir as hir;
+use rustc_hir::Node;
+use rustc_hir::PrimTy;
+use rustc_hir::QPath;
+use rustc_hir::def::Res;
+use rustc_lint::EarlyContext;
+use rustc_lint::EarlyLintPass;
+use rustc_lint::LateContext;
+use rustc_lint::LateLintPass;
+use rustc_lint::LintContext;
+use rustc_lint::LintStore;
+use rustc_middle::ty::TypeVisitableExt;
+use rustc_span::BytePos;
+use rustc_span::Span;
 
+use crate::early_return_rule::bindings::Bindings;
+use crate::early_return_rule::bindings::Output;
+use crate::early_return_rule::render::Renderer;
+use crate::placement;
+
+#[path = "early_return_rule/bindings.rs"]
 mod bindings;
+#[path = "early_return_rule/render.rs"]
 mod render;
 
-type Rewrite = Result<String, &'static str>;
-
-pub struct EarlyReturnRule;
-
-impl SourceRule for EarlyReturnRule {
-    fn id(&self) -> &'static str {
-        "early-return"
-    }
-
-    fn documentation(&self) -> &'static str {
-        include_str!("early_return_rule.md")
-    }
-
-    fn needs_module_context(&self) -> bool {
-        true
-    }
-
-    fn analyze<'source>(&self, ctx: &mut FileContext<'source>) -> rootcause::Result<RulePlan<'source>> {
-        let mut bodies = Bodies {
-            source: SourceEditor::new(ctx.source),
-            changes: Vec::new(),
-            generics: Vec::new(),
-        };
-
-        bodies.visit_file(ctx.file);
-
-        let lifts_call = bodies
-            .changes
-            .iter()
-            .any(|(_, result)| result.as_ref().is_ok_and(|edit| edit.tail_call));
-
-        // ACK: Undiscovered workspaces, aliases of include! or its module, and
-        // indirect macro invocations can hide older consumers. Lifting a call
-        // can silently change temporary drop order for those consumers.
-        let block_tail_calls = lifts_call && !ctx.all_workspace_targets_use_edition("2024")?;
-        let mut plan = RulePlan::new(ctx.source);
-
-        for (change, result) in bodies.changes {
-            match result {
-                Ok(replacement) if replacement.tail_call && block_tail_calls => {
-                    plan.record_blocked(
-                        &change,
-                        FixBlockReason {
-                            code: "edition",
-                            message:
-                                "Moving a call to the end of the body can change temporary drop order before Rust 2024."
-                                    .to_owned(),
-                            help: "Check workspace editions and unresolved include! paths across this run.",
-                        },
-                    );
-                }
-                Ok(replacement) => plan.replace(&change, replacement.text)?,
-                Err(reason) => plan.record_blocked(
-                    &change,
-                    FixBlockReason {
-                        code: "unsupported",
-                        message: reason.to_owned(),
-                        help: "Keep the original conditional or simplify the branches manually.",
-                    },
-                ),
-            }
-        }
-
-        Ok(plan)
-    }
+rustc_lint::declare_lint! {
+    pub RSL_EARLY_RETURN,
+    Warn,
+    "flatten conditional branches into early returns",
 }
+
+type Rewrite = Result<String, &'static str>;
 
 struct Replacement {
     text: String,
     tail_call: bool,
+    inversion: Option<BoolBinding>,
 }
 
-struct Change(Span);
+type Plans = HashMap<(BytePos, BytePos), Result<Replacement, &'static str>>;
 
-impl RuleChange for Change {
-    fn span(&self) -> Span {
-        self.0
+struct Syntax(Arc<Mutex<Plans>>);
+struct Resolved(Plans);
+
+rustc_lint::impl_lint_pass!(Syntax => []);
+rustc_lint::impl_lint_pass!(Resolved => []);
+
+pub fn register(store: &mut LintStore) {
+    // Rustc creates a fresh pre-expansion pass for each external module
+    // and one late pass for the crate. Transfer the plans once expansion ends.
+    let plans = Arc::new(Mutex::new(Plans::new()));
+    let syntax = Arc::clone(&plans);
+    store.register_pre_expansion_lint_pass(Box::new(move || Box::new(Syntax(Arc::clone(&syntax)))));
+    store.register_late_lint_pass(Box::new(move |_| {
+        let mut plans = plans.lock().unwrap_or_else(PoisonError::into_inner);
+        Box::new(Resolved(std::mem::take(&mut *plans)))
+    }));
+}
+
+impl EarlyLintPass for Syntax {
+    fn check_fn(&mut self, cx: &EarlyContext<'_>, kind: FnKind<'_>, _: Span, _: NodeId) {
+        match kind {
+            FnKind::Fn(_, _, function) => {
+                if let Some(body) = &function.body {
+                    self.inspect(cx, body, || Bindings::new(&function.sig.decl, Output::Unit));
+                }
+            }
+            FnKind::Closure(_, _, decl, expression) => {
+                if let ExprKind::Block(body, None) = &expression.kind {
+                    self.inspect(cx, body, || Bindings::new(decl, Output::Inferred));
+                }
+            }
+        }
     }
 
-    fn description(&self) -> String {
-        "Flatten conditional with early returns.".to_owned()
+    fn check_expr(&mut self, cx: &EarlyContext<'_>, expr: &Expr) {
+        if let ExprKind::Gen(_, body, CoroutineKind::Async, _) = &expr.kind {
+            self.inspect(cx, body, Bindings::default);
+        }
     }
 }
 
-struct Bodies<'s> {
-    source: SourceEditor<'s>,
-    changes: Vec<(Change, Result<Replacement, &'static str>)>,
-    generics: Vec<Ident>,
-}
-
-impl Bodies<'_> {
-    fn inspect(&mut self, block: &Block, bindings: impl FnOnce(&[Ident]) -> Bindings) {
+impl Syntax {
+    fn inspect(&self, cx: &EarlyContext<'_>, block: &Block, bindings: impl FnOnce() -> Bindings) {
         let mut candidates = Candidates { roots: Vec::new() };
         candidates.inspect(block, Position::Tail);
-
         if candidates.roots.is_empty() {
             return;
         }
 
-        let mut bindings = bindings(&self.generics);
+        let mut bindings = bindings();
         bindings.analyze(block);
-
-        let renderer = Renderer {
-            source: &self.source,
-            bindings: &bindings,
-        };
-
+        let mut plans = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         for candidate in candidates.roots {
-            let result = renderer.rewrite(&candidate);
-            self.changes.push((Change(candidate.tree.span()), result));
+            let span = candidate.tree.span;
+            let plan = Renderer::rewrite(cx.sess().source_map(), &bindings, &candidate);
+            plans.insert((span.lo(), span.hi()), plan);
         }
     }
-
-    fn with_generics(&mut self, generics: &Generics, visit: impl FnOnce(&mut Self)) {
-        let start = self.generics.len();
-        self.generics.extend(generics.type_params().map(|p| p.ident.clone()));
-        visit(self);
-        self.generics.truncate(start);
-    }
 }
 
-impl<'ast> Visit<'ast> for Bodies<'_> {
-    fn visit_item(&mut self, item: &'ast Item) {
-        // Local items start a new generic scope. Closures inherit the enclosing one.
-        let outer = std::mem::take(&mut self.generics);
-        visit::visit_item(self, item);
-        self.generics = outer;
-    }
-
-    fn visit_item_impl(&mut self, item: &'ast ItemImpl) {
-        self.with_generics(&item.generics, |v| {
-            if GenericTarget::matches(item) {
-                v.generics.push(Ident::new("Self", item.impl_token.span));
-            }
-
-            visit::visit_item_impl(v, item);
-        });
-    }
-
-    fn visit_item_trait(&mut self, item: &'ast ItemTrait) {
-        self.with_generics(&item.generics, |v| {
-            v.generics.push(Ident::new("Self", item.ident.span()));
-            visit::visit_item_trait(v, item);
-        });
-    }
-
-    fn visit_item_fn(&mut self, item: &'ast ItemFn) {
-        self.with_generics(&item.sig.generics, |v| {
-            v.inspect(&item.block, |types| Bindings::function(&item.sig, types));
-            visit::visit_item_fn(v, item);
-        });
-    }
-
-    fn visit_impl_item_fn(&mut self, item: &'ast ImplItemFn) {
-        self.with_generics(&item.sig.generics, |v| {
-            v.inspect(&item.block, |types| Bindings::function(&item.sig, types));
-            visit::visit_impl_item_fn(v, item);
-        });
-    }
-
-    fn visit_trait_item_fn(&mut self, item: &'ast TraitItemFn) {
-        self.with_generics(&item.sig.generics, |v| {
-            if let Some(block) = &item.default {
-                v.inspect(block, |types| Bindings::function(&item.sig, types));
-            }
-
-            visit::visit_trait_item_fn(v, item);
-        });
-    }
-
-    fn visit_expr_closure(&mut self, closure: &'ast ExprClosure) {
-        if let Expr::Block(body) = &*closure.body
-            && body.label.is_none()
-        {
-            self.inspect(&body.block, |types| Bindings::closure(closure, types));
-        }
-
-        visit::visit_expr_closure(self, closure);
-    }
-
-    fn visit_expr_async(&mut self, expression: &'ast ExprAsync) {
-        self.inspect(&expression.block, |_| Bindings::default());
-        visit::visit_expr_async(self, expression);
-    }
-}
-
-// In `impl<T> Trait<T> for Error`, Self is concrete. Only parameters
-// used by the target type make Self generic.
-struct GenericTarget<'a> {
-    params: &'a Generics,
-    found: bool,
-}
-
-impl GenericTarget<'_> {
-    fn matches(item: &ItemImpl) -> bool {
-        let mut target = GenericTarget {
-            params: &item.generics,
-            found: false,
+impl<'tcx> LateLintPass<'tcx> for Resolved {
+    fn check_expr(&mut self, cx: &LateContext<'tcx>, expr: &'tcx hir::Expr<'tcx>) {
+        let hir::ExprKind::If(condition, _, Some(_)) = expr.kind else {
+            return;
         };
-
-        target.visit_type(&item.self_ty);
-
-        target.found
+        let span = expr.span;
+        if !crate::local_span(cx, span) {
+            return;
+        }
+        let Some(plan) = self.0.get(&(span.lo(), span.hi())) else {
+            return;
+        };
+        let id = cx.tcx.parent_module(expr.hir_id);
+        let change = plan.as_ref().map_err(|reason| *reason).and_then(|edit| {
+            if let Some(binding) = edit.inversion
+                && bool_binding(cx, condition) != Some(binding)
+            {
+                return Err(render::INVERSION);
+            }
+            let ty = cx.typeck_results().expr_ty_adjusted(expr);
+            // Type checking erases lifetimes. Inspect the impl before erasure
+            // to distinguish Self in Wrapper<'static> from Wrapper<'a>.
+            let generic_impl = ty.has_regions()
+                && cx
+                    .tcx
+                    .impl_of_assoc(expr.hir_id.owner.to_def_id())
+                    .is_some_and(|owner| cx.tcx.type_of(owner).instantiate_identity().skip_norm_wip().has_param());
+            if ty.has_param() || generic_impl {
+                return Err("The result depends on generic parameters or lifetimes.");
+            }
+            Ok(edit)
+        });
+        cx.emit_span_lint(
+            RSL_EARLY_RETURN,
+            span,
+            DiagDecorator(|diag| {
+                diag.primary_message("Flatten conditional with early returns.");
+                diag.note(placement(cx, id));
+                match change {
+                    Ok(edit) => {
+                        diag.note(if edit.tail_call {
+                            "rsl safety tail-call"
+                        } else {
+                            "rsl safety ordinary"
+                        });
+                        diag.span_suggestion(
+                            span,
+                            "Flatten the conditional",
+                            edit.text.clone(),
+                            Applicability::MachineApplicable,
+                        );
+                    }
+                    Err(reason) => {
+                        diag.note(format!("rsl safety unsupported {reason}"));
+                    }
+                }
+            }),
+        );
     }
 }
 
-impl<'ast> Visit<'ast> for GenericTarget<'_> {
-    fn visit_path(&mut self, path: &'ast Path) {
-        if path.leading_colon.is_none()
-            && let Some(first) = path.segments.first()
-        {
-            let name = first.ident.unraw();
+#[derive(Clone, Copy, PartialEq)]
+enum BoolBinding {
+    Parameter,
+    TypedLocal,
+}
 
-            self.found |= self.params.type_params().any(|p| p.ident.unraw() == name)
-                || self.params.const_params().any(|p| p.ident.unraw() == name);
-        }
-
-        visit::visit_path(self, path);
+// An inferred local may rely on the condition to infer bool. Follow the
+// resolved binding even when a macro shadows an explicitly typed parameter.
+fn bool_binding<'tcx>(cx: &LateContext<'tcx>, condition: &'tcx rustc_hir::Expr<'tcx>) -> Option<BoolBinding> {
+    let hir::ExprKind::Path(QPath::Resolved(None, path)) = condition.kind else {
+        return None;
+    };
+    let Res::Local(binding) = path.res else { return None };
+    if !cx.typeck_results().expr_ty(condition).is_bool() {
+        return None;
     }
 
-    fn visit_lifetime(&mut self, lifetime: &'ast Lifetime) {
-        // An anonymous lifetime needs no declaration on the impl.
-        let name = lifetime.ident.unraw();
-        self.found |= name == "_" || self.params.lifetimes().any(|p| p.lifetime.ident.unraw() == name);
+    let parent = cx.tcx.parent_hir_node(binding);
+    if matches!(parent, Node::Param(_)) {
+        return Some(BoolBinding::Parameter);
     }
+
+    let Node::LetStmt(local) = parent else { return None };
+    // Rustc rebinds async parameters inside the generated future.
+    if matches!(local.source, hir::LocalSource::AsyncFn) {
+        return Some(BoolBinding::Parameter);
+    }
+
+    // A type alias such as Identity<_> can still depend on the condition.
+    let rustc_hir::TyKind::Path(QPath::Resolved(None, ty)) = local.ty?.kind else {
+        return None;
+    };
+    matches!(ty.res, Res::PrimTy(PrimTy::Bool)).then_some(BoolBinding::TypedLocal)
 }
 
 struct Candidate<'a> {
-    tree: &'a ExprIf,
+    tree: &'a Expr,
     position: Position,
     terminated: bool,
 }
@@ -276,33 +228,33 @@ struct Candidates<'a> {
 
 impl<'ast> Candidates<'ast> {
     fn inspect(&mut self, block: &'ast Block, end: Position) {
-        // Item declarations do not run, but a macro can expand to statements.
-        let last = block.stmts.iter().rposition(|stmt| match stmt {
-            Stmt::Item(item) => matches!(item, Item::Macro(_) | Item::Verbatim(_)),
-            Stmt::Local(_) | Stmt::Expr(..) | Stmt::Macro(_) => true,
+        let last = block.stmts.iter().rposition(|stmt| match &stmt.kind {
+            StmtKind::Item(item) => matches!(item.kind, ItemKind::MacCall(_) | ItemKind::MacroDef(..)),
+            StmtKind::Let(_) | StmtKind::Expr(_) | StmtKind::Semi(_) | StmtKind::Empty | StmtKind::MacCall(_) => true,
         });
 
         for (index, statement) in block.stmts.iter().enumerate() {
-            let Stmt::Expr(expr, semi) = statement else {
-                self.visit_stmt(statement);
-                continue;
+            let (expr, terminated) = match &statement.kind {
+                StmtKind::Expr(expr) => (expr, false),
+                StmtKind::Semi(expr) => (expr, true),
+                StmtKind::Let(_) | StmtKind::Item(_) | StmtKind::Empty | StmtKind::MacCall(_) => {
+                    self.visit_stmt(statement);
+                    continue;
+                }
             };
-
             let position = if Some(index) != last || end == Position::Statement {
                 Position::Statement
-            } else if end == Position::Tail && semi.is_none() && Some(index) == block.stmts.len().checked_sub(1) {
+            } else if end == Position::Tail && !terminated && Some(index) == block.stmts.len().checked_sub(1) {
                 Position::Tail
             } else {
                 Position::FinalStatement
             };
 
-            if let Expr::If(tree) = expr
-                && tree.else_branch.is_some()
-            {
+            if matches!(expr.kind, ExprKind::If(_, _, Some(_))) {
                 self.roots.push(Candidate {
-                    tree,
+                    tree: expr,
                     position,
-                    terminated: semi.is_some(),
+                    terminated,
                 });
             } else {
                 self.descend(expr, position);
@@ -318,24 +270,20 @@ impl<'ast> Candidates<'ast> {
         } else {
             Position::FinalStatement
         };
-
-        if let Expr::If(tree) = expr
-            && tree.else_branch.is_none()
-        {
-            self.visit_expr(&tree.cond);
-            self.inspect(&tree.then_branch, end);
-        } else if let Expr::Paren(paren) = expr {
-            self.descend(&paren.expr, end);
-        } else if let Expr::Block(block) = expr {
-            self.inspect(&block.block, end);
-        } else if let Expr::Unsafe(block) = expr {
-            self.inspect(&block.block, end);
-        } else if let Expr::Match(tree) = expr {
-            self.visit_expr(&tree.expr);
-
-            for arm in &tree.arms {
+        if let ExprKind::If(cond, body, None) = &expr.kind {
+            self.visit_expr(cond);
+            self.inspect(body, end);
+        } else if let ExprKind::Paren(inner) = &expr.kind {
+            self.descend(inner, end);
+        } else if let ExprKind::Block(block, _) = &expr.kind {
+            self.inspect(block, end);
+        } else if let ExprKind::Match(input, arms, _) = &expr.kind {
+            self.visit_expr(input);
+            for arm in arms {
                 self.visit_pat(&arm.pat);
-                self.descend(&arm.body, end);
+                if let Some(body) = &arm.body {
+                    self.descend(body, end);
+                }
             }
         } else {
             self.visit_expr(expr);
@@ -343,10 +291,15 @@ impl<'ast> Candidates<'ast> {
     }
 }
 
-impl<'ast> Visit<'ast> for Candidates<'ast> {
-    fn visit_expr_return(&mut self, exit: &'ast ExprReturn) {
-        if let Some(value) = &exit.expr {
+impl<'ast> Visitor<'ast> for Candidates<'ast> {
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if let ExprKind::Ret(Some(value)) = &expr.kind {
             self.descend(value, Position::FinalStatement);
+        } else if !matches!(
+            expr.kind,
+            ExprKind::Closure(_) | ExprKind::Gen(..) | ExprKind::If(..) | ExprKind::ConstBlock(_)
+        ) {
+            visit::walk_expr(self, expr);
         }
     }
 
@@ -354,16 +307,7 @@ impl<'ast> Visit<'ast> for Candidates<'ast> {
         self.inspect(block, Position::Statement);
     }
 
-    // These are inspected separately by Bodies. Never treat an initializer as a return position.
     fn visit_item(&mut self, _: &'ast Item) {}
-
-    fn visit_expr_async(&mut self, _: &'ast ExprAsync) {}
-
-    fn visit_expr_closure(&mut self, _: &'ast ExprClosure) {}
-
-    fn visit_expr_if(&mut self, _: &'ast ExprIf) {}
-
-    fn visit_expr_const(&mut self, _: &'ast ExprConst) {}
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
