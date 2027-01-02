@@ -20,7 +20,7 @@ fn test_rsl_when_selecting_one_rule_formats_only_the_input_before_spacing() {
     fs::write(&path, "mod child;\nasync fn gen()->u8{let x=1;x}\n").unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
-        .args(["rsl", "--rules", "log-message-case"])
+        .args(["rsl", "--rules", "blank-lines"])
         .arg(&path)
         .output()
         .unwrap();
@@ -127,7 +127,7 @@ fn test_rsl_when_rustfmt_fails_keeps_edits_for_the_whole_batch() {
     let second = nested.join("second.rs");
     let third = nested.join("third.rs");
     let last = directory.path().join("last.rs");
-    let original = "fn  run(){log::info!(\"ready\");}\n";
+    let original = "pub(crate) fn  run(){}\n";
     fs::create_dir(&nested).unwrap();
 
     for path in [&first, &second, &third, &last] {
@@ -137,20 +137,17 @@ fn test_rsl_when_rustfmt_fails_keeps_edits_for_the_whole_batch() {
     fs::write(nested.join("rustfmt.toml"), "max_width = 'invalid'\n").unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
-        .args(["rsl", "--rules", "log-message-case"])
+        .args(["rsl", "--rules", "visibility"])
         .args([&first, &second, &third, &last])
         .output()
         .unwrap();
 
     assert!(!output.status.success(), "{output:?}");
     assert!(String::from_utf8_lossy(&output.stderr).contains("Failed to format code with rustfmt"));
-    assert_eq!(
-        fs::read_to_string(first).unwrap(),
-        "fn run() {\n    log::info!(\"Ready\");\n}\n"
-    );
+    assert_eq!(fs::read_to_string(first).unwrap(), "pub fn run() {}\n");
 
     for path in [second, third] {
-        assert_eq!(fs::read_to_string(path).unwrap(), "fn  run(){log::info!(\"Ready\");}\n");
+        assert_eq!(fs::read_to_string(path).unwrap(), "pub fn  run(){}\n");
     }
 
     assert_eq!(fs::read_to_string(last).unwrap(), original);

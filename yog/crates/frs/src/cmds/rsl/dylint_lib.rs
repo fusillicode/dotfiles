@@ -8,6 +8,7 @@ extern crate rustc_hir;
 extern crate rustc_lexer;
 extern crate rustc_lint;
 extern crate rustc_middle;
+extern crate rustc_parse;
 extern crate rustc_session;
 extern crate rustc_span;
 
@@ -56,8 +57,11 @@ mod import_aliasing_rule;
 mod item_ordering_rule;
 #[path = "rules/item_qualification_rule.rs"]
 mod item_qualification_rule;
+#[path = "rules/message_case_rule.rs"]
+mod message_case_rule;
 #[path = "rules/item_qualification_rule/scope.rs"]
 mod scope;
+mod source_placements;
 
 #[path = "rules/path_anchoring_rule.rs"]
 mod path_anchoring_rule;
@@ -71,6 +75,7 @@ pub extern "Rust" fn register_lints(session: &rustc_session::Session, store: &mu
     store.register_lints(&ResolvedRules::lint_vec());
     early_return_rule::register(store);
     item_ordering_rule::register(store);
+    message_case_rule::register(store);
     path_anchoring_rule::register(store);
     store.register_late_lint_pass(Box::new(|_| Box::new(ResolvedRules::default())));
 }

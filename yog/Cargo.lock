@@ -1503,7 +1503,6 @@ dependencies = [
  "rstest",
  "serde",
  "serde_json",
- "strum",
  "syn 3.0.15",
  "tempfile",
  "test-that",

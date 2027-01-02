@@ -62,6 +62,8 @@ fn test_rsl_when_outside_git_explains_every_listed_rule() {
                 | "early-return"
                 | "path-anchoring"
                 | "item-ordering"
+                | "error-message-case"
+                | "log-message-case"
         ) {
             continue;
         }

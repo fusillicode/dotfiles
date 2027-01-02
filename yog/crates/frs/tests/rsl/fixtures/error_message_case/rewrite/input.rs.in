@@ -1,27 +1,60 @@
-#[error("could not load {path}")]
-struct LoadError;
+extern crate self as anyhow;
+extern crate self as rootcause;
 
+macro_rules! sink {
+    ($($tokens:tt)*) => { () };
+}
+pub(crate) use sink as anyhow;
+pub(crate) use sink as bail;
+use sink as report;
+use sink as warn;
+
+#[derive(Debug, thiserror::Error)]
+#[error("could not load {path}")]
+struct LoadError {
+    path: String,
+}
+
+#[derive(Debug, thiserror::Error)]
 enum Failure {
     #[error(r#"échec {}"#, .0)]
     Failed(String),
     #[error(transparent)]
-    Other(Other),
+    Other(LoadError),
     #[error("{0} failed")]
     Dynamic(String),
+    #[cfg_attr(all(), error("wrapped error"))]
+    Wrapped,
 }
 
 fn run() {
     report!("rustfmt failed");
     rootcause::bail!("missing {}", "field");
     anyhow::anyhow!(format!("invalid {id}"));
-    call().context("unexpected error");
-    call().with_context(|| format!("failed to load {path}"));
-    parser.expect("let");
+    let path = "input";
+    let _ = Some(()).ok_or("unexpected error");
+    let _ = Some(()).ok_or_else(|| format!("failed to load {path}"));
+    Some(()).expect("let");
     report!("\x66ailed");
+    report!("\u{00df}eta\t\u{0078}");
+    report!("\
+        continued\n");
+    report!(&(("invalid\n")));
+    report!({ let value = "other literal"; format!("bad {value}") });
+    report!(unsafe { "unsafe block tail" });
+    report!(dynamic, "unchanged");
+    report!(concat!("bad ", "{}"), "unchanged");
+    r#report!("raw name");
     report!("Already uppercase");
     report!("123 failed");
     report!("!failed");
     report!("");
     report!(dynamic);
     warn!("unrelated log");
+}
+
+mod inline {
+    fn run() {
+        let _ = crate::bail!("inline error");
+    }
 }

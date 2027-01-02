@@ -51,10 +51,10 @@ impl CargoTarget {
         Some((flag, shared))
     }
 
-    // ACK:A Build scripts have no direct Cargo selector and remain unchecked by item-ordering.
-    // WHY: Missed ordering fixes are cosmetic and reported as incomplete. Routing and attributing
+    // ACK:A Build scripts lack a direct Cargo selector, leaving item-ordering and message-case coverage incomplete.
+    // WHY: Missed style fixes are cosmetic and reported as incomplete. Routing and attributing
     // build-script diagnostics through other targets adds shared driver complexity for one yog file.
-    // IF: Build scripts routinely need ordering fixes in yog.
+    // IF: Build scripts routinely need ordering or message-case fixes in yog.
     pub fn selector(&self) -> Option<(&str, Option<&str>)> {
         match self.kind.first()?.as_str() {
             "lib" | "rlib" | "dylib" | "cdylib" | "staticlib" | "proc-macro" => Some(("--lib", None)),

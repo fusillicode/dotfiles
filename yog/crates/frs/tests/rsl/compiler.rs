@@ -105,6 +105,8 @@ fn test_rsl_when_installed_in_a_custom_directory_finds_its_private_tools() {
     "pub fn load() {\n    let _ = std::env::var_os(\"HOME\");\n}\n"
 )]
 #[case::aliases("import-aliasing", "use std::path::PathBuf as Location;\npub fn f(_: Location) {}\n")]
+#[case::error("error-message-case", "fn run() {\n    bail!(\"ready\");\n}\n")]
+#[case::log("log-message-case", "fn run() {\n    info!(\"ready\");\n}\n")]
 fn test_rsl_when_the_lint_is_unconfigured_reports_incomplete_without_failing(#[case] rule: &str, #[case] source: &str) {
     let temp = project(source).unwrap();
     let root = temp.path();
@@ -126,24 +128,33 @@ fn test_rsl_when_the_lint_is_unconfigured_reports_incomplete_without_failing(#[c
     assert_eq!(fs::read_to_string(root.join("src/lib.rs")).unwrap(), source);
 }
 
-#[test]
+#[rstest::rstest]
+#[case::qualification("item-qualification", INPUT)]
+#[case::error(
+    "error-message-case",
+    "macro_rules! bail {\n    ($_:literal) => {};\n}\nfn run() {\n    bail!(\"ready\");\n}\n"
+)]
+#[case::log(
+    "log-message-case",
+    "macro_rules! info {\n    ($_:literal) => {};\n}\nfn run() {\n    info!(\"ready\");\n}\n"
+)]
 #[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
-fn test_rsl_when_cargo_fails_leaves_compiler_paths_as_written() {
-    let original = format!("{INPUT}\npub fn broken() {{ missing(); }}\n");
+fn test_rsl_when_cargo_fails_leaves_source_as_written(#[case] rule: &str, #[case] input: &str) {
+    let original = format!("{input}\npub fn broken() {{\n    missing();\n}}\n");
     let temp = project(&original).unwrap();
 
-    let output = run_item_qualification(temp.path(), &["src/lib.rs"]).unwrap();
+    let output = compiler_rule(temp.path(), rule, &["src/lib.rs"]).unwrap();
 
     assert!(output.status.success(), "{output:?}");
 
     let stderr = String::from_utf8_lossy(&output.stderr);
 
-    assert!(stderr.contains("incomplete [item-qualification]"), "{stderr}");
+    assert!(stderr.contains(&format!("incomplete [{rule}]")), "{stderr}");
     assert!(stderr.contains("cannot find function"), "{stderr}");
 
     let source = fs::read_to_string(temp.path().join("src/lib.rs")).unwrap();
 
-    assert!(source.contains(INPUT), "{source}");
+    assert_eq!(source, original);
 }
 
 #[test]

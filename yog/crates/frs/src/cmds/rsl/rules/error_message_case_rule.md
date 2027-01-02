@@ -13,9 +13,10 @@ In `#[error(...)]`, the first token must be a string literal. For `report!`,
 For example, in `bail!("{}", "missing file")`, the second string is data.
 
 The rule matches the last name in a macro path, so `anyhow::bail!` counts.
-It looks through references, parentheses and block tails for a string or a
+It looks through references, parentheses and ordinary block tails for a string or a
 `format!` template. It uppercases only a lowercase first character, using
-Unicode casing.
+Unicode casing. It reads the written tokens before macro expansion in Cargo
+targets that compile.
 
 ## Before
 
@@ -41,4 +42,5 @@ enum Failure {
 
 - Transparent errors, computed messages and calls such as `expect` or `context`.
 - Empty strings and messages starting with a placeholder, space, punctuation or uppercase letter.
-- Format arguments and placeholders. An escaped initial character can cause the literal to be re-escaped.
+- Format arguments, placeholders, raw-string delimiters and the spelling of
+  escapes outside the initial character.

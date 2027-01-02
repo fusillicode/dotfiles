@@ -12,7 +12,8 @@ use early_return_registration::EARLY_RETURN_RULE;
 use import_aliasing_registration::IMPORT_ALIASING_RULE;
 use item_ordering_registration::ITEM_ORDERING_RULE;
 use item_qualification_registration::ITEM_QUALIFICATION_RULE;
-use message_case_rule::MessageCaseRule;
+use message_case_registration::ERROR_MESSAGE_CASE_RULE;
+use message_case_registration::LOG_MESSAGE_CASE_RULE;
 use path_anchoring_registration::PATH_ANCHORING_RULE;
 use rootcause::Report;
 use rootcause::report;
@@ -32,7 +33,8 @@ mod import_aliasing_registration;
 mod item_ordering_registration;
 #[path = "rules/item_qualification_rule/registration.rs"]
 mod item_qualification_registration;
-mod message_case_rule;
+#[path = "rules/message_case_rule/registration.rs"]
+mod message_case_registration;
 #[path = "rules/path_anchoring_rule/registration.rs"]
 mod path_anchoring_registration;
 mod visibility_rule;
@@ -74,7 +76,10 @@ impl DylintRule {
     }
 
     pub fn requires_known_placements(self) -> bool {
-        self.id == PATH_ANCHORING_RULE.id || self.id == ITEM_ORDERING_RULE.id
+        self.id == PATH_ANCHORING_RULE.id
+            || self.id == ITEM_ORDERING_RULE.id
+            || self.id == ERROR_MESSAGE_CASE_RULE.id
+            || self.id == LOG_MESSAGE_CASE_RULE.id
     }
 }
 
@@ -86,8 +91,8 @@ static RULES: &[Rule] = &[
     ITEM_QUALIFICATION_RULE,
     Rule::Source(&VisibilityRule),
     Rule::Dylint(ITEM_ORDERING_RULE),
-    Rule::Source(&MessageCaseRule::Error),
-    Rule::Source(&MessageCaseRule::Log),
+    Rule::Dylint(ERROR_MESSAGE_CASE_RULE),
+    Rule::Dylint(LOG_MESSAGE_CASE_RULE),
     Rule::Dylint(EARLY_RETURN_RULE),
     Rule::Source(BLANK_LINES_RULE),
 ];

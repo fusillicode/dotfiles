@@ -341,33 +341,44 @@ fn test_rsl_when_reporting_multiple_rules_inspects_the_same_snapshot() {
 #[rstest::rstest]
 #[case::default(&[])]
 #[case::selected(&["--rules", "log-message-case"])]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_rsl_when_rewriting_applies_edits_then_formats_and_spaces_once(#[case] options: &[&str]) {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("input.rs");
+    let directory = project("macro_rules! info { ($_:literal) => {}; }\nmod input;\n").unwrap();
+    let path = directory.path().join("src/input.rs");
 
-    fs::write(&path, "fn run()->bool{log::info!(\"ready\");let exists=true;exists}\n").unwrap();
+    fs::write(&path, "fn run()->bool{info!(\"ready\");let exists=true;exists}\n").unwrap();
 
     let mut command = Command::new(env!("CARGO_BIN_EXE_frs"));
-    command.arg("rsl").args(options).arg(&path);
+
+    command
+        .env("RUSTUP_TOOLCHAIN", NIGHTLY)
+        .arg("rsl")
+        .args(options)
+        .arg(&path);
 
     let output = command.output().unwrap();
 
-    assert!(output.status.success(), "{output:?}");
+    assert_complete(&output);
 
-    let expected = "fn run() -> bool {\n    log::info!(\"Ready\");\n    let exists = true;\n\n    exists\n}\n";
+    let expected = "fn run() -> bool {\n    info!(\"Ready\");\n    let exists = true;\n\n    exists\n}\n";
 
     assert_eq!(fs::read_to_string(&path).unwrap(), expected);
 
     let repeated = command.output().unwrap();
 
-    assert!(repeated.status.success(), "{repeated:?}");
+    assert_complete(&repeated);
     assert_eq!(fs::read_to_string(path).unwrap(), expected);
 }
 
 #[test]
+#[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_rsl_when_using_default_rules_capitalizes_errors_and_logs() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("input.rs");
+    let directory = project(
+        "macro_rules! report { ($_:literal) => {}; }\nmacro_rules! warn { ($($tokens:tt)*) => {}; }\nmod input;\n",
+    )
+    .unwrap();
+
+    let path = directory.path().join("src/input.rs");
 
     fs::write(
         &path,
@@ -376,12 +387,13 @@ fn test_rsl_when_using_default_rules_capitalizes_errors_and_logs() {
     .unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_frs"))
+        .env("RUSTUP_TOOLCHAIN", NIGHTLY)
         .arg("rsl")
         .arg(&path)
         .output()
         .unwrap();
 
-    assert!(output.status.success(), "{output:?}");
+    assert_complete(&output);
     assert_eq!(
         fs::read_to_string(path).unwrap(),
         "fn run() {\n    report!(\"Bad input\");\n    warn!(id = %id, \"Try again\");\n}\n"

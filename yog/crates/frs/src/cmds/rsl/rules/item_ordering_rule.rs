@@ -1,21 +1,14 @@
 //! Order declarations from their written syntax, including inactive macro bindings.
 
 use std::collections::BTreeMap;
-use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::PoisonError;
 
-use rustc_ast::Block;
 use rustc_ast::Crate;
-use rustc_ast::Inline;
 use rustc_ast::Item;
-use rustc_ast::ItemKind;
-use rustc_ast::ModKind;
 use rustc_ast::NodeId;
-use rustc_ast::visit;
-use rustc_ast::visit::Visitor;
 use rustc_errors::DiagDecorator;
 use rustc_lint::EarlyContext;
 use rustc_lint::EarlyLintPass;
@@ -29,6 +22,7 @@ use syntax::OrderingSection;
 use syntax::VisibilityClass;
 
 use crate::local_span;
+use crate::source_placements;
 
 #[path = "item_ordering_rule/fn_references.rs"]
 mod fn_references;
@@ -104,103 +98,32 @@ impl EarlyLintPass for Active {
 
         let files = std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner));
 
-        let mut placements = Placements {
-            cx,
-            files: &files,
-            body: krate.spans.inner_span,
-            expanded: false,
-            includes: HashSet::new(),
-        };
+        source_placements::for_each(cx, krate, |span, id, written| {
+            cover(cx, span, id);
 
-        placements.module(krate.spans.inner_span, krate.id);
-        visit::walk_crate(&mut placements, krate);
-    }
-}
-
-struct Placements<'a, 'cx> {
-    cx: &'a EarlyContext<'cx>,
-    files: &'a Files,
-    body: Span,
-    expanded: bool,
-    includes: HashSet<(BytePos, BytePos)>,
-}
-
-impl Placements<'_, '_> {
-    fn module(&self, body: Span, id: NodeId) {
-        if !local_span(self.cx, body) {
-            return;
-        }
-
-        self.cover(body, id);
-
-        if self.expanded {
-            return;
-        }
-
-        let file = self.cx.sess().source_map().lookup_source_file(body.lo());
-
-        let Some(items) = self.files.get(&file.start_pos) else {
-            return;
-        };
-
-        let name = file.name.prefer_local_unconditionally().to_string();
-        layout::inspect(self.cx, id, &file, items.values(), test_file(Path::new(&name)));
-    }
-
-    fn cover(&self, span: Span, id: NodeId) {
-        self.cx.emit_span_lint(
-            RSL_ITEM_ORDERING,
-            span,
-            DiagDecorator(|diag| {
-                diag.primary_message("rsl source coverage");
-                diag.note(format!("rsl module {}", id.as_u32()));
-            }),
-        );
-    }
-
-    fn include(&mut self, span: Span, id: NodeId) {
-        if self.body.contains(span) || !local_span(self.cx, span) {
-            return;
-        }
-
-        let file = self.cx.sess().source_map().lookup_source_file(span.lo());
-
-        // An include is a coverage-only vote. Its sibling set may differ from
-        // an ordinary module that loads the same file.
-        if self.includes.insert((self.body.lo(), file.start_pos)) {
-            self.cover(span, id);
-        }
-    }
-}
-
-impl<'ast> Visitor<'ast> for Placements<'_, '_> {
-    fn visit_item(&mut self, item: &'ast Item) {
-        self.include(item.span, item.id);
-
-        let previous_expanded = self.expanded;
-        self.expanded |= item.span.from_expansion();
-
-        if let ItemKind::Mod(_, _, ModKind::Loaded(items, Inline::No { .. }, spans)) = &item.kind {
-            let previous_body = std::mem::replace(&mut self.body, spans.inner_span);
-
-            self.module(self.body, item.id);
-
-            for item in items {
-                self.visit_item(item);
+            if !written {
+                return;
             }
 
-            self.body = previous_body;
-        } else {
-            visit::walk_item(self, item);
-        }
+            let file = cx.sess().source_map().lookup_source_file(span.lo());
 
-        self.expanded = previous_expanded;
+            if let Some(items) = files.get(&file.start_pos) {
+                let name = file.name.prefer_local_unconditionally().to_string();
+                layout::inspect(cx, id, &file, items.values(), test_file(Path::new(&name)));
+            }
+        });
     }
+}
 
-    fn visit_block(&mut self, block: &'ast Block) {
-        self.include(block.span, block.id);
-        visit::walk_block(self, block);
-    }
+fn cover(cx: &EarlyContext<'_>, span: Span, id: NodeId) {
+    cx.emit_span_lint(
+        RSL_ITEM_ORDERING,
+        span,
+        DiagDecorator(|diag| {
+            diag.primary_message("rsl source coverage");
+            diag.note(format!("rsl module {}", id.as_u32()));
+        }),
+    );
 }
 
 fn test_file(path: &Path) -> bool {

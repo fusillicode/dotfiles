@@ -1,17 +1,49 @@
+extern crate self as log;
+extern crate self as tracing;
+
+macro_rules! sink {
+    ($($tokens:tt)*) => { () };
+}
+pub(crate) use sink as error;
+pub(crate) use sink as info;
+pub(crate) use sink as warn;
+use sink as debug;
+use sink as report;
+use sink as trace;
+use sink as unrelated;
+
 fn run() {
     info!("starting"; "id" => id);
     tracing::warn!(user_id = %id, "payment failed");
     tracing::error!(kind = "server_error", summary = "unchanged", "server stopped");
     debug!(target: "worker", "loading {}", "config");
-    trace!(?id, r#"reading {path}"#);
+    trace!(?id, r##"reading {path}"##);
     log::info!(format!("received {count}"));
     warn!("{} failed", "unchanged");
     debug!("Ready");
     error!(kind = "no message");
     warn!(message);
     warn!(concat!("bad ", "{}"), "argument");
+    warn!(42, "not a message");
+    warn!((message), "later literal");
+    warn!(format!(concat!("bad ", "{}")), "unchanged");
+    let _ = warn!("expression message");
     info!(key = "value"; "log message");
     info!(target: "worker", ?id);
+    info!("échec\t\u{78}");
+    r#info!("raw name");
+    unrelated!(info!("nested token"));
     unrelated!("unchanged");
     report!("unrelated error");
+}
+
+mod documentation {
+    macro_rules! info {
+        ($text:literal) => {
+            $text
+        };
+    }
+
+    #[doc = info!("kept lowercase")]
+    pub fn documented() {}
 }

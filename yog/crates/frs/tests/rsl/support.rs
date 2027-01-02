@@ -168,6 +168,12 @@ pub fn rewrite_compiler_fixture(rules: &str, name: &str) -> rootcause::Result<()
     let expected = fs::read_to_string(fixture.join("expected.fixed"))?;
     let temp = project(&original)?;
     let root = temp.path();
+
+    if fixture.join("Cargo.toml.in").is_file() {
+        fs::copy(fixture.join("Cargo.toml.in"), root.join("Cargo.toml"))?;
+        fs::copy(fixture.join("Cargo.lock"), root.join("Cargo.lock"))?;
+    }
+
     let path = root.join("src/lib.rs");
     let child = root.join("src/child.rs");
     let unrelated = "pub fn unrelated() {}\n";
@@ -193,9 +199,15 @@ pub fn rewrite_compiler_fixture(rules: &str, name: &str) -> rootcause::Result<()
 
     compare_source(&fs::read_to_string(&path)?, &expected, name)?;
 
+    let modified = fs::metadata(&path)?.modified()?;
+
     assert_complete(&run("write")?);
 
-    compare_source(&fs::read_to_string(path)?, &expected, name)?;
+    compare_source(&fs::read_to_string(&path)?, &expected, name)?;
+
+    if fs::metadata(path)?.modified()? != modified {
+        return Err(rootcause::report!("{name} was written again"));
+    }
 
     compare_source(&fs::read_to_string(child)?, unrelated, name)
 }

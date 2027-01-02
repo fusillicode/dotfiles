@@ -129,6 +129,10 @@ impl Driver {
         })
     }
 
+    // ACK:A Cold message-case-only workspace runs spend time building dependencies before reporting.
+    // WHY: Warm runs reuse build artifacts, and the default selection already checks these targets.
+    // Cache or batching redesign would add shared driver complexity for an occasional cold run.
+    // IF: Repeat message-only runs rebuild dependencies with an unchanged warm cache.
     pub fn check(&self, batch: &Batch<'_>) -> rootcause::Result<TargetChecks> {
         let Some((&first, _)) = batch.first_key_value() else {
             return Ok(TargetChecks::new());

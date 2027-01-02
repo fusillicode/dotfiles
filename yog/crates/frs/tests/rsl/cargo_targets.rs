@@ -113,7 +113,7 @@ fn test_rsl_when_cargo_selection_is_invalid_rejects_it_before_writing(#[case] ar
 #[rstest::rstest]
 #[ignore = "requires the pinned Dylint tools and FRS_RSL_DYLINT_LIB"]
 fn test_rsl_when_one_example_requires_features_keeps_other_examples_unaffected(
-    #[values("path-anchoring", "item-ordering")] rule: &str,
+    #[values("path-anchoring", "item-ordering", "error-message-case", "log-message-case")] rule: &str,
 ) {
     let temp = project("").unwrap();
     let root = temp.path();
@@ -141,8 +141,15 @@ required-features = ['extra']
     let guard = "const _: () = assert!(cfg!(feature = \"base\") && !cfg!(feature = \"unused\"));\n";
     let isolated = "const _: () = assert!(!cfg!(feature = \"extra\"));\n";
     let relative = "pub struct Marker;\npub fn relative(_: self::Marker) {}\n";
-    fs::write(&gated, format!("{INPUT}{relative}fn main() {{}}\n{guard}")).unwrap();
-    fs::write(&ordinary, format!("{INPUT}{relative}fn main() {{}}\n{isolated}")).unwrap();
+
+    let main = match rule {
+        "error-message-case" => "macro_rules! bail { ($_:literal) => {}; }\nfn main() { bail!(\"ready\"); }\n",
+        "log-message-case" => "macro_rules! info { ($_:literal) => {}; }\nfn main() { info!(\"ready\"); }\n",
+        _ => "fn main() {}\n",
+    };
+
+    fs::write(&gated, format!("{INPUT}{relative}{main}{guard}")).unwrap();
+    fs::write(&ordinary, format!("{INPUT}{relative}{main}{isolated}")).unwrap();
 
     let first = run_item_qualification(root, &["--workspace", "--rules", rule]).unwrap();
     let sources = [&gated, &ordinary].map(|path| fs::read_to_string(path).unwrap());
@@ -156,6 +163,8 @@ required-features = ['extra']
 
         if rule == "path-anchoring" {
             assert!(source.contains("pub fn relative(_: crate::Marker)"), "{source}");
+        } else if matches!(rule, "error-message-case" | "log-message-case") {
+            assert!(source.contains("\"Ready\""), "{source}");
         } else {
             assert!(
                 source.starts_with("use std::collections::VecDeque;\nconst _: ()"),
@@ -179,7 +188,7 @@ required-features = ['extra']
 fn test_rsl_when_source_is_shared_applies_only_agreed_suggestions(
     #[case] other_target: &str,
     #[case] second_cfg: &str,
-    #[values("path-anchoring", "item-ordering")] rule: &str,
+    #[values("path-anchoring", "item-ordering", "error-message-case", "log-message-case")] rule: &str,
 ) {
     let second = format!("{second_cfg}#[path = \"shared.rs\"] mod second;\n");
     let mut first = String::from("pub struct Root;\n#[path = \"shared.rs\"] mod first;\n");
@@ -201,16 +210,23 @@ fn test_rsl_when_source_is_shared_applies_only_agreed_suggestions(
 
     let shared = root.join("src/shared.rs");
 
-    let (original, expected) = if rule == "path-anchoring" {
-        (
+    let (original, expected) = match rule {
+        "path-anchoring" => (
             "pub struct Child;\npub fn run(_: super::Root, _: self::Child) {}\n",
             "pub struct Child;\npub fn run(_: crate::Root, _: self::Child) {}\n",
-        )
-    } else {
-        (
+        ),
+        "error-message-case" => (
+            "macro_rules! bail {\n    ($_:literal) => {};\n}\npub fn run() {\n    bail!(\"ready\");\n}\n",
+            "macro_rules! bail {\n    ($_:literal) => {};\n}\npub fn run() {\n    bail!(\"Ready\");\n}\n",
+        ),
+        "log-message-case" => (
+            "macro_rules! info {\n    ($_:literal) => {};\n}\npub fn run() {\n    info!(\"ready\");\n}\n",
+            "macro_rules! info {\n    ($_:literal) => {};\n}\npub fn run() {\n    info!(\"Ready\");\n}\n",
+        ),
+        _ => (
             "fn helper() {}\npub fn run() {\n    helper();\n}\n",
             "pub fn run() {\n    helper();\n}\nfn helper() {}\n",
-        )
+        ),
     };
 
     fs::write(&shared, original).unwrap();
@@ -255,7 +271,7 @@ fn test_rsl_when_source_is_shared_applies_only_agreed_suggestions(
 fn test_rsl_when_a_macro_loads_a_shared_file_preserves_its_source(
     #[case] expansion: &str,
     #[case] invocation: &str,
-    #[values("path-anchoring", "item-ordering")] rule: &str,
+    #[values("path-anchoring", "item-ordering", "log-message-case")] rule: &str,
 ) {
     let temp = project(&format!(
         r#"
@@ -275,8 +291,11 @@ macro_rules! declare_second {{
     fs::create_dir(root.join("src/nested")).unwrap();
     let path = root.join("src/shared.rs");
 
-    let original =
-        "fn helper() {}\npub struct Item;\npub fn get() -> self::Item {\n    helper();\n\n    self::Item\n}\n";
+    let original = if rule == "log-message-case" {
+        "macro_rules! info {\n    ($_:literal) => {};\n}\npub fn run() {\n    info!(\"ready\");\n}\n"
+    } else {
+        "fn helper() {}\npub struct Item;\npub fn get() -> self::Item {\n    helper();\n\n    self::Item\n}\n"
+    };
 
     fs::write(&path, original).unwrap();
 
