@@ -14,26 +14,14 @@ Maintain the configuration once in that directory:
 ```text
 ai-config/
 ├── AGENTS.md
+├── shared/
 ├── skills/
 └── subagents/
     └── reviewer.md
 ```
 
-For each supplied vendor, the command has two operations:
-
-1. Link `<src_dir>/AGENTS.md` and link skills from `<src_dir>/skills/` one by one
-   to each vendor's default locations.
-   Shared support directories are linked too; regular files in `skills/` are skipped.
-   An existing link to the same source is a no-op. An existing link to a different
-   source produces a CLI warning, remains unchanged, and does not stop other work.
-2. Read generic definitions from `<src_dir>/subagents/` and generate vendor-specific
-   agent files directly in each vendor's personal agent directory. Rerunning the
-   command regenerates the corresponding files from the source definitions.
-
-```text
-Source AGENTS.md and skills/*/ -> individual symlinks in vendor configuration locations
-Source subagents/              -> generate vendor-specific subagent files
-```
+`syncha` installs instructions and skills for the selected vendors, then
+generates vendor-specific agent files from `<src_dir>/subagents/`.
 
 The supplied source is authoritative. Other agent files are left alone. Vendor
 selection belongs to the command input, not individual agent definitions.
@@ -42,24 +30,32 @@ The generic subagent format has no versioning.
 
 ## Instruction and skill destinations
 
-| ID | Product | Instruction file | Individual skill directory |
-| --- | --- | --- | --- |
-| 1 | Codex | `~/.codex/AGENTS.md` | `~/.codex/skills/<name>` |
-| 2 | Claude Code | `~/.claude/CLAUDE.md` | `~/.claude/skills/<name>` |
-| 3 | Cursor | `~/.cursor/rules/agents.mdc` (generated mirror) | `~/.cursor/skills/<name>` |
-| 4 | Gemini CLI | `~/.gemini/GEMINI.md` | `~/.gemini/skills/<name>` |
-| 5 | OpenCode | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills/<name>` |
+| ID | Product | Instruction file | Shared guides | Individual skill directory |
+| --- | --- | --- | --- | --- |
+| 1 | Codex | `~/.codex/AGENTS.md` | `~/.codex/shared/` | `~/.codex/skills/<name>` |
+| 2 | Claude Code | `~/.claude/CLAUDE.md` | `~/.claude/shared/` | `~/.claude/skills/<name>` |
+| 3 | Cursor | `~/.cursor/rules/agents.mdc` (generated) | `<src_dir>/shared/` | `~/.cursor/skills/<name>` |
+| 4 | Gemini CLI | `~/.gemini/GEMINI.md` | `~/.gemini/shared/` | `~/.gemini/skills/<name>` |
+| 5 | OpenCode | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/shared/` | `~/.config/opencode/skills/<name>` |
 
-These are default locations under `HOME`; vendor-specific environment overrides
-are not applied. Missing `AGENTS.md`, `skills/`, and `subagents/` are skipped. Cursor instructions use
-the existing personal rule format: YAML frontmatter with `description` and
-`alwaysApply: true`, a Cursor-vendor-specific invocation/path preamble, then the source body.
-Relative instruction paths resolve from the supplied source directory. The rule's
-description names the authoritative source. Reruns overwrite an existing regular
-Cursor rule when its contents differ, regardless of its previous source or header.
-Cursor rule symlinks and directories are preserved with warnings.
-Other existing instruction files and directories are preserved with warnings. An existing real skills
-directory is merged; a conflicting symlink at that directory is skipped.
+Destination paths use `HOME` and ignore vendor-specific environment overrides.
+Missing `AGENTS.md`, `skills/`, and `subagents/` are skipped. Sources with
+`AGENTS.md` require an existing `shared/` directory before sync writes anything.
+For vendors with symlinked instructions, it checks for an
+instruction conflict, links `shared/`, then links the instruction file. Matching
+links stay in place. A conflict at either destination preserves the existing
+entry and stops sync with an error.
+
+Cursor generates a rule with `alwaysApply: true` from `AGENTS.md`. The rule names
+its source and tells Cursor to resolve relative paths from `<src_dir>`, including
+paths under `shared/`. Cursor uses that source directory directly. Sync replaces
+an existing regular rule file when its contents differ. A symlink or directory at
+the rule path is preserved with a warning.
+
+Sync links the directories in `<src_dir>/skills/` individually, including
+support directories, and skips regular files there. It reuses an existing real
+skills directory and leaves matching links in place. Skill link conflicts warn
+and preserve the existing entry.
 
 Sources: [Codex customization](https://learn.chatgpt.com/docs/customization/overview),
 [Claude memory](https://code.claude.com/docs/en/memory) and
@@ -194,7 +190,7 @@ does not guess equivalent models or permissions.
 
 ```text
 (1) Read source directory and vendors from command input
-    -> (2) Create instruction and skill symlinks, skipping conflicting links
+    -> (2) Set up instructions and skills using the destination rules above
     -> (3) Read, validate, generate, and write each agent file independently
     -> (4) Warn and continue after an agent file fails
 ```
@@ -222,8 +218,8 @@ settings, including Codex `skills.config`, sandbox settings, and MCP settings, a
 preserved without a vendor-specific schema; the vendor validates their meaning.
 Preserving a setting does not guarantee that the vendor supports it in a subagent file.
 
-Instruction and skill links are handled before agent files. Each agent file is
-validated and generated independently before writing its selected outputs. A read,
+Instruction and skill setup finishes before agent files are generated. Each agent
+file is validated and generated independently before writing its selected outputs. A read,
 validation, generation, or write error produces an amber warning and does not stop
 other agent files. Warnings identify the source path and, for generation errors,
 the vendor. Duplicate names keep the first generated definition in filename order.
@@ -236,7 +232,7 @@ generated files.
 
 ## Remaining research and focused tests
 
-Verify whether each vendor loads instruction and skill symlinks at runtime.
+Verify whether vendors load instruction and skill symlinks at runtime where used.
 Agent files are generated directly. Check Cursor's discovery when
 Claude and Codex agent definitions coexist.
 

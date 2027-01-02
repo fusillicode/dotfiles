@@ -1,10 +1,9 @@
 //! Sync `AGENTS.md`, skills, and subagents from the supplied `src_dir` to the supplied agents.
 //!
-//! Link `AGENTS.md` and skills to agent default locations, with skills linked one
-//! by one. Generate agent-specific subagent files from the generic subagent files.
-//!
-//! Missing source files or dirs are skipped. An error in a subagent file prints a
-//! warning and does not stop the other subagent files.
+//! Sources with `AGENTS.md` require `shared/`. Cursor generates an instruction
+//! rule that uses the source guides directly. Other agents get instruction and
+//! shared links. Link skills individually, then generate agent-specific subagent
+//! files. A subagent file error produces a warning and sync continues.
 
 use std::ffi::OsString;
 use std::fs;
@@ -76,9 +75,11 @@ pub fn run(options: &Opts, home: &Path, stdout: &mut impl Write, stderr: &mut im
     let src_skills = SrcSkills::read_from(&src_dir.join("skills"))?;
 
     for agent in &options.agents {
-        if let Some(agents_md) = &agents_md {
-            let outcome = agents_md.sync_for_agent(*agent, home)?;
-            output::write(&[outcome], stdout, stderr)?;
+        for outcome in agents_md
+            .iter()
+            .flat_map(|instructions| instructions.sync_for_agent(*agent, home))
+        {
+            output::write(&[outcome?], stdout, stderr)?;
         }
 
         for outcome in src_skills.link_for_agent(*agent, home) {
@@ -132,7 +133,7 @@ Keep this body delimiter.
     #[case::claude(Agent::Claude, ".claude/CLAUDE.md", ".claude/skills")]
     #[case::gemini(Agent::Gemini, ".gemini/GEMINI.md", ".gemini/skills")]
     #[case::opencode(Agent::Opencode, ".config/opencode/AGENTS.md", ".config/opencode/skills")]
-    fn test_run_when_agent_is_selected_links_agents_md_and_skills_one_by_one(
+    fn test_run_when_agent_is_selected_links_instructions_shared_guides_and_skills(
         #[case] agent: Agent,
         #[case] agents_md: &str,
         #[case] skills: &str,
@@ -151,6 +152,7 @@ Keep this body delimiter.
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("sync configuration");
 
         assert_link(&home.join(agents_md), &src_dir.join("AGENTS.md"));
+        assert_link(&home.join(agents_md).with_file_name("shared"), &src_dir.join("shared"));
 
         assert!(
             !fs::symlink_metadata(home.join(skills))
@@ -353,6 +355,7 @@ Keep this body delimiter.
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("repeat sync");
 
         assert_link(&home.join(".claude/CLAUDE.md"), &src_dir.join("AGENTS.md"));
+        assert_link(&home.join(".claude/shared"), &src_dir.join("shared"));
         assert_link(&home.join(".claude/skills/review"), &src_dir.join("skills/review"));
         assert_eq!(warnings, Vec::<u8>::new());
     }
@@ -391,6 +394,7 @@ Keep this body delimiter.
             fs::remove_dir_all(&missing).expect("remove source dir");
         } else {
             fs::remove_file(&missing).expect("remove source file");
+            fs::remove_dir(src_dir.join("shared")).expect("remove source shared directory");
         }
 
         let home = dir.path().join("home");
@@ -412,14 +416,13 @@ Keep this body delimiter.
     #[rstest::rstest]
     #[case::other_target("other")]
     #[case::dangling_target("missing")]
-    fn test_run_when_symlink_conflicts_warns_and_continues(#[case] target: &str) {
+    fn test_run_when_skill_symlink_conflicts_warns_and_continues(#[case] target: &str) {
         let dir = tempfile::tempdir().expect("test directory");
         let src_dir = create_src_dir(dir.path());
         let home = dir.path().join("home");
         let target = dir.path().join(target);
         fs::create_dir_all(dir.path().join("other")).expect("other target");
         fs::create_dir_all(home.join(".claude/skills")).expect("destination directory");
-        symlink(&target, home.join(".claude/CLAUDE.md")).expect("conflicting instructions");
         symlink(&target, home.join(".claude/skills/review")).expect("conflicting skill");
 
         let options = Opts {
@@ -431,10 +434,6 @@ Keep this body delimiter.
 
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("continue past conflicts");
 
-        assert_eq!(
-            fs::read_link(home.join(".claude/CLAUDE.md")).expect("original link"),
-            target
-        );
         assert_eq!(
             fs::read_link(home.join(".claude/skills/review")).expect("original link"),
             target
@@ -455,12 +454,11 @@ Keep this body delimiter.
     }
 
     #[test]
-    fn test_run_when_regular_file_conflicts_preserves_file_and_links_other_entries() {
+    fn test_run_when_skill_directory_conflicts_preserves_files_and_links_other_entries() {
         let dir = tempfile::tempdir().expect("test directory");
         let src_dir = create_src_dir(dir.path());
         let home = dir.path().join("home");
         fs::create_dir_all(home.join(".claude/skills/review")).expect("existing skill");
-        fs::write(home.join(".claude/CLAUDE.md"), "local instructions").expect("existing instructions");
         fs::write(home.join(".claude/skills/review/local.txt"), "local skill").expect("existing skill content");
 
         let options = Opts {
@@ -473,10 +471,6 @@ Keep this body delimiter.
         run(&options, &home, &mut Vec::new(), &mut warnings).expect("preserve conflicts");
 
         insta::assert_snapshot!(
-            "local_agents_md_preserved",
-            fs::read_to_string(home.join(".claude/CLAUDE.md")).expect("local instructions")
-        );
-        insta::assert_snapshot!(
             "local_skill_preserved",
             fs::read_to_string(home.join(".claude/skills/review/local.txt")).expect("local skill")
         );
@@ -486,6 +480,77 @@ Keep this body delimiter.
         let warnings = String::from_utf8(warnings).expect("warning text");
 
         insta::assert_snapshot!("regular_file_conflicts", normalize_output(&warnings, dir.path()));
+    }
+
+    #[test]
+    fn test_run_when_instruction_destination_conflicts_fails_before_linking_shared() {
+        let dir = tempfile::tempdir().expect("test directory");
+        let src_dir = create_src_dir(dir.path());
+        let home = dir.path().join("home");
+        let local_instructions = home.join(".claude/CLAUDE.md");
+        fs::create_dir_all(home.join(".claude")).expect("agent directory");
+        fs::write(&local_instructions, "local instructions").expect("existing instructions");
+        let options = Opts {
+            src_dir,
+            agents: vec![Agent::Claude],
+        };
+
+        let result = run(&options, &home, &mut Vec::new(), &mut Vec::new());
+
+        let error = result.expect_err("conflicting instructions");
+        assert!(format!("{error}").contains("/.claude/CLAUDE.md"));
+        insta::assert_snapshot!(
+            "local_agents_md_preserved",
+            fs::read_to_string(&local_instructions).expect("local instructions")
+        );
+        assert!(!home.join(".claude/shared").exists());
+    }
+
+    #[test]
+    fn test_run_when_shared_directory_conflicts_fails_before_linking_instructions() {
+        let dir = tempfile::tempdir().expect("test directory");
+        let src_dir = create_src_dir(dir.path());
+        let home = dir.path().join("home");
+        let local_shared = home.join(".claude/shared");
+        fs::create_dir_all(&local_shared).expect("local shared directory");
+        fs::write(local_shared.join("guide.md"), "local guide").expect("local guide");
+        let options = Opts {
+            src_dir,
+            agents: vec![Agent::Claude],
+        };
+        let result = run(&options, &home, &mut Vec::new(), &mut Vec::new());
+
+        let error = result.expect_err("conflicting shared directory");
+        assert!(format!("{error}").contains("/.claude/shared"));
+        assert_eq!(
+            fs::read_to_string(local_shared.join("guide.md")).expect("read local guide"),
+            "local guide"
+        );
+        assert!(!home.join(".claude/CLAUDE.md").exists());
+    }
+
+    #[rstest::rstest]
+    #[case::missing(false)]
+    #[case::file(true)]
+    fn test_run_when_shared_source_is_unavailable_fails_before_writing(#[case] shared_is_file: bool) {
+        let dir = tempfile::tempdir().expect("test directory");
+        let src_dir = create_src_dir(dir.path());
+        let home = dir.path().join("home");
+        let shared = src_dir.join("shared");
+        fs::remove_dir(&shared).expect("remove shared directory");
+        if shared_is_file {
+            fs::write(&shared, "local file").expect("malformed shared source");
+        }
+        let options = Opts {
+            src_dir,
+            agents: vec![Agent::Codex, Agent::Cursor],
+        };
+
+        let result = run(&options, &home, &mut Vec::new(), &mut Vec::new());
+
+        let error = result.expect_err("unavailable shared source");
+        assert!(format!("{error}").contains("/source/shared"));
+        assert!(!home.exists());
     }
 
     #[test]
@@ -613,6 +678,7 @@ Keep this body delimiter.
         let dir = tempfile::tempdir().expect("test directory");
         let src_dir = create_subagent_src_dir(dir.path(), GENERIC_SUBAGENT);
         fs::write(src_dir.join("AGENTS.md"), "Personal instructions\n").expect("instructions");
+        fs::create_dir(src_dir.join("shared")).expect("source shared guides");
         fs::create_dir_all(src_dir.join("skills/review")).expect("skill directory");
         fs::write(src_dir.join("skills/review/SKILL.md"), "Review skill\n").expect("skill");
         let home = dir.path().join("home");
@@ -839,6 +905,7 @@ Keep this body delimiter.
         let dir = tempfile::tempdir().expect("test directory");
         let src_dir = create_subagent_src_dir(dir.path(), contents);
         fs::write(src_dir.join("AGENTS.md"), "Instructions").expect("valid instructions");
+        fs::create_dir(src_dir.join("shared")).expect("source shared guides");
         fs::create_dir_all(src_dir.join("skills/review")).expect("valid skill");
         write_valid_subagents(&src_dir);
         let home = dir.path().join("home");
@@ -1164,6 +1231,7 @@ Keep this body delimiter.
         let src_dir = dir.join("source");
         fs::create_dir_all(src_dir.join("skills/review")).expect("source skill");
         fs::create_dir_all(src_dir.join("skills/_shared")).expect("shared skill resources");
+        fs::create_dir(src_dir.join("shared")).expect("source shared guides");
         fs::write(src_dir.join("AGENTS.md"), "shared instructions").expect("source AGENTS.md");
         fs::write(src_dir.join("skills/review/SKILL.md"), "review changes").expect("source skill definition");
         fs::write(src_dir.join("skills/README.md"), "skill index").expect("source skill index");

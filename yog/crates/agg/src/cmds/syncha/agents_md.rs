@@ -5,6 +5,8 @@
 //! - `~/.gemini/GEMINI.md`
 //! - `~/.config/opencode/AGENTS.md`
 //!
+//! Require `shared/` and link it beside each linked instruction file.
+//!
 //! Cursor requires a generated rule at `~/.cursor/rules/agents.mdc` instead. Include
 //! the `AGENTS.md` contents, its source dir, and `alwaysApply: true`.
 //!
@@ -25,6 +27,7 @@ use crate::cmds::syncha::common::SyncOutcome;
 
 pub struct AgentsMd {
     path: PathBuf,
+    shared: PathBuf,
 }
 
 impl AgentsMd {
@@ -32,19 +35,63 @@ impl AgentsMd {
         let path = src_dir.join("AGENTS.md");
 
         match fs::metadata(&path) {
-            Ok(metadata) if metadata.is_file() => Ok(Some(Self { path })),
-            Ok(_) => Err(report!("Source AGENTS.md must be a file").attach(path.display().to_string())),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(report!(error).attach(path.display().to_string()).into()),
+            Ok(metadata) if metadata.is_file() => {}
+            Ok(_) => return Err(report!("Source AGENTS.md must be a file").attach(path.display().to_string())),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(report!(error).attach(path.display().to_string()).into()),
         }
+
+        let shared = src_dir.join("shared");
+        let metadata = fs::metadata(&shared)
+            .attach_with(|| format!("cannot access required shared directory | path={}", shared.display()))?;
+        if !metadata.is_dir() {
+            return Err(report!("Required shared path must be a directory").attach(shared.display().to_string()));
+        }
+
+        Ok(Some(Self { path, shared }))
     }
 
-    pub fn sync_for_agent(&self, agent: Agent, home: &Path) -> rootcause::Result<SyncOutcome> {
-        match target_for_agent(agent, home) {
-            AgentsMdTarget::Symlink(destination) => common::create_symlink(&self.path, &destination),
-            AgentsMdTarget::CursorRule(destination) => write_cursor_rule(&self.path, &destination),
-        }
+    pub fn sync_for_agent(&self, agent: Agent, home: &Path) -> Vec<rootcause::Result<SyncOutcome>> {
+        let destination = match target_for_agent(agent, home) {
+            AgentsMdTarget::Symlink(destination) => destination,
+            AgentsMdTarget::CursorRule(destination) => return vec![write_cursor_rule(&self.path, &destination)],
+        };
+
+        let existing_instructions = match common::existing_symlink_outcome(&self.path, &destination) {
+            Ok(Some(conflict @ SyncOutcome::Conflict { .. })) => return vec![require_link(conflict, "instructions")],
+            Err(error) => return vec![Err(error)],
+            Ok(outcome) => outcome,
+        };
+        let shared = match self.link_shared(&destination.with_file_name("shared")) {
+            Ok(outcome) => outcome,
+            Err(error) => return vec![Err(error)],
+        };
+        let instructions = existing_instructions
+            .map_or_else(|| common::create_symlink(&self.path, &destination), Ok)
+            .and_then(|outcome| require_link(outcome, "instructions"));
+
+        vec![Ok(shared), instructions]
     }
+
+    fn link_shared(&self, destination: &Path) -> rootcause::Result<SyncOutcome> {
+        // ACK:A Concurrent syncs creating the same shared link can make one run exit with AlreadyExists.
+        // WHY: Local runs are serial, so the race cannot occur in this workflow.
+        // WHY: Handling and testing concurrent creation would add maintenance solely for parallel runs.
+        // IF: Syncs start running concurrently against the same home.
+        require_link(
+            common::create_symlink(&self.shared, destination)?,
+            "required shared directory",
+        )
+    }
+}
+
+fn require_link(outcome: SyncOutcome, label: &str) -> rootcause::Result<SyncOutcome> {
+    if let SyncOutcome::Conflict { destination, .. } = outcome {
+        return Err(report!("Cannot link {label} because the destination already exists")
+            .attach(destination.display().to_string()));
+    }
+
+    Ok(outcome)
 }
 
 enum AgentsMdTarget {

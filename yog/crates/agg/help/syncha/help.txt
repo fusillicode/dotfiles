@@ -4,7 +4,8 @@ USAGE:
     agg syncha <src_dir> <agent,agent,...>
 
 ARGUMENTS:
-    src_dir          Source dir containing AGENTS.md, skills/, and subagents/.
+    src_dir          Source configuration directory. Sources with AGENTS.md require
+                     a sibling shared/ directory. skills/ and subagents/ are optional.
     agent,agent,...  Comma-separated agent names: claude, codex, cursor, gemini, opencode.
 
 EXAMPLE:

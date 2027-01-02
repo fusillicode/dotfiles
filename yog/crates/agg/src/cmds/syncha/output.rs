@@ -15,7 +15,7 @@ pub fn write(outcomes: &[SyncOutcome], stdout: &mut impl Write, stderr: &mut imp
                 writeln!(
                     stdout,
                     "{} {} -> {}",
-                    "linked".green().bold(),
+                    "Linked".green().bold(),
                     destination.display(),
                     source.display()
                 )?;

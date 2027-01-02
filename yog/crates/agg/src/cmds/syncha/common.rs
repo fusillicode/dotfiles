@@ -119,20 +119,24 @@ pub fn write_generated_file(contents: &str, destination: &Path, label: &'static 
     })
 }
 
-pub fn create_symlink(source: &Path, destination: &Path) -> rootcause::Result<SyncOutcome> {
+pub fn existing_symlink_outcome(source: &Path, destination: &Path) -> rootcause::Result<Option<SyncOutcome>> {
     match symlink_metadata(destination)? {
         Some(metadata) if metadata.is_symlink() && symlink_matches_source(source, destination) => {
-            return Ok(SyncOutcome::Unchanged {
+            Ok(Some(SyncOutcome::Unchanged {
                 destination: destination.to_path_buf(),
-            });
+            }))
         }
-        Some(_) => {
-            return Ok(SyncOutcome::Conflict {
-                destination: destination.to_path_buf(),
-                operation: "link",
-            });
-        }
-        None => {}
+        Some(_) => Ok(Some(SyncOutcome::Conflict {
+            destination: destination.to_path_buf(),
+            operation: "link",
+        })),
+        None => Ok(None),
+    }
+}
+
+pub fn create_symlink(source: &Path, destination: &Path) -> rootcause::Result<SyncOutcome> {
+    if let Some(outcome) = existing_symlink_outcome(source, destination)? {
+        return Ok(outcome);
     }
 
     if let Some(parent) = destination.parent() {
