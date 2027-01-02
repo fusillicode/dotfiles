@@ -1,0 +1,83 @@
+#[cfg(test)]
+pub mod tests {
+    //! Test-only scopes put tests before helpers, including inside nested modules and impls.
+
+    #[test]
+    fn first_uses_builder() {
+        let _ = build();
+    }
+
+    #[rstest::rstest]
+    #[case(sample())]
+    fn parameterized_uses_sample(#[case] expected: u8) {
+        let _ = (sample(), expected);
+    }
+
+    fn build() -> u8 {
+        sample()
+    }
+
+    fn sample() -> u8 {
+        1
+    }
+
+    // Attribute arguments do not turn this helper into a test.
+    #[doc = "test"]
+    fn traced_helper() {}
+
+    pub mod nested {
+        pub struct Fixture;
+
+        impl Fixture {
+            pub fn example() {
+                Self::helper();
+            }
+
+            fn helper() {}
+        }
+
+        #[test]
+        fn nested_test() {
+            helper();
+        }
+
+        fn helper() {}
+    }
+
+    pub mod recursive_tests {
+        #[test]
+        fn first() {
+            second();
+        }
+
+        #[test]
+        fn second() {
+            first();
+        }
+
+        fn helper() {}
+    }
+
+    pub mod sections {
+        #[test]
+        fn example() {
+            helper();
+        }
+
+        fn helper() {
+            example();
+        }
+
+        fn unrelated() {}
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn example() {
+            helper();
+        }
+
+        fn helper() {}
+    }
+}

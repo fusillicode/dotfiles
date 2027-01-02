@@ -1,7 +1,0 @@
----
-source: crates/frs/tests/rsl_git.rs
-expression: rewritten
----
-pub fn existing() {}
-pub fn new() {}
-fn helper() {}

@@ -1,0 +1,57 @@
+pub mod test_module_placement {
+    const VALUE: u8 = 1;
+
+    fn production() {}
+
+    pub mod external_declarations {
+        #[cfg(test)]
+        mod test;
+
+        #[cfg(test)]
+        mod checks;
+
+        #[cfg(test)]
+        mod tests;
+
+        const VALUE: u8 = 1;
+    }
+
+    pub mod macro_conflict {
+        macro_rules! value {
+            () => {
+                1
+            };
+        }
+
+        #[cfg(test)]
+        mod test {
+            #[test]
+            fn example() {
+                assert_eq!(helper(), 1);
+            }
+
+            fn helper() -> u8 {
+                value!()
+            }
+        }
+
+        macro_rules! value {
+            () => {
+                2
+            };
+        }
+    }
+
+    mod ordinary {}
+
+    #[cfg(test)]
+    mod checks {}
+
+    #[cfg(test)]
+    pub mod test {
+        #[test]
+        fn example() {}
+
+        fn helper() {}
+    }
+}

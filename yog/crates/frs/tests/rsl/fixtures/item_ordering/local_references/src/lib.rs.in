@@ -1,0 +1,47 @@
+pub mod exceptions {
+    pub mod local_references {
+        fn macro_name() {}
+
+        fn text_only() {}
+
+        fn qualified_only() {}
+
+        fn nested_only() {}
+
+        fn caller() {
+            macro_rules! custom {
+                ($($tokens:tt)*) => {};
+            }
+
+            macro_rules! macro_name {
+                () => {};
+            }
+
+            self::direct();
+            assert!(assertion());
+            custom!(nested => [self::nested_tokens()]);
+            stringify!(stringified());
+            custom!(identifier);
+
+            macro_name!();
+            custom!("text_only()");
+            custom!($qualified_only, foreign::qualified_only(), ::qualified_only(), self::nested::qualified_only());
+
+            fn nested() {
+                nested_only();
+            }
+        }
+
+        fn direct() {}
+
+        fn assertion() -> bool {
+            true
+        }
+
+        fn nested_tokens() {}
+
+        fn stringified() {}
+
+        fn identifier() {}
+    }
+}

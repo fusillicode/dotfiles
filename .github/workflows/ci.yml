@@ -108,6 +108,46 @@ jobs:
           fail_ci_if_error: true
           verbose: true
 
+  test_rsl_dylint:
+    name: Test RSL with Dylint
+    runs-on: ubuntu-latest
+    env:
+      DYLINT_VERSION: "6.8.0"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: yog
+          shared-key: rsl-dylint
+          cache-targets: true
+
+      - name: Setup Rust
+        uses: ./.github/actions/setup
+
+      - name: Run compiler-backed RSL tests
+        working-directory: yog
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          toolchain="$(rustup show active-toolchain)"
+          export RUSTUP_TOOLCHAIN="${toolchain%% *}"
+          cargo install --locked --version "=${DYLINT_VERSION}" cargo-dylint
+
+          cargo build --locked -p frs --example rsl_dylint --features rsl-dylint \
+            --release --target-dir target/rsl-dylint
+          library="$PWD/target/rsl-dylint/release/examples/librsl_dylint"
+          export FRS_RSL_DYLINT_LIB="${library}@${RUSTUP_TOOLCHAIN}.so"
+          cp "${library}.so" "$FRS_RSL_DYLINT_LIB"
+
+          # Build the driver once before the tests start in parallel.
+          DYLINT_HOME="${XDG_CACHE_HOME:-$HOME/.cache}/yog/rsl/dylint-${DYLINT_VERSION}" \
+            cargo dylint list --no-metadata --fail-on-no-libraries --lib-path "$FRS_RSL_DYLINT_LIB"
+          cargo test --locked -p frs --test rsl -- --ignored
+
   release_native:
     name: Build release (native)
     runs-on: ubuntu-latest

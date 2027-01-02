@@ -1,8 +1,0 @@
----
-source: crates/frs/tests/rsl_visibility.rs
-expression: "std::str::from_utf8(&result.stdout).unwrap()"
----
-lib.rs:18:1: [visibility] Review attributes before removing self visibility.
-lib.rs:26:9: [visibility] Review attributes before removing self visibility.
-lib.rs:30:30: [visibility] Review attributes before removing self visibility.
-lib.rs:34:9: [visibility] Review attributes before removing self visibility.

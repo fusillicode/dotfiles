@@ -1,0 +1,2 @@
+#[test]
+fn sees_root_binding() { assert_eq!(value!(), 1); }

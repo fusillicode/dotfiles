@@ -1,0 +1,19 @@
+pub mod exceptions {
+    #[cfg(test)]
+    pub mod verification {
+        mod nested {
+            struct Data;
+
+            impl Data {
+                pub fn example() {}
+
+                pub fn helper() {}
+            }
+
+            #[test]
+            fn example() {}
+
+            fn helper() {}
+        }
+    }
+}

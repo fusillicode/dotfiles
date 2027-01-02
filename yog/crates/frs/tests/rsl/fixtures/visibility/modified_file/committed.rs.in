@@ -1,0 +1,2 @@
+pub(crate) fn existing() {}
+pub(self) fn helper() {}

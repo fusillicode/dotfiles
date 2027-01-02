@@ -1,0 +1,4 @@
+pub mod ordinary {}
+
+#[cfg(test)]
+pub mod tests {}

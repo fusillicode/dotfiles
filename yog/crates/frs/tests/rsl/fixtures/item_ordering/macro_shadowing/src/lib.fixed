@@ -1,0 +1,23 @@
+pub mod exceptions {
+    pub mod macro_shadowing {
+        pub mod child {
+            macro_rules! m {
+                () => {
+                    pub const INNER: () = ();
+                };
+            }
+
+            m!();
+        }
+
+        macro_rules! m {
+            () => {
+                pub const OUTER: () = ();
+            };
+        }
+
+        pub mod sibling {
+            m!();
+        }
+    }
+}

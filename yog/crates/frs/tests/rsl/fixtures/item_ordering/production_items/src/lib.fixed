@@ -1,0 +1,165 @@
+pub mod production {
+    //! Item sections, visibility, impl adjacency, callers, and attached comments.
+
+    extern crate core;
+
+    use std::fmt;
+    pub use std::io;
+
+    mod private_external;
+
+    pub mod public_external;
+    unsafe extern "C" {
+        fn foreign_function();
+    }
+
+    std::arch::global_asm!("");
+
+    pub static PUBLIC_LIMIT: u8 = 2;
+
+    const PRIVATE_LIMIT: u8 = 1;
+
+    pub type PublicAlias = u8;
+
+    type PrivateAlias = u8;
+
+    /// Public entry documentation travels with its function.
+    pub fn entry() -> u8 {
+        helper()
+    }
+
+    pub enum Mode {
+        Ready,
+    }
+
+    pub union Storage {
+        byte: u8,
+        word: u32,
+    }
+
+    fn unrelated() {}
+
+    // Private helper documentation travels with its function.
+    fn helper() -> u8 {
+        1
+    } // Keep this trailing comment with helper.
+
+    #[test]
+    fn production_test_stays_after_helpers() {
+        let _ = helper();
+    }
+
+    pub mod declarations {
+        mod child;
+
+        #[cfg(test)]
+        mod tests;
+    }
+
+    pub mod nested {
+        //! Each inline module and inherent impl has its own ordering.
+
+        pub const PUBLIC: u8 = 3;
+        pub(crate) const CRATE: u8 = 2;
+        pub(super) static RESTRICTED: u8 = 1;
+        const PRIVATE: u8 = 0;
+
+        pub type Public = u8;
+        pub(crate) type Crate = u8;
+        pub(super) type Restricted = u8;
+        type Private = u8;
+
+        /// The record and both inherent impls must stay together.
+        pub struct Record {
+            value: u8,
+        }
+
+        impl Record {
+            pub fn reset(&mut self) {
+                self.normalize();
+            }
+
+            pub(crate) fn crate_visible(&self) -> u8 {
+                self.value
+            }
+
+            pub(super) fn restricted(&self) -> u8 {
+                self.value
+            }
+
+            fn normalize(&mut self) {
+                self.value = 0;
+            }
+        }
+
+        impl Record {
+            const EMPTY: u8 = 0;
+
+            pub fn is_valid(&self) -> bool {
+                self.validate()
+            }
+
+            fn validate(&self) -> bool {
+                self.value == 0
+            }
+        }
+
+        impl Display for Record {
+            fn display(&self) -> u8 {
+                self.value
+            }
+        }
+
+        pub fn first() {
+            shared();
+        }
+
+        pub fn second() {
+            shared();
+        }
+
+        pub trait Display {
+            fn display(&self) -> u8;
+        }
+
+        pub(crate) fn crate_visible() {}
+
+        pub(super) fn restricted() {}
+
+        fn shared() {}
+
+        fn private_caller() {
+            shared();
+        }
+
+        struct PrivateRecord;
+
+        mod private_inline {}
+
+        pub mod public_inline {}
+
+        #[cfg(test)]
+        mod tests {
+            #[test]
+            fn record_starts_empty() {
+                let _ = sample();
+            }
+
+            fn sample() -> u8 {
+                0
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn entry_returns_sample() {
+            let _ = sample();
+        }
+
+        fn sample() -> u8 {
+            1
+        }
+    }
+}

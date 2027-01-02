@@ -37,7 +37,7 @@ tempfile = { workspace = true }
 test-that = { workspace = true }
 
 [[example]]
-name = "rsl_lints"
+name = "rsl_dylint"
 path = "src/cmds/rsl/dylint_lib.rs"
 crate-type = ["cdylib"]
 required-features = ["rsl-dylint"]

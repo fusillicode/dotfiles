@@ -1,0 +1,14 @@
+pub mod alphabetical_macro_conflict {
+    //! Preserve macro bindings when alphabetical module order would change them.
+
+    #[macro_use]
+    mod zebra {
+        macro_rules! m {
+            () => {};
+        }
+    }
+
+    mod alpha {
+        m!();
+    }
+}

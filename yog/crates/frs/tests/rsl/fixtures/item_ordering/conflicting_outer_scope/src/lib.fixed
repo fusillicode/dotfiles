@@ -1,0 +1,18 @@
+pub mod exceptions {
+    pub mod conflicting_outer_scope {
+        #[allow(dead_code)]
+        struct Data;
+
+        macro_rules! m {
+            () => {};
+        }
+
+        impl Data {
+            pub fn public() {}
+
+            fn private() {
+                m!();
+            }
+        }
+    }
+}

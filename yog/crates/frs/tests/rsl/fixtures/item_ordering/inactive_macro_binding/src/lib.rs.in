@@ -1,0 +1,21 @@
+mod clean {
+    fn helper() {}
+
+    pub fn run() {
+        helper();
+    }
+}
+
+#[cfg_attr(feature = "alternate", cfg_attr(all(), macro_use))]
+mod zebra {
+    macro_rules! value {
+        () => {
+            1
+        };
+    }
+}
+
+#[cfg(feature = "alternate")]
+mod alpha {
+    const _: () = assert!(value!() == 1);
+}

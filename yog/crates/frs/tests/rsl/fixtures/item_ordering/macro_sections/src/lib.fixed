@@ -1,0 +1,15 @@
+pub mod exceptions {
+    pub mod macro_sections {
+        const VALUE: u8 = 1;
+
+        macro_rules! m {
+            () => {
+                pub const V: u8 = super::VALUE;
+            };
+        }
+
+        pub mod child {
+            m!();
+        }
+    }
+}

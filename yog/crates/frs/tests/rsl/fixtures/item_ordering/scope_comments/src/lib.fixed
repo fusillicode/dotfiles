@@ -1,0 +1,8 @@
+#![allow(dead_code)] // scope comment
+/// Run documentation.
+pub fn run() {
+    helper();
+}
+
+// helper comment
+fn helper() {} // trailing comment

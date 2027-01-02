@@ -1,0 +1,18 @@
+use case_attr::case;
+
+struct Service;
+
+impl Service {
+    fn helper(self, value: u8) -> u8 {
+        value
+    }
+}
+
+fn helper() {}
+
+fn argument() -> u8 {
+    1
+}
+
+#[case(Service.helper(argument()))]
+fn caller() {}

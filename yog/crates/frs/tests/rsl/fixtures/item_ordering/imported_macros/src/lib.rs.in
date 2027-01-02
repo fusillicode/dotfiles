@@ -1,0 +1,14 @@
+pub mod exceptions {
+    pub mod imported_macros {
+        #[macro_use]
+        mod macros;
+
+        pub fn public_before() {}
+
+        pub fn public_after() {}
+
+        fn private_before() {}
+
+        fn private_after() {}
+    }
+}

@@ -1,0 +1,192 @@
+struct Marker(i32);
+impl Drop for Marker {
+    fn drop(&mut self) {
+        println!("drop {}", self.0);
+    }
+}
+
+enum Problem {
+    Invalid,
+}
+impl Drop for Problem {
+    fn drop(&mut self) {
+        println!("drop error");
+    }
+}
+
+fn probe(a: bool) -> bool {
+    println!("probe {a}");
+
+    a
+}
+fn effect(i: i32) -> Marker {
+    println!("effect {i}");
+
+    Marker(i)
+}
+fn emit(i: i32) -> i32 {
+    println!("value {i}");
+
+    i
+}
+fn missing() -> i32 {
+    emit(-1)
+}
+
+fn plain(a: bool, b: bool) {
+    if probe(a) {
+        return;
+    }
+
+    effect(1);
+
+    effect(2);
+
+    if b {
+        effect(3);
+
+        return;
+    }
+
+    effect(4);
+}
+
+fn guarded(a: bool) {
+    if !a {
+        return;
+    }
+
+    effect(7);
+
+    effect(8);
+}
+
+fn terminal(a: bool) {
+    if a {
+        effect(7);
+    }
+}
+
+fn nested(a: bool, b: bool) {
+    if a {
+        if b {
+            effect(9);
+        }
+
+        return;
+    }
+
+    effect(10);
+}
+
+fn chained(a: bool, b: bool) -> Option<i32> {
+    if probe(a) {
+        return Some(1);
+    }
+
+    if b {
+        return Some(2);
+    }
+
+    None
+}
+
+fn validate(valid: bool) -> Result<i32, Problem> {
+    if valid {
+        return Ok(42);
+    }
+
+    Err(Problem::Invalid)
+}
+
+fn supplied(valid: bool, error: Problem) -> Result<i32, Problem> {
+    if probe(valid) {
+        return Ok(1);
+    }
+
+    Err(error)
+}
+
+fn load(p: Option<i32>) -> i32 {
+    let Some(x) = p else {
+        return missing();
+    };
+
+    emit(x)
+}
+
+fn consume(input: Option<i32>) {
+    let p = input;
+
+    let Some(x) = p else {
+        return;
+    };
+
+    effect(x);
+}
+
+#[derive(Debug)]
+enum Kind {
+    First,
+    Second,
+    Other,
+}
+
+impl Kind {
+    fn detect(text: &str) -> Option<Self> {
+        if text.contains('a') {
+            return Some(Self::First);
+        }
+
+        if text.contains('b') {
+            return Some(Self::Second);
+        }
+
+        None
+    }
+
+    fn classify(text: &str) -> Self {
+        if text.is_empty() {
+            return Self::Other;
+        }
+
+        if text.starts_with('a') {
+            return Self::First;
+        }
+
+        Self::Second
+    }
+}
+
+fn main() {
+    for text in ["", "ab", "b"] {
+        println!("{:?} {:?}", Kind::detect(text), Kind::classify(text));
+    }
+
+    for a in [true, false] {
+        for b in [true, false] {
+            plain(a, b);
+            guarded(a);
+            terminal(a);
+            nested(a, b);
+            let value = chained(a, b);
+            println!("{value:?} {}", load(value));
+            consume(value);
+            println!("{:?}", validate(a).ok());
+            println!("{:?}", supplied(a, Problem::Invalid).ok());
+
+            let run = || {
+                if a {
+                    return {
+                        effect(5);
+                    };
+                }
+
+                effect(6);
+            };
+
+            run();
+            println!("continued");
+        }
+    }
+}

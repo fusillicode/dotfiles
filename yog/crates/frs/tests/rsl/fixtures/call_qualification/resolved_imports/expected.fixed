@@ -1,0 +1,43 @@
+#![deny(warnings)]
+
+use std::env;
+use std::path::PathBuf as Location;
+
+pub mod child;
+
+pub fn exists(path: Location) -> bool {
+    env::var_os("SKIP").is_some() || std::fs::metadata(path).is_ok()
+}
+
+pub fn pending(_: std::collections::VecDeque<String>) {}
+
+pub mod nested {
+    use std::fs;
+    use std::fs::*;
+    use std::time::Duration as Delay;
+
+    pub fn open(path: &str, _: Delay) -> std::io::Result<File> {
+        let _ = fs::metadata(path)?;
+
+        File::open(path)
+    }
+
+    pub fn shadowed(metadata: fn()) {
+        metadata();
+    }
+}
+
+pub mod reexports {
+    pub mod api {
+        pub use std::fs::File;
+        pub use std::fs::metadata as lookup;
+    }
+
+    use api::*;
+
+    pub fn file(path: &str) -> std::io::Result<File> {
+        let _ = api::lookup(path)?;
+
+        File::open(path)
+    }
+}

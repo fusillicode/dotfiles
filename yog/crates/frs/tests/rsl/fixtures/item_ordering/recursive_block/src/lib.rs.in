@@ -1,0 +1,25 @@
+pub mod exceptions {
+    pub mod recursive_block {
+        pub fn parity(n: u32) -> bool {
+            even(n)
+        }
+
+        pub struct Data {
+            pub value: u32,
+        }
+
+        impl Data {
+            pub fn new(value: u32) -> Self {
+                Self { value }
+            }
+        }
+
+        fn odd(n: u32) -> bool {
+            n != 0 && even(n - 1)
+        }
+
+        fn even(n: u32) -> bool {
+            n == 0 || odd(n - 1)
+        }
+    }
+}

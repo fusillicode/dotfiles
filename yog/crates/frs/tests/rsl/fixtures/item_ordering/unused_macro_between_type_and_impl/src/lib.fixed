@@ -1,0 +1,11 @@
+pub mod exceptions {
+    pub mod unused_macro_between_type_and_impl {
+        struct Data;
+
+        impl Data {}
+
+        macro_rules! unused {
+            () => {};
+        }
+    }
+}

@@ -1,0 +1,17 @@
+pub mod exceptions {
+    pub mod type_crosses_macro_source {
+        macro_rules! value {
+            () => {
+                7
+            };
+        }
+
+        struct Data;
+
+        impl Data {
+            fn value() -> u8 {
+                value!()
+            }
+        }
+    }
+}

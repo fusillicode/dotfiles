@@ -6,7 +6,7 @@
 //! Report mode inspects the input without writing. Write mode reports on the final output.
 //!
 //! One pass can miss edits even with upfront formatting. The final `rustfmt` can expose a
-//! relative path. A child rewrite can free a parent alias. See `tests/rsl_rewrite.rs`.
+//! relative path. A child rewrite can free a parent alias. See `tests/rsl/rule_interactions.rs`.
 //!
 //! After changes, recheck the rules that run before `rustfmt` across all selected files in memory.
 //! Reformat only files with new edits, including spacing changes made after rustfmt.

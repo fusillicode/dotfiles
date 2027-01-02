@@ -1,0 +1,76 @@
+pub mod boundaries {
+    //! Preserve comments, Unicode, same-line boundaries, and conditional declarations.
+
+    pub mod comments {
+        //! Scope documentation stays in this module.
+
+        // Blank-separated scope header stays in its original slot.
+
+        /* Public documentation */
+        /// Public API documentation stays with beta.
+        pub fn β() {}
+        // private tail
+
+        // Private documentation stays with alpha.
+        #[cfg(unix)]
+        fn α() {} /* first */
+    }
+
+    pub mod conditional_types {
+        #[cfg(feature = "first")]
+        pub struct Data;
+
+        #[cfg(not(feature = "first"))]
+        pub struct Data;
+
+        impl Data {
+            pub fn new() -> Self {
+                Self
+            }
+        }
+
+        pub fn entry() -> Data {
+            Data::new()
+        }
+    }
+
+    pub mod inner_docs {
+        #![allow(dead_code)]
+        pub fn public() {}
+
+        /* Private note stays with its function. */
+        fn private() {}
+    }
+
+    pub mod nested_comments {
+        pub fn public() {}
+
+        fn private() {} /* trailing
+        //
+        /* nested */
+         */
+    }
+
+    pub mod repeated_impl_labels {
+        pub struct Data;
+
+        #[cfg(unix)]
+        impl Data {
+            pub fn public() {}
+
+            fn private() {}
+        }
+
+        #[cfg(windows)]
+        impl Data {
+            pub fn public() {}
+
+            fn private() {}
+        }
+    }
+
+    pub mod same_line {
+        pub fn β() {}
+        fn α() {}
+    }
+}

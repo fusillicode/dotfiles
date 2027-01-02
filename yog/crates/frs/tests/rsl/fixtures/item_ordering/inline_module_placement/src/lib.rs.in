@@ -1,0 +1,25 @@
+pub mod inline_module_placement {
+    //! Inline modules follow other declarations, with `#[cfg(test)]` modules last.
+
+    mod external;
+
+    fn entry() {}
+
+    // This comment and the nested module move together.
+    mod alpha {
+        fn entry() {}
+
+        mod alpha {}
+
+        pub mod zebra {}
+
+        mod tests {}
+    }
+
+    #[cfg(test)]
+    mod checks {}
+
+    pub mod zebra {}
+
+    pub mod tests {}
+}

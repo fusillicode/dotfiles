@@ -25,11 +25,11 @@ pub fn install(bins: &Path, target: &Path, stdout: &mut impl Write) -> rootcause
     host.status.exit_ok()?;
     let host = str::from_utf8(&host.stdout)?.trim();
 
-    let build = target.join("rsl-lints");
+    let build = target.join("rsl-dylint");
 
     Command::new("cargo")
         .arg(format!("+{nightly}"))
-        .args(["build", "--locked", "-p", "frs", "--example", "rsl_lints"])
+        .args(["build", "--locked", "-p", "frs", "--example", "rsl_dylint"])
         .args(["--features", "rsl-dylint", "--release", "--target-dir"])
         .arg(&build)
         .status()?
@@ -39,7 +39,7 @@ pub fn install(bins: &Path, target: &Path, stdout: &mut impl Write) -> rootcause
     fs::create_dir_all(&install)?;
     install_dylint(&install, nightly, stdout)?;
 
-    let library = format!("{DLL_PREFIX}rsl_lints");
+    let library = format!("{DLL_PREFIX}rsl_dylint");
 
     local::cp(
         &build.join(format!("release/examples/{library}{DLL_SUFFIX}")),

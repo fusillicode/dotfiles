@@ -1,0 +1,18 @@
+pub mod exceptions {
+    pub mod imported_then_local_macro {
+        #[macro_use]
+        mod macros;
+
+        mod before {
+            m!();
+        }
+
+        macro_rules! m {
+            () => {};
+        }
+
+        mod after {
+            m!();
+        }
+    }
+}

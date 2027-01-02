@@ -1,0 +1,15 @@
+pub mod exceptions {
+    pub mod helper_chain {
+        pub fn entry() {
+            middle();
+        }
+
+        fn middle() {
+            leaf();
+        }
+
+        fn leaf() {}
+
+        fn unrelated() {}
+    }
+}

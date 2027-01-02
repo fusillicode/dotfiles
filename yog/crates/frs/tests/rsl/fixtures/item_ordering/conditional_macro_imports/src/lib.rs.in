@@ -1,0 +1,15 @@
+pub mod exceptions {
+    pub mod conditional_macro_imports {
+        mod before;
+
+        #[cfg_attr(feature = "first", macro_use)]
+        mod first;
+
+        pub mod between;
+
+        #[macro_use]
+        mod second;
+
+        pub mod after;
+    }
+}

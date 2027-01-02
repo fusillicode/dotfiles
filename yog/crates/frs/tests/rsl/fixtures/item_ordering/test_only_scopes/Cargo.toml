@@ -1,0 +1,9 @@
+[package]
+name = "fixture"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[dev-dependencies]
+rstest = "0.29.1"

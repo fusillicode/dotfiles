@@ -1,0 +1,3 @@
+pub fn existing() {}
+pub fn new() {}
+fn helper() {}

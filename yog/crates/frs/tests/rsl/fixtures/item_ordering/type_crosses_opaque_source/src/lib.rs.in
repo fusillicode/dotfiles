@@ -1,0 +1,21 @@
+pub mod exceptions {
+    pub mod type_crosses_opaque_source {
+        macro_rules! declare_macros {
+            () => {
+                macro_rules! value {
+                    () => { 7 };
+                }
+            };
+        }
+
+        declare_macros!();
+
+        struct Data;
+
+        impl Data {
+            fn value() -> u8 {
+                value!()
+            }
+        }
+    }
+}

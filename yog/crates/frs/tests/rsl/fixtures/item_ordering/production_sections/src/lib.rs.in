@@ -1,0 +1,15 @@
+pub mod exceptions {
+    pub mod production_sections {
+        fn helper() {
+            #[cfg(test)]
+            example();
+        }
+
+        fn unrelated() {}
+
+        #[test]
+        fn example() {
+            helper();
+        }
+    }
+}

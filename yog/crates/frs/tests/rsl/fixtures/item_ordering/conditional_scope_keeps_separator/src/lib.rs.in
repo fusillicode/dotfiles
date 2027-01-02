@@ -1,0 +1,13 @@
+macro_rules! value {
+    () => {
+        1
+    };
+}
+
+#[cfg(test)]
+mod zebra;
+mod zz_production;
+
+#[cfg(test)]
+#[cfg_attr(test, macro_use)]
+mod apple;

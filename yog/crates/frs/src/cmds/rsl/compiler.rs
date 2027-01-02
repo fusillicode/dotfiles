@@ -90,7 +90,7 @@ impl Driver {
 
             (path, PathBuf::from("cargo-dylint"))
         } else {
-            let library = install.join(format!("{DLL_PREFIX}rsl_lints@{toolchain}{DLL_SUFFIX}"));
+            let library = install.join(format!("{DLL_PREFIX}rsl_dylint@{toolchain}{DLL_SUFFIX}"));
 
             if !library.is_file() || !dylint.is_file() {
                 return Err(report!(
