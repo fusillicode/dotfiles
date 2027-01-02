@@ -112,7 +112,7 @@ fn check_case(case: &str, newline: &str, cargo_args: &[&str]) -> rootcause::Resu
         .join("tests/rsl/fixtures/item_ordering")
         .join(case);
 
-    let temp = if fixture.join("Cargo.toml").is_file() {
+    let temp = if fixture.join("Cargo.toml.in").is_file() {
         tempfile::tempdir()
     } else {
         support::empty_project()
